@@ -1,4 +1,6 @@
 use macroquad::prelude::Vec2;
+#[cfg(feature = "allocation-profile")]
+use crate::bench::audit_timing::{Section, scope};
 use crate::core::spatial_grid::{SpatialGrid, CELL_SIZE};
 
 pub const CROWD_COLS: usize = 207;
@@ -98,6 +100,8 @@ impl CrowdDensityGrid {
 
     /// Растеризация (Splatting) позиций мобов в сетку плотностей за O(N).
     pub fn splat_positions(&mut self, positions: &[Vec2]) {
+        #[cfg(feature = "allocation-profile")]
+        let _timing = scope(Section::DensitySplat);
         for &pos in positions {
             if let Some((cx, cy)) = self.cell_coords(pos) {
                 let idx = cy * self.cols + cx;
@@ -121,6 +125,8 @@ impl CrowdDensityGrid {
             return;
         }
 
+        #[cfg(feature = "allocation-profile")]
+        let blur_timing = scope(Section::DensityBlur);
         let cols = self.cols;
         let rows = self.rows;
 
@@ -168,9 +174,14 @@ impl CrowdDensityGrid {
             }
         }
 
+        #[cfg(feature = "allocation-profile")]
+        drop(blur_timing);
+
         // 3. Построение Summed-Area Table (SAT) ровно 1 раз за кадр из raw density.
         // Обеспечивает мгновенный O(1) расчёт плотности для любого AoE-радиуса за 4 чтения из памяти.
         if cols > 0 && rows > 0 {
+            #[cfg(feature = "allocation-profile")]
+            let _timing = scope(Section::DensitySat);
             let mut first_row_prefix = 0.0f32;
             for cx in 0..cols {
                 first_row_prefix += self.density[cx];

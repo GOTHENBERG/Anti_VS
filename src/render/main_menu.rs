@@ -2,6 +2,8 @@ use macroquad::prelude::*;
 use serde::{Deserialize, Serialize};
 use crate::render::font::GameFonts;
 
+mod config;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GameRole {
     Director,
@@ -11,8 +13,16 @@ pub enum GameRole {
 #[derive(Clone, Debug)]
 pub enum MenuAction {
     Local(GameRole),
-    Host { bind_address: String, duration_secs: f32 },
+    Host { bind_address: String, rules: crate::core::time::MatchRules },
     Join { address: String },
+    HostIroh { role: GameRole, rules: crate::core::time::MatchRules },
+    JoinIroh { invite: String },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ConnectionMode {
+    Internet,
+    Lan,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,6 +30,7 @@ enum NetworkField {
     HostBind,
     MatchMinutes,
     HostAddress,
+    Invite,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,24 +89,6 @@ impl Default for PlayerSettings {
 }
 
 impl PlayerSettings {
-    pub fn load() -> Self {
-        std::fs::read_to_string("player_settings.json")
-            .ok()
-            .and_then(|text| serde_json::from_str::<Self>(&text).ok())
-            .map(|mut settings| {
-                settings.nickname = settings.nickname.chars().take(32).collect();
-                settings.skin %= 5;
-                settings
-            })
-            .unwrap_or_default()
-    }
-
-    pub fn save(&self) {
-        if let Ok(text) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write("player_settings.json", text);
-        }
-    }
-
     pub fn key_for(&self, control: PlayerControl) -> KeyCode {
         let name = match control {
             PlayerControl::Up => &self.move_up,
@@ -145,26 +138,67 @@ pub struct MainMenu {
     show_controls: bool,
     rebinding: Option<PlayerControl>,
     show_multiplayer: bool,
+    connection_mode: ConnectionMode,
     network_field: Option<NetworkField>,
     host_bind_address: String,
     host_match_minutes: String,
     host_address: String,
+    invite: String,
+    iroh_host_role: GameRole,
     notice: Option<String>,
+    settings_notice: Option<String>,
 }
 
 impl MainMenu {
     pub fn load() -> Self {
+        let (settings, settings_notice) = config::load(std::path::Path::new(config::PATH));
         Self {
-            settings: PlayerSettings::load(),
+            settings,
             editing_nickname: false,
             show_controls: false,
             rebinding: None,
             show_multiplayer: false,
+            connection_mode: ConnectionMode::Internet,
             network_field: None,
             host_bind_address: "0.0.0.0:45678".to_string(),
             host_match_minutes: "17".to_string(),
             host_address: "26.0.0.1:45678".to_string(),
+            invite: String::new(),
+            iroh_host_role: GameRole::Director,
             notice: None,
+            settings_notice,
+        }
+    }
+
+    fn save_settings(&mut self) {
+        self.settings_notice = config::save(std::path::Path::new(config::PATH), &self.settings)
+            .err()
+            .map(|error| {
+                eprintln!("Не удалось сохранить настройки. {error}");
+                config::save_warning(&error).to_owned()
+            });
+    }
+
+    pub fn toggle_control_scheme(&mut self) {
+        self.settings.control_scheme = match self.settings.control_scheme {
+            BossControlScheme::DirectKeyboard => BossControlScheme::MouseRts,
+            BossControlScheme::MouseRts => BossControlScheme::DirectKeyboard,
+        };
+        self.save_settings();
+    }
+
+    pub fn draw_settings_notice(&self, fonts: &GameFonts) {
+        let Some(notice) = &self.settings_notice else { return };
+        let width = 620.0f32.min(screen_width() - 20.0);
+        let lines = fonts.wrap_text(notice, 12.0, width - 24.0);
+        let height = 12.0 + lines.len() as f32 * 17.0;
+        let x = (screen_width() - width) * 0.5;
+        let y = screen_height() - height - 12.0;
+        let amber = Color::new(1.0, 0.72, 0.38, 1.0);
+        draw_rectangle(x, y, width, height, Color::new(0.10, 0.06, 0.07, 0.98));
+        draw_rectangle_lines(x, y, width, height, 1.4, amber);
+        for (index, line) in lines.iter().enumerate() {
+            fonts.draw_text(line, x + 12.0, y + 18.0 + index as f32 * 17.0, 12.0, amber);
         }
     }
 
@@ -174,7 +208,9 @@ impl MainMenu {
 
     pub fn draw(&mut self, fonts: &GameFonts) -> Option<MenuAction> {
         if self.show_multiplayer {
-            return self.draw_multiplayer(fonts);
+            let action = self.draw_multiplayer(fonts);
+            self.draw_settings_notice(fonts);
+            return action;
         }
         let w = screen_width();
         let h = screen_height();
@@ -229,7 +265,7 @@ impl MainMenu {
                 self.editing_nickname = false;
             }
             if changed {
-                self.settings.save();
+                self.save_settings();
             }
         }
 
@@ -250,11 +286,11 @@ impl MainMenu {
         fonts.draw_heading(skin_name, skin_box.x + 26.0 + ((skin_box.w - 30.0 - skin_text_w) * 0.5).max(0.0), skin_box.y + 21.0, 10.0, WHITE);
         if is_mouse_button_pressed(MouseButton::Left) && contains(left, mx, my) {
             self.settings.skin = (self.settings.skin + 4) % 5;
-            self.settings.save();
+            self.save_settings();
         }
         if is_mouse_button_pressed(MouseButton::Left) && contains(right, mx, my) {
             self.settings.skin = (self.settings.skin + 1) % 5;
-            self.settings.save();
+            self.save_settings();
         }
 
         let controls_rect = Rect::new(x + 42.0, skin_y + 48.0, panel_w - 84.0, 38.0);
@@ -271,11 +307,7 @@ impl MainMenu {
             let mode_text = format!("РЕЖИМ: {}  ⟲", self.settings.control_scheme.name_ru());
             draw_menu_button(mode_rect, &mode_text, contains(mode_rect, mx, my), fonts);
             if is_mouse_button_pressed(MouseButton::Left) && contains(mode_rect, mx, my) {
-                self.settings.control_scheme = match self.settings.control_scheme {
-                    BossControlScheme::DirectKeyboard => BossControlScheme::MouseRts,
-                    BossControlScheme::MouseRts => BossControlScheme::DirectKeyboard,
-                };
-                self.settings.save();
+                self.toggle_control_scheme();
             }
             button_y += 38.0;
 
@@ -321,7 +353,7 @@ impl MainMenu {
                     if key != KeyCode::Escape && key != KeyCode::Enter {
                         if parse_key_code(&format!("{:?}", key)).is_some() {
                             self.settings.set_key(control, key);
-                            self.settings.save();
+                            self.save_settings();
                             self.rebinding = None;
                         }
                     } else if key == KeyCode::Escape {
@@ -338,21 +370,22 @@ impl MainMenu {
         draw_menu_button(director_rect, "ИГРАТЬ ЗА ДИРЕКТОРА  ·  ПРОТИВ БОССА ИИ", contains(director_rect, mx, my), fonts);
         draw_menu_button(boss_rect, "ИГРАТЬ ЗА БОССА  ·  ПРОТИВ ДИРЕКТОРА ИИ", contains(boss_rect, mx, my), fonts);
         draw_menu_button(multiplayer_rect, "СЕТЕВАЯ ИГРА  ·  СОЗДАТЬ / ПОДКЛЮЧИТЬСЯ", contains(multiplayer_rect, mx, my), fonts);
-        if !self.show_controls {
+        if !self.show_controls && self.settings_notice.is_none() {
             fonts.draw_text("Директор и босс используют сохранённые обученные модели.", x + 44.0, y + panel_h - 14.0, 10.5, Color::new(0.62, 0.64, 0.72, 0.9));
         }
+        self.draw_settings_notice(fonts);
         if is_mouse_button_pressed(MouseButton::Left) && contains(director_rect, mx, my) {
             if self.settings.nickname.trim().is_empty() {
                 self.settings.nickname = "Игрок".to_string();
+                self.save_settings();
             }
-            self.settings.save();
             return Some(MenuAction::Local(GameRole::Director));
         }
         if is_mouse_button_pressed(MouseButton::Left) && contains(boss_rect, mx, my) {
             if self.settings.nickname.trim().is_empty() {
                 self.settings.nickname = "Игрок".to_string();
+                self.save_settings();
             }
-            self.settings.save();
             return Some(MenuAction::Local(GameRole::Boss));
         }
         if is_mouse_button_pressed(MouseButton::Left) && contains(multiplayer_rect, mx, my) {
@@ -363,14 +396,16 @@ impl MainMenu {
         None
     }
 
+
     fn draw_multiplayer(&mut self, fonts: &GameFonts) -> Option<MenuAction> {
         let w = screen_width();
         let h = screen_height();
         let (mx, my) = mouse_position();
+        let clicked = |rect| is_mouse_button_pressed(MouseButton::Left) && contains(rect, mx, my);
         clear_background(Color::new(0.035, 0.035, 0.065, 1.0));
 
         let panel_w = 650.0f32.min(w - 40.0);
-        let panel_h = 620.0f32.min(h - 36.0);
+        let panel_h = 600.0f32.min(h - 36.0);
         let x = (w - panel_w) * 0.5;
         let y = (h - panel_h) * 0.5;
         draw_rectangle(x, y, panel_w, panel_h, Color::new(0.055, 0.06, 0.095, 0.97));
@@ -379,89 +414,112 @@ impl MainMenu {
 
         let title = "СЕТЕВАЯ ИГРА";
         let title_w = fonts.measure_heading(title, 29.0).width;
-        fonts.draw_heading(title, (w - title_w) * 0.5, y + 52.0, 29.0, GOLD);
-        fonts.draw_text(
-            &format!("Игрок: {}  ·  Образ {}", self.settings.nickname, self.settings.skin + 1),
-            x + 42.0,
-            y + 83.0,
-            12.0,
-            LIGHTGRAY,
-        );
-
+        fonts.draw_heading(title, (w - title_w) * 0.5, y + 48.0, 29.0, GOLD);
+        let profile = format!("Игрок: {}  ·  Образ {}", self.settings.nickname, self.settings.skin + 1);
         let field_x = x + 42.0;
         let field_w = panel_w - 84.0;
-        let bind_rect = Rect::new(field_x, y + 111.0, field_w, 40.0);
-        let minutes_rect = Rect::new(field_x, y + 175.0, field_w, 40.0);
-        let address_rect = Rect::new(field_x, y + 382.0, field_w, 40.0);
-        let create_rect = Rect::new(field_x, y + 235.0, field_w, 54.0);
-        let join_rect = Rect::new(field_x, y + 440.0, field_w, 54.0);
-        let back_rect = Rect::new(field_x, y + panel_h - 66.0, field_w, 44.0);
+        fonts.draw_text(&profile, field_x, y + 74.0, 12.0, LIGHTGRAY);
+        let half_w = (field_w - 10.0) * 0.5;
+        let tab_y = y + 87.0;
+        for (index, (mode, label)) in [
+            (ConnectionMode::Internet, "ИНТЕРНЕТ (IROH)"),
+            (ConnectionMode::Lan, "LAN / VPN"),
+        ].into_iter().enumerate() {
+            let tab = Rect::new(field_x + index as f32 * (half_w + 10.0), tab_y, half_w, 34.0);
+            if clicked(tab) && self.connection_mode != mode {
+                self.connection_mode = mode;
+                self.network_field = None;
+                self.notice = None;
+            }
+            draw_menu_button(tab, label, contains(tab, mx, my) || self.connection_mode == mode, fonts);
+        }
 
-        draw_menu_input(
-            bind_rect,
-            "АДРЕС И ПОРТ ХОСТА",
-            &self.host_bind_address,
-            self.network_field == Some(NetworkField::HostBind),
-            mx,
-            my,
-            fonts,
-        );
-        draw_menu_input(
-            minutes_rect,
-            "ТАЙМЕР МАТЧА, МИНУТ (1–180)",
-            &self.host_match_minutes,
-            self.network_field == Some(NetworkField::MatchMinutes),
-            mx,
-            my,
-            fonts,
-        );
-        draw_menu_button(create_rect, "СОЗДАТЬ ИГРУ ЗА ДИРЕКТОРА", contains(create_rect, mx, my), fonts);
+        let internet = self.connection_mode == ConnectionMode::Internet;
+        let bind_rect = Rect::new(field_x, y + 150.0, field_w, 36.0);
+        let minutes_rect = Rect::new(field_x, if internet { y + 150.0 } else { y + 207.0 }, if internet { half_w } else { field_w }, 36.0);
+        let create_rect = Rect::new(field_x, y + 260.0, field_w, 48.0);
+        let invite_rect = Rect::new(field_x, y + 373.0, field_w - 117.0, 40.0);
+        let paste_rect = Rect::new(field_x + field_w - 107.0, invite_rect.y, 107.0, invite_rect.h);
+        let address_rect = Rect::new(field_x, invite_rect.y, field_w, invite_rect.h);
+        let join_rect = Rect::new(field_x, y + 429.0, field_w, 48.0);
+        let back_rect = Rect::new(field_x, y + panel_h - 61.0, field_w, 39.0);
 
-        fonts.draw_text(
-            "Игроки подключаются по RadminVPN IP. Хост управляет Директором.",
-            field_x,
-            y + 325.0,
-            11.0,
-            Color::new(0.68, 0.70, 0.79, 0.95),
-        );
-        draw_menu_input(
-            address_rect,
-            "АДРЕС ХОСТА В RADMINVPN",
-            &self.host_address,
-            self.network_field == Some(NetworkField::HostAddress),
-            mx,
-            my,
-            fonts,
-        );
+        if internet {
+            let role_x = field_x + half_w + 10.0;
+            fonts.draw_heading("РОЛЬ ХОСТА", role_x + 12.0, minutes_rect.y - 5.0, 9.5, LIGHTGRAY);
+            let role_w = (half_w - 6.0) * 0.5;
+            for (index, (role, label)) in [
+                (GameRole::Director, "ДИРЕКТОР"),
+                (GameRole::Boss, "БОСС"),
+            ].into_iter().enumerate() {
+                let rect = Rect::new(role_x + index as f32 * (role_w + 6.0), minutes_rect.y, role_w, minutes_rect.h);
+                if clicked(rect) {
+                    self.iroh_host_role = role;
+                }
+                draw_menu_button(rect, label, self.iroh_host_role == role || contains(rect, mx, my), fonts);
+            }
+            let help = if self.iroh_host_role == GameRole::Boss {
+                "Хост и друзья играют за Боссов, Директором управляет ИИ."
+            } else {
+                "Хост играет за Директора, друзья подключаются за Боссов."
+            };
+            fonts.draw_text(help, field_x, y + 214.0, 11.0, LIGHTGRAY);
+
+            let paste = clicked(paste_rect);
+            if paste {
+                self.network_field = Some(NetworkField::Invite);
+                paste_invite(&mut self.invite);
+            }
+            draw_menu_button(paste_rect, "ВСТАВИТЬ", contains(paste_rect, mx, my), fonts);
+            draw_menu_input(invite_rect, "ПРИГЛАШЕНИЕ В КОМНАТУ", &self.invite,
+                self.network_field == Some(NetworkField::Invite), mx, my, fonts);
+            fonts.draw_text("Создайте комнату и передайте приглашение друзьям.", field_x, y + 337.0, 11.0, LIGHTGRAY);
+        } else {
+            draw_menu_input(bind_rect, "АДРЕС И ПОРТ ПРИВЯЗКИ", &self.host_bind_address,
+                self.network_field == Some(NetworkField::HostBind), mx, my, fonts);
+            draw_menu_input(address_rect, "АДРЕС И ПОРТ ХОСТА", &self.host_address,
+                self.network_field == Some(NetworkField::HostAddress), mx, my, fonts);
+            fonts.draw_text("Подключение к Директору по локальной сети или VPN.", field_x, y + 337.0, 11.0, LIGHTGRAY);
+        }
+        draw_menu_input(minutes_rect, "ТАЙМЕР МАТЧА, МИНУТ (1–180)", &self.host_match_minutes,
+            self.network_field == Some(NetworkField::MatchMinutes), mx, my, fonts);
+        draw_menu_button(create_rect, "СОЗДАТЬ КОМНАТУ", contains(create_rect, mx, my), fonts);
         draw_menu_button(join_rect, "ПОДКЛЮЧИТЬСЯ ЗА БОССА", contains(join_rect, mx, my), fonts);
 
-        if let Some(notice) = &self.notice {
-            fonts.draw_text(notice, field_x, y + panel_h - 78.0, 11.0, Color::new(1.0, 0.45, 0.35, 1.0));
+        if clicked(minutes_rect) {
+            self.network_field = Some(NetworkField::MatchMinutes);
+        } else if !internet && clicked(bind_rect) {
+            self.network_field = Some(NetworkField::HostBind);
+        } else if !internet && clicked(address_rect) {
+            self.network_field = Some(NetworkField::HostAddress);
+        } else if internet && clicked(invite_rect) {
+            self.network_field = Some(NetworkField::Invite);
         }
-        draw_menu_button(back_rect, "НАЗАД", contains(back_rect, mx, my), fonts);
 
-        for (rect, field) in [
-            (bind_rect, NetworkField::HostBind),
-            (minutes_rect, NetworkField::MatchMinutes),
-            (address_rect, NetworkField::HostAddress),
-        ] {
-            if is_mouse_button_pressed(MouseButton::Left) && contains(rect, mx, my) {
-                self.network_field = Some(field);
-            }
-        }
         if let Some(field) = self.network_field {
             let value = match field {
                 NetworkField::HostBind => &mut self.host_bind_address,
                 NetworkField::MatchMinutes => &mut self.host_match_minutes,
                 NetworkField::HostAddress => &mut self.host_address,
+                NetworkField::Invite => &mut self.invite,
             };
-            let max_len = if field == NetworkField::MatchMinutes { 4 } else { 64 };
+            let limit = match field {
+                NetworkField::MatchMinutes => 4,
+                NetworkField::Invite => MAX_INVITE_BYTES,
+                _ => 256,
+            };
+            let control = is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl);
+            let pasted_invite = field == NetworkField::Invite && control && is_key_pressed(KeyCode::V);
+            if pasted_invite {
+                paste_invite(value);
+            }
             while let Some(ch) = get_char_pressed() {
                 let allowed = match field {
-                    NetworkField::HostBind | NetworkField::HostAddress => ch.is_ascii_alphanumeric() || ".:-[]".contains(ch),
+                    NetworkField::HostBind | NetworkField::HostAddress => ch.is_ascii_alphanumeric() || ".:-[]%".contains(ch),
                     NetworkField::MatchMinutes => ch.is_ascii_digit() || ch == '.',
+                    NetworkField::Invite => ch.is_ascii_graphic(),
                 };
-                if allowed && value.len() < max_len {
+                if !pasted_invite && allowed && value.len() < limit {
                     value.push(ch);
                 }
             }
@@ -473,27 +531,53 @@ impl MainMenu {
             }
         }
 
-        if is_mouse_button_pressed(MouseButton::Left) && contains(back_rect, mx, my) {
+        if clicked(back_rect) || is_key_pressed(KeyCode::Escape) {
             self.show_multiplayer = false;
             self.network_field = None;
             self.notice = None;
+            return None;
         }
-        if is_mouse_button_pressed(MouseButton::Left) && contains(create_rect, mx, my) {
-            let duration_minutes = self.host_match_minutes.trim().parse::<f32>().ok();
-            if let Some(minutes) = duration_minutes.filter(|minutes| (1.0..=180.0).contains(minutes)) {
-                self.settings.save();
-                return Some(MenuAction::Host {
-                    bind_address: self.host_bind_address.trim().to_string(),
-                    duration_secs: minutes * 60.0,
+        if clicked(create_rect) {
+            if let Some(rules) = self.host_match_minutes.trim().parse::<f32>().ok()
+                .and_then(crate::core::time::MatchRules::from_host_minutes)
+            {
+                return Some(if internet {
+                    MenuAction::HostIroh { role: self.iroh_host_role, rules }
+                } else {
+                    MenuAction::Host { bind_address: self.host_bind_address.trim().to_string(), rules }
                 });
             }
-            self.notice = Some("Укажи длительность матча от 1 до 180 минут.".to_string());
+            self.notice = Some("Укажите длительность матча от 1 до 180 минут.".to_string());
         }
-        if is_mouse_button_pressed(MouseButton::Left) && contains(join_rect, mx, my) {
-            self.settings.save();
-            return Some(MenuAction::Join { address: self.host_address.trim().to_string() });
+        if clicked(join_rect) {
+            let address = if internet { self.invite.trim() } else { self.host_address.trim() };
+            if address.is_empty() {
+                self.notice = Some(if internet { "Вставьте приглашение хоста." } else { "Введите адрес хоста." }.to_string());
+            } else {
+                return Some(if internet {
+                    MenuAction::JoinIroh { invite: address.to_string() }
+                } else {
+                    MenuAction::Join { address: address.to_string() }
+                });
+            }
         }
+        if let Some(notice) = &self.notice {
+            fonts.draw_text(notice, field_x, y + panel_h - 77.0, 11.0, Color::new(1.0, 0.45, 0.35, 1.0));
+        }
+        draw_menu_button(back_rect, "НАЗАД", contains(back_rect, mx, my), fonts);
         None
+    }
+}
+
+const MAX_INVITE_BYTES: usize = 8_192;
+
+fn paste_invite(invite: &mut String) {
+    if let Some(text) = macroquad::window::miniquad::window::clipboard_get() {
+        let text = text.trim();
+        if text.len() <= MAX_INVITE_BYTES && text.chars().all(|ch| !ch.is_control()) {
+            invite.clear();
+            invite.push_str(text);
+        }
     }
 }
 

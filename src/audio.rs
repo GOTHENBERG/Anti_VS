@@ -1,26 +1,6 @@
 use macroquad::audio::{load_sound, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum AudioEvent {
-    BossHit,
-    BossDash,
-    BossLevelUp,
-    BossDeath,
-    BladeSlash,
-    FireBlast,
-    LaserBeam,
-    ArcaneScepter,
-    LightningStrike,
-    IceFreeze,
-    RocketSwarm,
-    SummonMob,
-    AltarBuild,
-    UpgradeGrade,
-    UiClick,
-    BookOpen,
-    BookClose,
-    ObeliskActivate,
-}
+pub use crate::ecs::world::AudioEvent;
 
 pub struct MusicTrack {
     pub title: &'static str,
@@ -59,6 +39,10 @@ pub struct AudioManager {
 
 impl AudioManager {
     pub async fn load() -> Self {
+        Self::load_sfx(Self::load_playlist().await).await
+    }
+
+    pub(crate) async fn load_playlist() -> Vec<MusicTrack> {
         // Динамичный, энергичный джазовый и симфонический плейлист для долгих матчей (17+ минут)
         let tracks_def: [(&'static str, &'static str, f32); 9] = [
             ("Faster Does It (Big Band Swing)", "assets/audio/playlist/track_01_faster_does_it.ogg", 181.8),
@@ -94,6 +78,10 @@ impl AudioManager {
             }
         }
 
+        playlist
+    }
+
+    pub(crate) async fn load_sfx(playlist: Vec<MusicTrack>) -> Self {
         let boss_hit = load_sound("assets/audio/boss_hit.ogg").await.ok();
         let boss_dash = load_sound("assets/audio/boss_dash.wav").await.ok();
         let boss_level_up = load_sound("assets/audio/boss_level_up.ogg").await.ok();
@@ -313,15 +301,14 @@ impl AudioManager {
         }
     }
 
-    pub fn process_events(&self, world: &mut crate::ecs::world::World) {
-        if self.is_muted || world.audio_events.is_empty() {
-            world.audio_events.clear();
+    pub fn process_events(&self, events: impl Iterator<Item = AudioEvent>) {
+        if self.is_muted {
             return;
         }
         // Дедупликация звуков за один кадр: не допускает фазового искажения и клиппинга
-        let mut played_types = std::collections::HashSet::new();
-        for event in world.audio_events.drain(..) {
-            if played_types.insert(event) {
+        let mut played_types = [false; AudioEvent::ObeliskActivate as usize + 1];
+        for event in events {
+            if !std::mem::replace(&mut played_types[event as usize], true) {
                 self.handle_event(event);
             }
         }

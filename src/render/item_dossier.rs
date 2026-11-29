@@ -1,5 +1,5 @@
 use macroquad::prelude::*;
-use crate::content::passives::get_passive_def;
+use crate::content::passives::{OCCULT_PRISM_DESCRIPTION, OCCULT_PRISM_PROGRESSION, get_passive_def};
 use crate::content::weapons::get_weapon_def;
 use crate::ecs::components::inventory::{PassiveType, WeaponType};
 use crate::ecs::world::World;
@@ -14,65 +14,14 @@ pub enum ItemInspectionTarget {
 
 /// Находит связку компонентов эволюции для оружия: (базовое, пассивка, эволюция)
 pub fn get_weapon_synthesis_recipe(w: WeaponType) -> Option<(WeaponType, PassiveType, WeaponType)> {
-    match w {
-        WeaponType::WindBlade | WeaponType::BladeSquall => Some((WeaponType::WindBlade, PassiveType::SpeedGloves, WeaponType::BladeSquall)),
-        WeaponType::FireAura | WeaponType::NetherBlaze => Some((WeaponType::FireAura, PassiveType::GiantHeart, WeaponType::NetherBlaze)),
-        WeaponType::ArcaneScepter | WeaponType::DeathRay => Some((WeaponType::ArcaneScepter, PassiveType::CooldownTome, WeaponType::DeathRay)),
-        WeaponType::HolyHammer | WeaponType::LightBastion => Some((WeaponType::HolyHammer, PassiveType::LightArmor, WeaponType::LightBastion)),
-        WeaponType::IceShards | WeaponType::BlizzardStorm => Some((WeaponType::IceShards, PassiveType::FrostRing, WeaponType::BlizzardStorm)),
-        WeaponType::PoisonOrbs | WeaponType::ToxicPestilence => Some((WeaponType::PoisonOrbs, PassiveType::CorrosiveFlask, WeaponType::ToxicPestilence)),
-        WeaponType::ExecutionerAxe | WeaponType::WhirlwindCleaver => Some((WeaponType::ExecutionerAxe, PassiveType::CrimsonHeartstone, WeaponType::WhirlwindCleaver)),
-        WeaponType::CelestialBow | WeaponType::StarfallBarrage => Some((WeaponType::CelestialBow, PassiveType::EagleScope, WeaponType::StarfallBarrage)),
-        WeaponType::ThunderOrb | WeaponType::ThunderstormWrath => Some((WeaponType::ThunderOrb, PassiveType::ChronoHourglass, WeaponType::ThunderstormWrath)),
-        WeaponType::BloodDaggers | WeaponType::BloodHarvest => Some((WeaponType::BloodDaggers, PassiveType::MagnetSphere, WeaponType::BloodHarvest)),
-        WeaponType::SingularityOrb | WeaponType::EventHorizon => Some((WeaponType::SingularityOrb, PassiveType::TeslaCoil, WeaponType::EventHorizon)),
-        WeaponType::ChainFrost | WeaponType::AbsoluteZero => Some((WeaponType::ChainFrost, PassiveType::FortuneCoin, WeaponType::AbsoluteZero)),
-        WeaponType::BrimstoneRay | WeaponType::InfernalCataclysm => Some((WeaponType::BrimstoneRay, PassiveType::PrismaticFocus, WeaponType::InfernalCataclysm)),
-        WeaponType::MissileSwarm | WeaponType::DoomsdayBarrage => Some((WeaponType::MissileSwarm, PassiveType::TitanAegis, WeaponType::DoomsdayBarrage)),
-        WeaponType::ChainLightning | WeaponType::StormGodWrath => Some((WeaponType::ChainLightning, PassiveType::StaticCore, WeaponType::StormGodWrath)),
-        WeaponType::DivineBell | WeaponType::CathedralAura => Some((WeaponType::DivineBell, PassiveType::DivinityAura, WeaponType::CathedralAura)),
-        WeaponType::SoulPhantoms | WeaponType::BansheeWail => Some((WeaponType::SoulPhantoms, PassiveType::SoulHarvester, WeaponType::BansheeWail)),
-        WeaponType::AegisOrbiters | WeaponType::InvincibleBastion => Some((WeaponType::AegisOrbiters, PassiveType::RevivalPhylactery, WeaponType::InvincibleBastion)),
-        WeaponType::FallingLuminary | WeaponType::ArmageddonStorm => Some((WeaponType::FallingLuminary, PassiveType::Pyromaniac, WeaponType::ArmageddonStorm)),
-        WeaponType::VoidRift | WeaponType::SingularityCollapse => Some((WeaponType::VoidRift, PassiveType::OccultPrism, WeaponType::SingularityCollapse)),
-        WeaponType::SacredScriptures | WeaponType::InfernalLiturgy => Some((WeaponType::SacredScriptures, PassiveType::ChronoHourglass, WeaponType::InfernalLiturgy)),
-        WeaponType::FaithBoomerang | WeaponType::HeavenlyJudgment => Some((WeaponType::FaithBoomerang, PassiveType::FortuneCoin, WeaponType::HeavenlyJudgment)),
-        WeaponType::CursedChalice | WeaponType::BloodDeluge => Some((WeaponType::CursedChalice, PassiveType::PrismaticFocus, WeaponType::BloodDeluge)),
-        WeaponType::VampiricAura | WeaponType::SoulFeast => Some((WeaponType::VampiricAura, PassiveType::CrimsonHeartstone, WeaponType::SoulFeast)),
-        WeaponType::RunicPrism | WeaponType::SpatialShatter => Some((WeaponType::RunicPrism, PassiveType::TwinPrism, WeaponType::SpatialShatter)),
-        WeaponType::AbyssalBeam | WeaponType::ApocalypseCascade => Some((WeaponType::AbyssalBeam, PassiveType::CooldownTome, WeaponType::ApocalypseCascade)),
-        WeaponType::ChronoStasis | WeaponType::InfiniteDilation => Some((WeaponType::ChronoStasis, PassiveType::MoonDew, WeaponType::InfiniteDilation)),
-        WeaponType::AstralCloak | WeaponType::BloodEmperorShroud => Some((WeaponType::AstralCloak, PassiveType::TitanAegis, WeaponType::BloodEmperorShroud)),
-    }
+    crate::content::weapons::evolution_for_weapon(w)
+        .map(|recipe| (recipe.base, recipe.passive, recipe.evolved))
 }
 
-/// Находит связку компонентов эволюции для пассивки (если она служит рецептом)
+/// Shows the first matching recipe for passives used by multiple evolutions.
 pub fn get_passive_synthesis_recipe(p: PassiveType) -> Option<(WeaponType, PassiveType, WeaponType)> {
-    match p {
-        PassiveType::SpeedGloves => Some((WeaponType::WindBlade, p, WeaponType::BladeSquall)),
-        PassiveType::GiantHeart => Some((WeaponType::FireAura, p, WeaponType::NetherBlaze)),
-        PassiveType::CooldownTome => Some((WeaponType::ArcaneScepter, p, WeaponType::DeathRay)),
-        PassiveType::LightArmor => Some((WeaponType::HolyHammer, p, WeaponType::LightBastion)),
-        PassiveType::FrostRing => Some((WeaponType::IceShards, p, WeaponType::BlizzardStorm)),
-        PassiveType::CorrosiveFlask => Some((WeaponType::PoisonOrbs, p, WeaponType::ToxicPestilence)),
-        PassiveType::CrimsonHeartstone => Some((WeaponType::ExecutionerAxe, p, WeaponType::WhirlwindCleaver)),
-        PassiveType::EagleScope => Some((WeaponType::CelestialBow, p, WeaponType::StarfallBarrage)),
-        PassiveType::ChronoHourglass => Some((WeaponType::ThunderOrb, p, WeaponType::ThunderstormWrath)),
-        PassiveType::MagnetSphere => Some((WeaponType::BloodDaggers, p, WeaponType::BloodHarvest)),
-        PassiveType::TeslaCoil => Some((WeaponType::SingularityOrb, p, WeaponType::EventHorizon)),
-        PassiveType::FortuneCoin => Some((WeaponType::ChainFrost, p, WeaponType::AbsoluteZero)),
-        PassiveType::PrismaticFocus => Some((WeaponType::BrimstoneRay, p, WeaponType::InfernalCataclysm)),
-        PassiveType::TitanAegis => Some((WeaponType::MissileSwarm, p, WeaponType::DoomsdayBarrage)),
-        PassiveType::StaticCore => Some((WeaponType::ChainLightning, p, WeaponType::StormGodWrath)),
-        PassiveType::DivinityAura => Some((WeaponType::DivineBell, p, WeaponType::CathedralAura)),
-        PassiveType::SoulHarvester => Some((WeaponType::SoulPhantoms, p, WeaponType::BansheeWail)),
-        PassiveType::RevivalPhylactery => Some((WeaponType::AegisOrbiters, p, WeaponType::InvincibleBastion)),
-        PassiveType::Pyromaniac => Some((WeaponType::FallingLuminary, p, WeaponType::ArmageddonStorm)),
-        PassiveType::OccultPrism => Some((WeaponType::VoidRift, p, WeaponType::SingularityCollapse)),
-        PassiveType::TwinPrism => Some((WeaponType::RunicPrism, p, WeaponType::SpatialShatter)),
-        PassiveType::MoonDew => Some((WeaponType::ChronoStasis, p, WeaponType::InfiniteDilation)),
-        _ => None,
-    }
+    crate::content::weapons::EVOLUTION_RECIPES.iter().find(|recipe| recipe.passive == p)
+        .map(|recipe| (recipe.base, recipe.passive, recipe.evolved))
 }
 
 /// Отрисовывает детальное модальное окно осмотра предмета с Древом Синтеза Эволюции
@@ -217,12 +166,15 @@ pub fn draw_item_inspection_modal(
             draw_line(desc_x, content_y + 84.0, content_x + content_w - 16.0, content_y + 84.0, 1.0, DARKGRAY);
 
             fonts.draw_heading("ЭФФЕКТИВНОСТЬ ПРОКАЧКИ:", desc_x, content_y + 106.0, 13.0, GOLD);
-            let cur_bonus = format_passive_bonus(p, level);
-            let next_bonus = format_passive_bonus(p, (level + 1).min(5));
-            if level >= 5 {
+            if p == PassiveType::OccultPrism {
+                fonts.draw_text(OCCULT_PRISM_PROGRESSION, desc_x, content_y + 126.0, 12.0, GREEN);
+            } else if level >= 5 {
+                let cur_bonus = format_passive_bonus(p, level);
                 fonts.draw_text(&format!("• ТЕКУЩИЙ УРОВЕНЬ (5/5 МАКС): {}", cur_bonus), desc_x, content_y + 126.0, 12.0, GREEN);
                 fonts.draw_text("• Достигнут предел силы реликвии! Все сопутствующие эволюции получают максимальный катализ.", desc_x, content_y + 146.0, 11.5, YELLOW);
             } else {
+                let cur_bonus = format_passive_bonus(p, level);
+                let next_bonus = format_passive_bonus(p, level + 1);
                 fonts.draw_text(&format!("• Сейчас (Ур. {}): {}", level, cur_bonus), desc_x, content_y + 126.0, 12.0, WHITE);
                 fonts.draw_text(&format!("• Следующий (Ур. {}): {}", level + 1, next_bonus), desc_x, content_y + 146.0, 12.0, GREEN);
             }
@@ -288,17 +240,17 @@ fn draw_synthesis_recipe_tree(
     let evo_def = get_weapon_def(evo_w);
 
     // Проверяем наличие компонентов у Босса в инвентаре
-    let (has_wep, wep_lvl) = world.boss_inventory.weapons.iter()
+    let (has_wep, wep_lvl) = world.bosses[0].boss_inventory.weapons.iter()
         .find(|w| w.kind == base_w || (w.is_evolved && w.kind == evo_w))
         .map(|w| (true, w.level))
         .unwrap_or((false, 0));
 
-    let (has_pass, pass_lvl) = world.boss_inventory.passives.iter()
+    let (has_pass, pass_lvl) = world.bosses[0].boss_inventory.passives.iter()
         .find(|p| p.kind == req_p)
         .map(|p| (true, p.level))
         .unwrap_or((false, 0));
 
-    let is_already_evolved = world.boss_inventory.has_weapon(evo_w);
+    let is_already_evolved = world.bosses[0].boss_inventory.has_weapon(evo_w);
     let is_ready_to_evolve = (has_wep && wep_lvl >= 8 && has_pass) || is_already_evolved;
 
     // Сетка: Слева Компонент 1 (Базовое оружие), По центру `+`, Затем Компонент 2 (Реликвия), Стрелка `➔`, Справа Эволюция!
@@ -420,7 +372,7 @@ fn format_passive_bonus(p: PassiveType, lvl: u8) -> String {
         PassiveType::RevivalPhylactery => "Воскрешение с 100% HP и отбрасывающей волной".to_string(),
         PassiveType::ElderMageShard => format!("+{} рикошет, -{}% кд, +{}% AoE", lvl, lvl * 15, lvl * 20),
         PassiveType::DoomedBlade => format!("+{}% наносимого урона, +{}% входящего", lvl * 60, lvl * 15),
-        PassiveType::OccultPrism => "6% вампиризма от любого урона заклинаний".to_string(),
+        PassiveType::OccultPrism => OCCULT_PRISM_DESCRIPTION.to_owned(),
         PassiveType::SolarRelic => format!("{} святого урона/сек в радиусе 220px, -20% урона мобов", lvl * 40),
         PassiveType::StaticCore => format!("{}% шанс цепной молнии на 6 целей", lvl * 25),
         PassiveType::ColossalEye => format!("+{}% урона, +{}% размер снарядов, сквозное пробивание", lvl * 100, lvl * 50),

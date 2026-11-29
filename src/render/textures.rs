@@ -3,6 +3,7 @@ use crate::ecs::components::combat::DamageType;
 use crate::ecs::components::inventory::{PassiveType, WeaponType};
 
 pub struct GameTextures {
+    mob_atlas: Option<MobAtlas>,
     // Mobs
     pub skeleton: Option<Texture2D>,
     pub hound_frames: Vec<Texture2D>,
@@ -142,6 +143,66 @@ pub struct GameTextures {
     pub icon_evo_blood_harvest: Option<Texture2D>,
 }
 
+/// Only arena mobs and their shadow share this nearest-filtered atlas.
+/// UI and the other sprite families keep their original texture filters.
+struct MobAtlas {
+    texture: Texture2D,
+    frames: [Vec<Rect>; 18],
+    shadow: Rect,
+}
+
+impl MobAtlas {
+    fn build(mut images: Vec<(u8, Image)>) -> Option<Self> {
+        if images.is_empty() {
+            return None;
+        }
+
+        // Drawing the shadow with the same texture avoids breaking the sprite batch.
+        const SHADOW_SIZE: u16 = 48;
+        let mut shadow_image = Image::gen_image_color(SHADOW_SIZE, SHADOW_SIZE, BLANK);
+        for y in 0..u32::from(SHADOW_SIZE) {
+            for x in 0..u32::from(SHADOW_SIZE) {
+                let delta = (vec2(x as f32, y as f32) + Vec2::splat(0.5))
+                    * (2.0 / f32::from(SHADOW_SIZE)) - Vec2::ONE;
+                let alpha = ((1.0 - delta.length()) * 24.0).clamp(0.0, 1.0);
+                shadow_image.set_pixel(x, y, Color::new(1.0, 1.0, 1.0, alpha));
+            }
+        }
+        images.push((0, shadow_image));
+
+        let tile_w = images.iter().map(|(_, image)| usize::from(image.width)).max()? + 2;
+        let tile_h = images.iter().map(|(_, image)| usize::from(image.height)).max()? + 2;
+        let cols = images.len().min(6);
+        let width = tile_w * cols;
+        let height = tile_h * images.len().div_ceil(cols);
+        if width > 2048 || height > 2048 {
+            return None;
+        }
+        let mut atlas = Image::gen_image_color(width as u16, height as u16, BLANK);
+        let mut frames: [Vec<Rect>; 18] = std::array::from_fn(|_| Vec::new());
+        let mut shadow = Rect::default();
+        for (index, (tier, image)) in images.into_iter().enumerate() {
+            let x = index % cols * tile_w + 1;
+            let y = index / cols * tile_h + 1;
+            let source_w = usize::from(image.width) * 4;
+            for (row, source) in image.bytes.chunks_exact(source_w).enumerate() {
+                let start = ((y + row) * width + x) * 4;
+                atlas.bytes[start..start + source_w].copy_from_slice(source);
+            }
+            let rect = Rect::new(x as f32, y as f32, f32::from(image.width), f32::from(image.height));
+            if tier == 0 {
+                shadow = rect;
+            } else {
+                frames[usize::from(tier - 1)].push(rect);
+            }
+        }
+
+        let texture = Texture2D::from_image(&atlas);
+        texture.set_filter(FilterMode::Nearest);
+        Some(Self { texture, frames, shadow })
+    }
+}
+
 async fn load_filtered(path: &str, filter: FilterMode) -> Option<Texture2D> {
     if let Ok(tex) = load_texture(path).await {
         tex.set_filter(filter);
@@ -151,6 +212,14 @@ async fn load_filtered(path: &str, filter: FilterMode) -> Option<Texture2D> {
     }
 }
 
+async fn load_mob(path: &str, tier: u8, atlas_images: &mut Vec<(u8, Image)>) -> Option<Texture2D> {
+    let image = load_image(path).await.ok()?;
+    let texture = Texture2D::from_image(&image);
+    texture.set_filter(FilterMode::Nearest);
+    atlas_images.push((tier, image));
+    Some(texture)
+}
+
 impl GameTextures {
     pub async fn load() -> Self {
         // Pixel art sprites use Nearest filtering for sharp pixel look
@@ -158,33 +227,35 @@ impl GameTextures {
         // HD icons use Linear filtering for smooth anti-aliased look
         let ui_filter = FilterMode::Linear;
 
-        let skeleton = load_filtered("assets/sprites/mob_skeleton_white.png", p_filter).await;
+        let mut mob_atlas_images = Vec::with_capacity(21);
+        let skeleton = load_mob("assets/sprites/mob_skeleton_white.png", 1, &mut mob_atlas_images).await;
 
         let mut hound_frames = Vec::new();
         for i in 0..4 {
-            if let Some(t) = load_filtered(&format!("assets/sprites/mob_hound_{}.png", i), p_filter).await {
+            if let Some(t) = load_mob(&format!("assets/sprites/mob_hound_{i}.png"), 2, &mut mob_atlas_images).await {
                 hound_frames.push(t);
             }
         }
 
-        let cultist = load_filtered("assets/sprites/mob_cultist.png", p_filter).await;
-        let golem = load_filtered("assets/sprites/mob_golem.png", p_filter).await;
-        let kamikaze = load_filtered("assets/sprites/mob_kamikaze.png", p_filter).await;
-        let shadow_demon = load_filtered("assets/sprites/mob_shadow_demon.png", p_filter).await;
-        let fire_elemental = load_filtered("assets/sprites/mob_fire_elemental.png", p_filter).await;
-        let bringer_death = load_filtered("assets/sprites/mob_bringer_death.png", p_filter).await;
+        let cultist = load_mob("assets/sprites/mob_cultist.png", 3, &mut mob_atlas_images).await;
+        let golem = load_mob("assets/sprites/mob_golem.png", 4, &mut mob_atlas_images).await;
+        let kamikaze = load_mob("assets/sprites/mob_kamikaze.png", 5, &mut mob_atlas_images).await;
+        let shadow_demon = load_mob("assets/sprites/mob_shadow_demon.png", 6, &mut mob_atlas_images).await;
+        let fire_elemental = load_mob("assets/sprites/mob_fire_elemental.png", 7, &mut mob_atlas_images).await;
+        let bringer_death = load_mob("assets/sprites/mob_bringer_death.png", 8, &mut mob_atlas_images).await;
 
         // Page 2 Mobs (Tiers 9 to 16)
-        let mob_tier09 = load_filtered("assets/sprites/mob_tier09_dread_phalanx.png", p_filter).await;
-        let mob_tier10 = load_filtered("assets/sprites/mob_tier10_hellhound.png", p_filter).await;
-        let mob_tier11 = load_filtered("assets/sprites/mob_tier11_void_cultist.png", p_filter).await;
-        let mob_tier12 = load_filtered("assets/sprites/mob_tier12_obsidian_colossus.png", p_filter).await;
-        let mob_tier13 = load_filtered("assets/sprites/mob_tier13_nuke_bomber.png", p_filter).await;
-        let mob_tier14 = load_filtered("assets/sprites/mob_tier14_shadow_stalker.png", p_filter).await;
-        let mob_tier15 = load_filtered("assets/sprites/mob_tier15_solar_archon.png", p_filter).await;
-        let mob_tier16 = load_filtered("assets/sprites/mob_tier16_avatar_oblivion.png", p_filter).await;
-        let hero_void_lord = load_filtered("assets/sprites/mob_tier17_void_lord.png", p_filter).await;
-        let hero_inferno_archdemon = load_filtered("assets/sprites/mob_tier18_inferno_archdemon.png", p_filter).await;
+        let mob_tier09 = load_mob("assets/sprites/mob_tier09_dread_phalanx.png", 9, &mut mob_atlas_images).await;
+        let mob_tier10 = load_mob("assets/sprites/mob_tier10_hellhound.png", 10, &mut mob_atlas_images).await;
+        let mob_tier11 = load_mob("assets/sprites/mob_tier11_void_cultist.png", 11, &mut mob_atlas_images).await;
+        let mob_tier12 = load_mob("assets/sprites/mob_tier12_obsidian_colossus.png", 12, &mut mob_atlas_images).await;
+        let mob_tier13 = load_mob("assets/sprites/mob_tier13_nuke_bomber.png", 13, &mut mob_atlas_images).await;
+        let mob_tier14 = load_mob("assets/sprites/mob_tier14_shadow_stalker.png", 14, &mut mob_atlas_images).await;
+        let mob_tier15 = load_mob("assets/sprites/mob_tier15_solar_archon.png", 15, &mut mob_atlas_images).await;
+        let mob_tier16 = load_mob("assets/sprites/mob_tier16_avatar_oblivion.png", 16, &mut mob_atlas_images).await;
+        let hero_void_lord = load_mob("assets/sprites/mob_tier17_void_lord.png", 17, &mut mob_atlas_images).await;
+        let hero_inferno_archdemon = load_mob("assets/sprites/mob_tier18_inferno_archdemon.png", 18, &mut mob_atlas_images).await;
+        let mob_atlas = MobAtlas::build(mob_atlas_images);
 
         let mut knight_idle = Vec::new();
         for i in 0..4 {
@@ -312,6 +383,7 @@ impl GameTextures {
         let icon_evo_blood_harvest = load_filtered("assets/icons/icon_evo_blood_harvest.png", ui_filter).await;
 
         Self {
+            mob_atlas,
             skeleton,
             hound_frames,
             cultist,
@@ -567,6 +639,28 @@ impl GameTextures {
             18 => self.hero_inferno_archdemon.as_ref().or(self.fire_elemental.as_ref()).or(self.bringer_death.as_ref()),
             _ => None,
         }
+    }
+
+    pub(crate) fn arena_mob_sprite(&self, tier: u8, frame: usize) -> Option<(&Texture2D, Option<Rect>)> {
+        if let Some(atlas) = &self.mob_atlas {
+            let tiers: &[u8] = match tier {
+                17 => &[17, 6, 8],
+                18 => &[18, 7, 8],
+                _ => std::slice::from_ref(&tier),
+            };
+            for candidate in tiers {
+                if let Some(frames) = candidate.checked_sub(1).and_then(|index| atlas.frames.get(usize::from(index))) {
+                    if !frames.is_empty() {
+                        return Some((&atlas.texture, Some(frames[frame % frames.len()])));
+                    }
+                }
+            }
+        }
+        self.get_mob_texture(tier, frame).map(|texture| (texture, None))
+    }
+
+    pub(crate) fn arena_mob_shadow(&self) -> Option<(&Texture2D, Rect)> {
+        self.mob_atlas.as_ref().map(|atlas| (&atlas.texture, atlas.shadow))
     }
 
     pub fn get_projectile_texture(&self, damage_type: DamageType) -> Option<&Texture2D> {

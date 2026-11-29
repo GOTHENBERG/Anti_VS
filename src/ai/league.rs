@@ -1,14 +1,15 @@
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::ai::models::{BossModel, DirectorModel, MODEL_FORMAT_VERSION};
-use crate::ai::neural_net::{BOSS_TRAINING_DECISION_INTERVAL, DirectorBrainNet, NeuralNet};
-use crate::ai::sensors::TOTAL_SENSOR_SCHEMA_DIM;
+use crate::ai::models::{BossModel, DirectorModel, FITNESS_RULES_VERSION, MODEL_FORMAT_VERSION};
+use crate::ai::neural_net::{DirectorBrainNet, NeuralNet};
+use crate::core::time::MatchRules;
+use crate::ai::sensors::{SENSOR_SCHEMA_VERSION, TOTAL_SENSOR_SCHEMA_DIM};
 use crate::ai::simulation::{MatchResult, run_headless_simulation_with_boss_count};
 use crate::ai::trainer::director_utility;
 use crate::core::rand;
 
-pub const CONTROL_LEAGUE_VERSION: u32 = 1;
+pub const CONTROL_LEAGUE_VERSION: u32 = 2;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BossLeagueScore {
@@ -37,8 +38,14 @@ pub struct DirectorLeagueScore {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ControlLeagueReport {
     pub league_version: u32,
+    #[serde(default)]
+    pub holdout: bool,
     pub sensor_schema_dim: usize,
+    #[serde(default)]
+    pub sensor_schema_version: u32,
     pub model_format_version: u32,
+    #[serde(default)]
+    pub fitness_rules_version: u32,
     pub boss: BossLeagueScore,
     pub director: DirectorLeagueScore,
     pub digest: u64,
@@ -60,11 +67,40 @@ pub struct ControlLeagueRoster {
     pub director_opponents: Vec<(&'static str, BossModel)>,
     boss_matches: Vec<LeagueMatchSpec>,
     director_matches: Vec<LeagueMatchSpec>,
+    holdout: bool,
 }
 
 impl ControlLeagueRoster {
     pub fn canonical() -> Self {
         Self::build_with_caps(300.0, 1020.0)
+    }
+
+    /// This panel is evaluated after candidate selection. It uses different
+    /// opponents and match seeds from the panel used to select champions.
+    pub fn holdout() -> Self {
+        let mut roster = Self::canonical();
+        roster.holdout = true;
+        for (index, (_, opponent)) in roster.boss_opponents.iter_mut().enumerate() {
+            rand::seed(0x484f_4c44_4449_5200 + index as u64);
+            if let Some(net) = &mut opponent.neural_net {
+                net.mutate(0.24, 0.18);
+            }
+        }
+        for (index, (_, opponent)) in roster.director_opponents.iter_mut().enumerate() {
+            rand::seed(0x484f_4c44_424f_5300 + index as u64);
+            if let Some(net) = &mut opponent.neural_net {
+                net.mutate(0.24, 0.18);
+            }
+        }
+        for matches in [&mut roster.boss_matches, &mut roster.director_matches] {
+            for spec in matches.iter_mut() {
+                spec.seed ^= 0x48f0_ad58_95b4_c993;
+            }
+            if let Some(spec) = matches.last_mut() {
+                spec.boss_count = 8;
+            }
+        }
+        roster
     }
 
     pub fn fast_for_tests() -> Self {
@@ -217,6 +253,7 @@ impl ControlLeagueRoster {
             director_opponents,
             boss_matches,
             director_matches,
+            holdout: false,
         }
     }
 
@@ -230,8 +267,7 @@ impl ControlLeagueRoster {
                     boss_model,
                     dir_opp,
                     spec.seed,
-                    spec.duration_secs,
-                    BOSS_TRAINING_DECISION_INTERVAL,
+                    MatchRules::with_cap_seconds(spec.duration_secs),
                     spec.boss_count,
                 )
             })
@@ -246,8 +282,7 @@ impl ControlLeagueRoster {
                     boss_opp,
                     director_model,
                     spec.seed,
-                    spec.duration_secs,
-                    BOSS_TRAINING_DECISION_INTERVAL,
+                    MatchRules::with_cap_seconds(spec.duration_secs),
                     spec.boss_count,
                 )
             })
@@ -259,8 +294,11 @@ impl ControlLeagueRoster {
 
         ControlLeagueReport {
             league_version: CONTROL_LEAGUE_VERSION,
+            holdout: self.holdout,
             sensor_schema_dim: TOTAL_SENSOR_SCHEMA_DIM,
+            sensor_schema_version: SENSOR_SCHEMA_VERSION,
             model_format_version: MODEL_FORMAT_VERSION,
+            fitness_rules_version: FITNESS_RULES_VERSION,
             boss,
             director,
             digest,
@@ -363,10 +401,13 @@ fn compute_league_digest(boss_results: &[MatchResult], dir_results: &[MatchResul
 pub fn print_control_league_report(label: &str, report: &ControlLeagueReport) {
     println!("--------------------------------------------------------------------------");
     println!(
-        " [CONTROL LEAGUE v{} | schema={} | format=v{} | digest={:#018x}] {}",
+        " [CONTROL LEAGUE v{} {} | schema=v{}/{} | format=v{} | fitness=v{} | digest={:#018x}] {}",
         report.league_version,
+        if report.holdout { "holdout" } else { "selection" },
+        report.sensor_schema_version,
         report.sensor_schema_dim,
         report.model_format_version,
+        report.fitness_rules_version,
         report.digest,
         label
     );

@@ -1,8 +1,11 @@
 use macroquad::prelude::*;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::OnceLock;
+use crate::core::random::{Pcg32, game_rng_state, with_game_rng};
 use crate::core::spatial_grid::SpatialGrid;
+use crate::core::time::MatchRules;
 use crate::ecs::components::combat::{DamagePacket, DamageType, Faction, Health, Resistances, StatusEffects};
-use crate::ecs::components::inventory::{BossInventory, WeaponType};
+use crate::ecs::components::inventory::{BossInventory, DamageSourceKind, WeaponType};
 
 #[derive(Clone, Debug)]
 pub struct MobEntity {
@@ -165,6 +168,28 @@ pub struct MoveClickEffect {
     pub duration: f32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AudioEvent {
+    BossHit,
+    BossDash,
+    BossLevelUp,
+    BossDeath,
+    BladeSlash,
+    FireBlast,
+    LaserBeam,
+    ArcaneScepter,
+    LightningStrike,
+    IceFreeze,
+    RocketSwarm,
+    SummonMob,
+    AltarBuild,
+    UpgradeGrade,
+    UiClick,
+    BookOpen,
+    BookClose,
+    ObeliskActivate,
+}
+
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct DirectorState {
     pub id: u8,
@@ -251,10 +276,18 @@ impl DirectorState {
     }
 }
 
-/// Runtime state owned by an additional Boss player in a co-op session.
+pub type PlayerId = u8;
+pub const PRIMARY_BOSS_ID: PlayerId = 1;
+pub const MAX_BOSSES: usize = 8;
+
+pub fn valid_boss_id(id: PlayerId) -> bool {
+    (PRIMARY_BOSS_ID..=MAX_BOSSES as PlayerId).contains(&id)
+}
+
+/// Runtime state of one Boss in the match roster.
 #[derive(Clone, Debug)]
 pub struct BossPlayerState {
-    pub id: u8,
+    pub id: PlayerId,
     pub boss_pos: Vec2,
     pub boss_vel: Vec2,
     pub boss_facing: Vec2,
@@ -265,7 +298,7 @@ pub struct BossPlayerState {
     pub boss_inventory: BossInventory,
     pub boss_dash_cooldown: f32,
     pub boss_invulnerable_timer: f32,
-    pub boss_policy_think_timer: f32,
+    pub boss_policy_think_ticks: u32,
     pub boss_policy_has_cached_action: bool,
     pub boss_policy_move_dir: Vec2,
     pub boss_policy_move_mag: f32,
@@ -285,20 +318,45 @@ pub struct BossPlayerState {
     pub pending_level_ups: usize,
     pub pending_relic_choices: usize,
     pub human_controlled: bool,
+    pub perk_offer_id: u64,
     pub level_up_options: Option<Vec<crate::ecs::components::inventory::PerkChoice>>,
     pub input_move_dir: Vec2,
     pub input_aim_dir: Vec2,
     pub input_dash_pressed: bool,
+    pub waypoints: VecDeque<Vec2>,
 }
 
 impl BossPlayerState {
-    pub fn new(id: u8, pos: Vec2, name: impl Into<String>, skin: u8) -> Self {
+    /// Reports applied HP loss to combat telemetry and the caller's match total.
+    pub fn apply_damage(&mut self, amount: f32, damage_type: DamageType, source: DamageSourceKind) -> f32 {
+        let applied = self.boss_health.take_damage(amount);
+        if applied > 0.0 {
+            self.boss_inventory.record_damage_taken(applied, damage_type, source);
+            self.boss_damage_taken_timer = 3.0;
+            self.boss_still_time = 0.0;
+        }
+        applied
+    }
+
+    pub fn apply_poison_hazard(&mut self, dps: f32, dt: f32) -> f32 {
+        if self.boss_resistances.is_immune_to(DamageType::Poison) {
+            return 0.0;
+        }
+        let resistance = self.boss_resistances.poison_res.clamp(-0.5, 0.85);
+        self.apply_damage(dps * (1.0 - resistance) * dt, DamageType::Poison, DamageSourceKind::Hazard)
+    }
+
+    pub fn new(id: PlayerId, pos: Vec2, name: impl Into<String>, skin: u8) -> Self {
+        Self::with_inventory(id, pos, name.into(), skin, BossInventory::new())
+    }
+
+    pub(crate) fn with_inventory(id: PlayerId, pos: Vec2, name: String, skin: u8, inventory: BossInventory) -> Self {
         Self {
             id,
             boss_pos: pos,
             boss_vel: Vec2::ZERO,
             boss_facing: Vec2::X,
-            boss_name: name.into(),
+            boss_name: name,
             boss_skin: skin,
             boss_health: Health::new(1200.0),
             boss_resistances: Resistances {
@@ -309,10 +367,10 @@ impl BossPlayerState {
                 poison_res: 0.05,
                 holy_res: 0.20,
             },
-            boss_inventory: BossInventory::new(),
+            boss_inventory: inventory,
             boss_dash_cooldown: 0.0,
             boss_invulnerable_timer: 0.0,
-            boss_policy_think_timer: 0.0,
+            boss_policy_think_ticks: 0,
             boss_policy_has_cached_action: false,
             boss_policy_move_dir: Vec2::ZERO,
             boss_policy_move_mag: 0.0,
@@ -332,66 +390,232 @@ impl BossPlayerState {
             pending_level_ups: 0,
             pending_relic_choices: 0,
             human_controlled: false,
+            perk_offer_id: 0,
             level_up_options: None,
             input_move_dir: Vec2::ZERO,
             input_aim_dir: Vec2::X,
             input_dash_pressed: false,
+            waypoints: VecDeque::new(),
         }
     }
 }
 
+/// Packed iteration order is the primary Boss followed by players in join order.
+/// A guest projection places its focused Boss first for the local presentation.
+pub struct BossRoster(Vec<BossPlayerState>);
+
+impl BossRoster {
+    pub fn from_players(players: Vec<BossPlayerState>) -> Option<Self> {
+        if players.is_empty() || players.len() > MAX_BOSSES {
+            return None;
+        }
+        let mut seen = 0u16;
+        for player in &players {
+            if !valid_boss_id(player.id) {
+                return None;
+            }
+            let bit = 1u16 << player.id;
+            if seen & bit != 0 {
+                return None;
+            }
+            seen |= bit;
+        }
+        Some(Self(players))
+    }
+
+    pub fn index_of(&self, id: PlayerId) -> Option<usize> {
+        self.0.iter().position(|player| player.id == id)
+    }
+
+    pub fn iter(&self) -> std::slice::Iter<'_, BossPlayerState> {
+        self.0.iter()
+    }
+
+    pub fn iter_mut(&mut self) -> std::slice::IterMut<'_, BossPlayerState> {
+        self.0.iter_mut()
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn others(&self) -> &[BossPlayerState] {
+        &self.0[1..]
+    }
+
+    pub fn others_mut(&mut self) -> &mut [BossPlayerState] {
+        &mut self.0[1..]
+    }
+
+    /// Retain the former ally traversal order for per-actor decisions and effects.
+    pub fn other_indices(&self, actor: usize) -> impl Iterator<Item = usize> + use<> {
+        (1..self.len()).map(move |slot| if slot == actor { 0 } else { slot })
+    }
+
+    pub fn others_in_context(&self, actor: usize) -> impl Iterator<Item = &BossPlayerState> {
+        self.other_indices(actor).map(move |slot| &self[slot])
+    }
+
+    fn insert(&mut self, player: BossPlayerState) -> bool {
+        if self.len() == MAX_BOSSES || !valid_boss_id(player.id) || self.index_of(player.id).is_some() {
+            return false;
+        }
+        self.0.push(player);
+        true
+    }
+}
+
+impl std::ops::Index<usize> for BossRoster {
+    type Output = BossPlayerState;
+
+    fn index(&self, index: usize) -> &Self::Output {
+        &self.0[index]
+    }
+}
+
+impl std::ops::IndexMut<usize> for BossRoster {
+    fn index_mut(&mut self, index: usize) -> &mut Self::Output {
+        &mut self.0[index]
+    }
+}
+
+#[derive(Default)]
+pub(in crate::ecs) struct PresentationState {
+    suppressed: bool,
+    floating_texts: Vec<FloatingTextEntity>,
+    particles: Vec<ParticleEntity>,
+    lightning_arcs: Vec<LightningArc>,
+    move_click_effects: Vec<MoveClickEffect>,
+    screen_shake: f32,
+    audio_events: Vec<AudioEvent>,
+}
+
+type LightningArc = (Vec2, Vec2, f32);
+
+impl PresentationState {
+    fn interactive() -> Self {
+        Self { floating_texts: Vec::with_capacity(500), particles: Vec::with_capacity(2000), ..Self::default() }
+    }
+
+    pub(in crate::ecs) fn age_lightning_arcs(&mut self, dt: f32) {
+        self.lightning_arcs.retain_mut(|(_, _, timer)| {
+            *timer -= dt;
+            *timer > 0.0
+        });
+    }
+
+    pub(in crate::ecs) fn emit_particle(&mut self, event: ParticleEntity) {
+        self.particles.push(event);
+    }
+}
+
+/// Reusable storage owned by the simulation. Its contents are valid only in
+/// the phase that fills them and never belong to a render frame or snapshot.
+pub(in crate::ecs) struct TickScratch {
+    pub prev_mob_positions: Vec<Vec2>,
+    pub homing_mobs: Vec<usize>,
+    pub divinity_mobs: Vec<usize>,
+    pub combat: crate::ecs::systems::combat::CombatScratch,
+    pub skills: crate::ecs::systems::skills::SkillScratch,
+    pub damage_drains: Vec<QueuedDamageDrain>,
+}
+
+/// One cast's consecutive packets in the tick-local damage queue.
+pub(in crate::ecs) struct QueuedDamageDrain {
+    pub packets: std::ops::Range<usize>,
+    pub owner: PlayerId,
+    pub ratio: f32,
+    pub cap: f32,
+    pub healing: f32,
+}
+
+impl Default for TickScratch {
+    fn default() -> Self {
+        Self {
+            prev_mob_positions: Vec::with_capacity(4096),
+            homing_mobs: Vec::new(),
+            divinity_mobs: Vec::new(),
+            combat: Default::default(),
+            skills: Default::default(),
+            damage_drains: Vec::new(),
+        }
+    }
+}
+
+/// Borrowed match data visible to readers outside the simulation.
+pub struct MatchView<'a> {
+    pub bosses: &'a BossRoster,
+    pub directors: &'a [DirectorState],
+    pub mobs: &'a [MobEntity],
+    pub projectiles: &'a [ProjectileEntity],
+    pub gems: &'a [SoulGemEntity],
+    pub structures: &'a [StructureEntity],
+    pub acid_pools: &'a [AcidPoolEntity],
+    pub black_holes: &'a [BlackHoleEntity],
+    pub spatial_grid: &'a SpatialGrid,
+    pub soul_link_tension: f32,
+}
+
+pub struct VisualEffects<'a> {
+    pub floating_texts: &'a [FloatingTextEntity],
+    pub particles: &'a [ParticleEntity],
+    pub lightning_arcs: &'a [LightningArc],
+    pub move_click_effects: &'a [MoveClickEffect],
+    pub screen_shake: f32,
+}
+
+pub struct BossModelInfo {
+    pub total_synapses: usize,
+    pub generation: u32,
+    pub fitness: f32,
+}
+
+pub struct RenderFrame<'a> {
+    pub state: MatchView<'a>,
+    pub effects: VisualEffects<'a>,
+    pub boss_model: Option<BossModelInfo>,
+}
+
+pub struct ReplicationFrame<'a> {
+    state: MatchView<'a>,
+    pub simulation_tick: u32,
+    pub game_time: f32,
+    pub match_rules: MatchRules,
+    pub is_paused: bool,
+    pub pause_initiator: Option<&'a str>,
+    pub lightning_arcs: &'a [LightningArc],
+    spatial_grid_current: OnceLock<bool>,
+}
+
+impl ReplicationFrame<'_> {
+    pub(crate) fn state(&self) -> &MatchView<'_> {
+        &self.state
+    }
+
+    /// Reuse the proof across recipients of this immutable frame.
+    pub(crate) fn spatial_grid_current(&self) -> bool {
+        *self.spatial_grid_current.get_or_init(|| {
+            self.state.spatial_grid.covers_slice(self.state.mobs, |mob| mob.pos)
+        })
+    }
+}
+
 pub struct World {
-    // Босс (Автономный соло-герой)
-    pub boss_pos: Vec2,
-    pub boss_vel: Vec2,
-    pub boss_facing: Vec2,
-    pub boss_name: String,
-    pub boss_skin: u8,
-    pub boss_health: Health,
-    pub boss_resistances: Resistances,
-    pub boss_inventory: BossInventory,
-    pub boss_dash_cooldown: f32,
-    pub boss_invulnerable_timer: f32,
-    pub boss_policy_think_timer: f32,
-    pub boss_policy_has_cached_action: bool,
-    pub boss_policy_move_dir: Vec2,
-    pub boss_policy_move_mag: f32,
-    pub boss_policy_dash: bool,
-    pub boss_policy_dash_dir: Vec2,
-    pub boss_policy_rest: bool,
-    pub boss_still_time: f32,
-    pub boss_damage_taken_timer: f32,
-    pub boss_mushroom_still_time: f32,
-    pub boss_poison_timer: f32,
-    pub boss_poison_dps: f32,
-    pub boss_revive_progress: f32,
-    pub boss_human_controlled: bool,
-    pub boss_input_move_dir: Vec2,
-    pub boss_input_aim_dir: Vec2,
-    pub boss_input_dash_pressed: bool,
-    pub boss_pending_level_ups: usize,
-    pub boss_pending_relic_choices: usize,
-    pub boss_level_up_options: Option<Vec<crate::ecs::components::inventory::PerkChoice>>,
-    /// ID of the Boss state temporarily loaded into the legacy `boss_*` fields.
-    pub active_boss_id: u8,
-    pub blade_squall_angle: f32,
-    pub light_bastion_angle: f32,
-    pub death_ray_active: Option<(Vec2, Vec2, f32)>,
-    pub coop_bosses: Vec<BossPlayerState>,
+    pub bosses: BossRoster,
     pub obelisk_contributors: HashMap<usize, HashSet<u8>>,
     pub structure_contributors: HashMap<usize, HashSet<u8>>,
+    pub simulation_tick: u32,
     pub game_time: f32, // Игровое время симуляции / сессии
-    pub match_duration_secs: f32,
+    pub match_rules: MatchRules,
+    simulation_rng: Pcg32,
 
     // Пространственная сетка для O(1) поиска
     pub spatial_grid: SpatialGrid,
 
     // Сетка сплошной среды для гидродинамики толпы (Continuum Crowds)
     pub crowd_grid: crate::core::crowd::CrowdDensityGrid,
-    pub mob_positions_scratch: Vec<Vec2>,
-
-    // Векторное поле обтекания препятствий (Flow Field)
-    pub flow_field: crate::ai::flow_field::FlowField,
+    pub(in crate::ecs) scratch: TickScratch,
+    pub(in crate::ecs) presentation: PresentationState,
 
     // Мобы, снаряды, кристаллы (Data-Oriented плоские массивы)
     pub mobs: Vec<MobEntity>,
@@ -400,112 +624,73 @@ pub struct World {
     pub structures: Vec<StructureEntity>,
     pub acid_pools: Vec<AcidPoolEntity>,
     pub black_holes: Vec<BlackHoleEntity>,
-    pub floating_texts: Vec<FloatingTextEntity>,
-    pub particles: Vec<ParticleEntity>,
-    pub lightning_arcs: Vec<(Vec2, Vec2, f32)>, // (start, end, timer)
-    pub boss_waypoint_queue: VecDeque<Vec2>,
-    pub move_click_effects: Vec<MoveClickEffect>,
 
     // Директор
     pub directors: Vec<DirectorState>,
 
-    // Очередь урона
-    pub damage_queue: Vec<DamagePacket>,
+    /// Tick-local packets drained before combat compacts the mob array.
+    pub(in crate::ecs) damage_queue: Vec<DamagePacket>,
 
     pub next_entity_id: usize,
     pub total_damage_dealt_to_boss: f32,
     pub boss_altars_destroyed_total: usize,
     pub boss_obelisks_deactivated_total: usize,
-    pub screen_shake: f32,
     pub soul_link_tension: f32,
     pub obelisk_cycle_timer: f32,
     pub boss_model: Option<crate::ai::models::BossModel>,
-    pub audio_events: Vec<crate::audio::AudioEvent>,
     pub is_headless: bool, // Режим обучения без графики: отключает вложенный параллелизм
     pub is_network_paused: bool, // Глобальная пауза сетевого матча
     pub pause_initiator: Option<String>, // Имя/роль игрока, поставившего матч на паузу
 }
 
 impl World {
-    /// Swaps an additional player into the legacy single-Boss field view so existing
-    /// combat/skill systems can process that actor without cloning the whole world.
-    /// Call it a second time with the same index to restore the primary Boss context.
-    pub fn swap_coop_boss_context(&mut self, index: usize) -> bool {
-        let Some(player) = self.coop_bosses.get_mut(index) else {
+    pub fn add_coop_boss(&mut self, id: PlayerId, pos: Vec2, name: impl Into<String>, skin: u8) -> bool {
+        if id == PRIMARY_BOSS_ID || !valid_boss_id(id) || self.bosses.index_of(id).is_some() {
             return false;
-        };
-        macro_rules! swap_field { ($field:ident) => { std::mem::swap(&mut self.$field, &mut player.$field); }; }
-        std::mem::swap(&mut self.active_boss_id, &mut player.id);
-        swap_field!(boss_pos);
-        swap_field!(boss_vel);
-        swap_field!(boss_facing);
-        swap_field!(boss_name);
-        swap_field!(boss_skin);
-        swap_field!(boss_health);
-        swap_field!(boss_resistances);
-        swap_field!(boss_inventory);
-        swap_field!(boss_dash_cooldown);
-        swap_field!(boss_invulnerable_timer);
-        swap_field!(boss_policy_think_timer);
-        swap_field!(boss_policy_has_cached_action);
-        swap_field!(boss_policy_move_dir);
-        swap_field!(boss_policy_move_mag);
-        swap_field!(boss_policy_dash);
-        swap_field!(boss_policy_dash_dir);
-        swap_field!(boss_policy_rest);
-        swap_field!(boss_still_time);
-        swap_field!(boss_damage_taken_timer);
-        swap_field!(boss_mushroom_still_time);
-        swap_field!(boss_poison_timer);
-        swap_field!(boss_poison_dps);
-        std::mem::swap(&mut self.boss_revive_progress, &mut player.revive_progress);
-        std::mem::swap(&mut self.boss_pending_level_ups, &mut player.pending_level_ups);
-        std::mem::swap(&mut self.boss_pending_relic_choices, &mut player.pending_relic_choices);
-        std::mem::swap(&mut self.boss_level_up_options, &mut player.level_up_options);
-        std::mem::swap(&mut self.boss_human_controlled, &mut player.human_controlled);
-        swap_field!(blade_squall_angle);
-        swap_field!(light_bastion_angle);
-        swap_field!(death_ray_active);
-        true
-    }
-
-    pub fn add_coop_boss(&mut self, id: u8, pos: Vec2, name: impl Into<String>, skin: u8) {
-        if id <= 1 || self.coop_bosses.iter().any(|boss| boss.id == id) {
-            return;
         }
         let old_count = self.boss_player_count();
-        self.coop_bosses.push(BossPlayerState::new(id, pos, name, skin));
-        let new_count = self.boss_player_count();
-        let scale = new_count as f32 / old_count.max(1) as f32;
+        if !self.bosses.insert(BossPlayerState::new(id, pos, name, skin)) {
+            return false;
+        }
+        let scale = self.boss_player_count() as f32 / old_count as f32;
         for structure in &mut self.structures {
             if structure.structure_type == crate::content::structures::STRUCTURE_OBELISK {
                 structure.health.max *= scale;
                 structure.health.current *= scale;
             }
         }
+        true
+    }
+
+    pub fn boss_by_id(&self, id: PlayerId) -> Option<&BossPlayerState> {
+        self.bosses.index_of(id).map(|index| &self.bosses[index])
+    }
+
+    pub fn boss_by_id_mut(&mut self, id: PlayerId) -> Option<&mut BossPlayerState> {
+        let index = self.bosses.index_of(id)?;
+        Some(&mut self.bosses[index])
     }
 
     pub fn boss_player_count(&self) -> usize {
-        self.coop_bosses.len() + 1
+        self.bosses.len()
     }
 
     pub fn living_boss_count(&self) -> usize {
-        usize::from(self.boss_health.is_alive())
-            + self.coop_bosses.iter().filter(|player| player.boss_health.is_alive()).count()
+        self.bosses.iter().filter(|player| player.boss_health.is_alive()).count()
     }
 
     pub fn any_boss_alive(&self) -> bool {
-        self.boss_health.is_alive() || self.coop_bosses.iter().any(|player| player.boss_health.is_alive())
+        self.bosses.iter().any(|player| player.boss_health.is_alive())
     }
 
     pub fn nearest_live_boss_pos(&self, from: Vec2) -> Vec2 {
-        let mut target = self.boss_pos;
-        let mut distance = if self.boss_health.is_alive() {
+        let mut target = self.bosses[0].boss_pos;
+        let mut distance = if self.bosses[0].boss_health.is_alive() {
             from.distance_squared(target)
         } else {
             f32::MAX
         };
-        for player in self.coop_bosses.iter().filter(|player| player.boss_health.is_alive()) {
+        for player in self.bosses.others().iter().filter(|player| player.boss_health.is_alive()) {
             let candidate_distance = from.distance_squared(player.boss_pos);
             if candidate_distance < distance {
                 target = player.boss_pos;
@@ -515,7 +700,7 @@ impl World {
         target
     }
 
-    pub fn record_structure_contribution_for(&mut self, boss_id: u8, structure_id: usize) {
+    pub fn record_structure_contribution_for(&mut self, boss_id: PlayerId, structure_id: usize) {
         self.structure_contributors
             .entry(structure_id)
             .or_default()
@@ -523,10 +708,10 @@ impl World {
     }
 
     pub fn record_structure_contribution(&mut self, structure_id: usize) {
-        self.record_structure_contribution_for(self.active_boss_id, structure_id);
+        self.record_structure_contribution_for(self.bosses[0].id, structure_id);
     }
 
-    pub fn record_obelisk_contribution_for(&mut self, boss_id: u8, structure_id: usize) {
+    pub fn record_obelisk_contribution_for(&mut self, boss_id: PlayerId, structure_id: usize) {
         self.record_structure_contribution_for(boss_id, structure_id);
         self.obelisk_contributors
             .entry(structure_id)
@@ -535,59 +720,33 @@ impl World {
     }
 
     pub fn record_obelisk_contribution(&mut self, structure_id: usize) {
-        self.record_obelisk_contribution_for(self.active_boss_id, structure_id);
+        self.record_obelisk_contribution_for(self.bosses[0].id, structure_id);
     }
 
     #[inline]
-    pub fn boss_pos_by_id(&self, boss_id: u8) -> Option<Vec2> {
-        if self.active_boss_id == boss_id {
-            Some(self.boss_pos)
-        } else {
-            self.coop_bosses
-                .iter()
-                .find(|player| player.id == boss_id)
-                .map(|player| player.boss_pos)
-        }
+    pub fn boss_pos_by_id(&self, boss_id: PlayerId) -> Option<Vec2> {
+        self.boss_by_id(boss_id).map(|boss| boss.boss_pos)
     }
 
     #[inline]
-    pub fn boss_inventory_by_id(&self, boss_id: u8) -> Option<&BossInventory> {
-        if self.active_boss_id == boss_id {
-            Some(&self.boss_inventory)
-        } else {
-            self.coop_bosses
-                .iter()
-                .find(|player| player.id == boss_id)
-                .map(|player| &player.boss_inventory)
-        }
+    pub fn boss_inventory_by_id(&self, boss_id: PlayerId) -> Option<&BossInventory> {
+        self.boss_by_id(boss_id).map(|boss| &boss.boss_inventory)
     }
 
     #[inline]
-    pub fn heal_boss_by_id(&mut self, boss_id: u8, amount: f32) {
-        if amount <= 0.0 {
-            return;
-        }
-        if self.active_boss_id == boss_id {
-            self.boss_health.heal(amount);
-        } else if let Some(player) = self.coop_bosses.iter_mut().find(|p| p.id == boss_id) {
-            player.boss_health.heal(amount);
+    pub fn heal_boss_by_id(&mut self, boss_id: PlayerId, amount: f32) {
+        if amount > 0.0 && let Some(boss) = self.boss_by_id_mut(boss_id) {
+            boss.boss_health.heal(amount);
         }
     }
 
-    pub fn grant_boss_player_xp(&mut self, player_id: u8, amount: f32) {
-        if self.active_boss_id == player_id {
-            if self.boss_health.is_alive() {
-                self.boss_pending_level_ups += self.boss_inventory.add_xp(amount);
-            }
-        } else if let Some(player) = self.coop_bosses.iter_mut().find(|player| player.id == player_id) {
-            if player.boss_health.is_alive() {
-                player.pending_level_ups += player.boss_inventory.add_xp(amount);
-            }
+    pub fn grant_boss_player_xp(&mut self, player_id: PlayerId, amount: f32) {
+        if let Some(boss) = self.boss_by_id_mut(player_id) && boss.boss_health.is_alive() {
+            boss.pending_level_ups += boss.boss_inventory.add_xp(amount);
         }
     }
 
-    /// Распределяет опыт между живыми Боссами кратно их количеству.
-    /// Поверженные боссы не получают опыт до воскрешения.
+    /// Distributes XP among living Bosses. Downed actors keep their slots and XP.
     pub fn grant_shared_boss_xp(&mut self, total_xp: f32) {
         if total_xp <= 0.0 {
             return;
@@ -597,109 +756,214 @@ impl World {
             return;
         }
         let share = total_xp / living_count as f32;
-        if self.boss_health.is_alive() {
-            self.boss_pending_level_ups += self.boss_inventory.add_xp(share);
-        }
-        for player in &mut self.coop_bosses {
-            if player.boss_health.is_alive() {
-                player.pending_level_ups += player.boss_inventory.add_xp(share);
-            }
+        for player in self.bosses.iter_mut().filter(|player| player.boss_health.is_alive()) {
+            player.pending_level_ups += player.boss_inventory.add_xp(share);
         }
     }
 
-    pub fn push_audio(&mut self, event: crate::audio::AudioEvent) {
-        if self.audio_events.len() < 32 {
-            self.audio_events.push(event);
+    pub fn presentation_enabled(&self) -> bool {
+        !self.is_headless && !self.presentation.suppressed
+    }
+
+    fn match_view(&self) -> MatchView<'_> {
+        MatchView {
+            bosses: &self.bosses,
+            directors: &self.directors,
+            mobs: &self.mobs,
+            projectiles: &self.projectiles,
+            gems: &self.gems,
+            structures: &self.structures,
+            acid_pools: &self.acid_pools,
+            black_holes: &self.black_holes,
+            spatial_grid: &self.spatial_grid,
+            soul_link_tension: self.soul_link_tension,
         }
+    }
+
+    pub fn visual_effects(&self) -> VisualEffects<'_> {
+        VisualEffects {
+            floating_texts: &self.presentation.floating_texts,
+            particles: &self.presentation.particles,
+            lightning_arcs: &self.presentation.lightning_arcs,
+            move_click_effects: &self.presentation.move_click_effects,
+            screen_shake: self.presentation.screen_shake,
+        }
+    }
+
+    pub fn render_frame(&self) -> RenderFrame<'_> {
+        RenderFrame {
+            state: self.match_view(),
+            effects: self.visual_effects(),
+            boss_model: self.boss_model.as_ref().map(|model| BossModelInfo {
+                total_synapses: model.total_synapses,
+                generation: model.generation,
+                fitness: model.fitness,
+            }),
+        }
+    }
+
+    pub fn replication_frame(&self) -> ReplicationFrame<'_> {
+        ReplicationFrame {
+            state: self.match_view(),
+            simulation_tick: self.simulation_tick,
+            game_time: self.game_time,
+            match_rules: self.match_rules,
+            is_paused: self.is_network_paused,
+            pause_initiator: self.pause_initiator.as_deref(),
+            lightning_arcs: &self.presentation.lightning_arcs,
+            spatial_grid_current: OnceLock::new(),
+        }
+    }
+
+    pub(crate) fn set_presentation_suppressed(&mut self, suppressed: bool) {
+        self.presentation.suppressed = suppressed;
+    }
+
+    pub(crate) fn clear_transient_visuals(&mut self) {
+        self.presentation.particles.clear();
+        self.presentation.floating_texts.clear();
+    }
+
+    pub(in crate::ecs) fn emit_particle(&mut self, event: ParticleEntity) {
+        if self.presentation_enabled() {
+            self.presentation.emit_particle(event);
+        }
+    }
+
+    pub(in crate::ecs) fn emit_lightning_arc(&mut self, start: Vec2, end: Vec2, lifetime: f32) {
+        if self.presentation_enabled() {
+            self.presentation.lightning_arcs.push((start, end, lifetime));
+        }
+    }
+
+    pub(crate) fn replace_replicated_arcs(&mut self, arcs: impl IntoIterator<Item = LightningArc>) {
+        self.presentation.lightning_arcs.clear();
+        self.presentation.lightning_arcs.extend(arcs);
+    }
+
+    pub(in crate::ecs) fn age_local_effects(&mut self, dt: f32) {
+        let effects = &mut self.presentation;
+        effects.floating_texts.retain_mut(|text| {
+            text.pos += text.vel * dt;
+            text.lifetime -= dt;
+            text.lifetime > 0.0
+        });
+        effects.particles.retain_mut(|particle| {
+            particle.pos += particle.vel * dt;
+            particle.vel *= 0.95;
+            particle.lifetime -= dt;
+            particle.lifetime > 0.0
+        });
+        if effects.screen_shake > 0.0 {
+            effects.screen_shake = (effects.screen_shake - dt * 15.0).max(0.0);
+        }
+        effects.move_click_effects.retain_mut(|effect| {
+            effect.timer -= dt;
+            effect.timer > 0.0
+        });
+    }
+
+    pub fn shake_screen(&mut self, amount: f32) {
+        if self.presentation_enabled() {
+            self.presentation.screen_shake = amount;
+        }
+    }
+
+    pub fn push_audio(&mut self, event: AudioEvent) {
+        if self.presentation_enabled() && self.presentation.audio_events.len() < 32 {
+            self.presentation.audio_events.push(event);
+        }
+    }
+
+    pub(crate) fn pending_audio_events(&self) -> &[AudioEvent] {
+        &self.presentation.audio_events
+    }
+
+    pub(crate) fn drain_audio_events(&mut self) -> impl Iterator<Item = AudioEvent> + '_ {
+        self.presentation.audio_events.drain(..)
+    }
+
+    pub(crate) fn pending_damage_count(&self) -> usize {
+        self.damage_queue.len()
     }
 
     pub fn new() -> Self {
+        Self::with_rng(game_rng_state(), false)
+    }
+
+    pub fn interactive() -> Self {
+        let seed = getrandom::u64().unwrap_or_else(|_| fastrand::u64(..));
+        Self::seeded(seed, false)
+    }
+
+    pub fn seeded(seed: u64, is_headless: bool) -> Self {
+        Self::with_rng(Pcg32::new(seed), is_headless)
+    }
+
+    /// Authority entry point for a tick or a command. Use the existing stream within the phase.
+    pub(crate) fn run_authoritative<T>(&mut self, run: impl FnOnce(&mut Self) -> T) -> T {
+        let (result, updated) = with_game_rng(self.simulation_rng, || run(self));
+        self.simulation_rng = updated;
+        result
+    }
+
+    pub(crate) fn simulation_rng_preview(&self) -> u32 {
+        let mut rng = self.simulation_rng;
+        rng.next_u32()
+    }
+
+    fn with_rng(simulation_rng: Pcg32, is_headless: bool) -> Self {
         Self {
-            boss_pos: Vec2::new(crate::core::MAP_WIDTH * 0.5, crate::core::MAP_HEIGHT * 0.5),
-            boss_vel: Vec2::ZERO,
-            boss_facing: Vec2::X,
-            boss_name: "Игрок".to_string(),
-            boss_skin: 0,
-            boss_health: Health::new(1200.0),
-            boss_resistances: Resistances {
-                flat_armor: 6.0,
-                physical_res: 0.15,
-                fire_res: 0.05,
-                ice_res: 0.05,
-                poison_res: 0.05,
-                holy_res: 0.20,
-            },
-            boss_inventory: BossInventory::new(),
-            boss_dash_cooldown: 0.0,
-            boss_invulnerable_timer: 0.0,
-            boss_policy_think_timer: 0.0,
-            boss_policy_has_cached_action: false,
-            boss_policy_move_dir: Vec2::ZERO,
-            boss_policy_move_mag: 0.0,
-            boss_policy_dash: false,
-            boss_policy_dash_dir: Vec2::X,
-            boss_policy_rest: false,
-            boss_still_time: 0.0,
-            boss_damage_taken_timer: 0.0,
-            boss_mushroom_still_time: 0.0,
-            boss_poison_timer: 0.0,
-            boss_poison_dps: 0.0,
-            boss_revive_progress: 0.0,
-            boss_human_controlled: false,
-            boss_input_move_dir: Vec2::ZERO,
-            boss_input_aim_dir: Vec2::X,
-            boss_input_dash_pressed: false,
-            boss_pending_level_ups: 0,
-            boss_pending_relic_choices: 0,
-            boss_level_up_options: None,
-            active_boss_id: 1,
-            blade_squall_angle: 0.0,
-            light_bastion_angle: 0.0,
-            death_ray_active: None,
-            coop_bosses: Vec::new(),
+            bosses: BossRoster(vec![BossPlayerState::new(
+                PRIMARY_BOSS_ID,
+                Vec2::new(crate::core::MAP_WIDTH * 0.5, crate::core::MAP_HEIGHT * 0.5),
+                "Игрок",
+                0,
+            )]),
             obelisk_contributors: HashMap::new(),
             structure_contributors: HashMap::new(),
+            simulation_tick: 0,
             game_time: 0.0,
-            match_duration_secs: crate::core::time::GAME_DURATION_SECS,
+            match_rules: MatchRules::default(),
+            simulation_rng,
             spatial_grid: SpatialGrid::new(crate::core::MAP_WIDTH, crate::core::MAP_HEIGHT),
             crowd_grid: crate::core::crowd::CrowdDensityGrid::new(crate::core::MAP_WIDTH, crate::core::MAP_HEIGHT),
-            mob_positions_scratch: Vec::with_capacity(4096),
-            flow_field: crate::ai::flow_field::FlowField::load_prebaked(),
+            scratch: TickScratch::default(),
+            presentation: if is_headless { PresentationState::default() } else { PresentationState::interactive() },
             mobs: Vec::with_capacity(3000),
             projectiles: Vec::with_capacity(1500),
             gems: Vec::with_capacity(3000),
             structures: Vec::new(),
             acid_pools: Vec::new(),
             black_holes: Vec::new(),
-            floating_texts: Vec::with_capacity(500),
-            particles: Vec::with_capacity(2000),
-            lightning_arcs: Vec::new(),
-            boss_waypoint_queue: VecDeque::new(),
-            move_click_effects: Vec::new(),
             directors: vec![DirectorState::new(1)],
             damage_queue: Vec::new(),
             next_entity_id: 1,
             total_damage_dealt_to_boss: 0.0,
             boss_altars_destroyed_total: 0,
             boss_obelisks_deactivated_total: 0,
-            screen_shake: 0.0,
             soul_link_tension: 0.0,
             obelisk_cycle_timer: 60.0,
             // Модель загружается один раз в main.rs / симуляции, а не на каждом World::new().
             boss_model: None,
-            audio_events: Vec::new(),
-            is_headless: false,
+            is_headless,
             is_network_paused: false,
             pause_initiator: None,
         }
     }
 
-    pub fn spawn_move_click(&mut self, pos: Vec2) {
-        self.move_click_effects.push(MoveClickEffect {
-            pos,
-            timer: 0.45,
-            duration: 0.45,
-        });
+    pub fn queue_boss_waypoint(&mut self, requested: Vec2, append: bool) {
+        if !requested.is_finite() {
+            return;
+        }
+        let pos = requested.clamp(Vec2::splat(35.0), Vec2::new(crate::core::MAP_WIDTH - 35.0, crate::core::MAP_HEIGHT - 35.0));
+        if !append {
+            self.bosses[0].waypoints.clear();
+        }
+        self.bosses[0].waypoints.push_back(pos);
+        if self.presentation_enabled() {
+            self.presentation.move_click_effects.push(MoveClickEffect { pos, timer: 0.45, duration: 0.45 });
+        }
     }
 
     pub fn alloc_id(&mut self) -> usize {
@@ -709,17 +973,18 @@ impl World {
     }
 
     /// Перестраивает пространственную сетку по текущему списку мобов.
-    /// Индексы в сетке валидны только до следующего удаления мобов.
+    /// Индексы соответствуют ячейкам в момент сборки. Перемещение между
+    /// ячейками и изменение порядка элементов могут его нарушить.
     pub fn rebuild_spatial_grid(&mut self) {
         self.spatial_grid.rebuild_from_slice(&self.mobs, |mob| mob.pos);
     }
 
     pub fn add_floating_text(&mut self, pos: Vec2, text: String, color: Color, scale: f32) {
-        if self.is_headless {
+        if !self.presentation_enabled() {
             return;
         }
-        if self.floating_texts.len() < 300 {
-            self.floating_texts.push(FloatingTextEntity {
+        if self.presentation.floating_texts.len() < 300 {
+            self.presentation.floating_texts.push(FloatingTextEntity {
                 pos: pos + Vec2::new(crate::core::visual_rand::gen_range(-10.0, 10.0), crate::core::visual_rand::gen_range(-10.0, 5.0)),
                 vel: Vec2::new(crate::core::visual_rand::gen_range(-15.0, 15.0), -45.0),
                 text,
@@ -731,16 +996,16 @@ impl World {
     }
 
     pub fn spawn_particles(&mut self, pos: Vec2, count: usize, color: Color, speed_range: f32) {
-        if self.is_headless {
+        if !self.presentation_enabled() {
             return;
         }
-        if self.particles.len() + count < 1500 {
+        if self.presentation.particles.len() + count < 1500 {
             for _ in 0..count {
                 let angle = crate::core::visual_rand::gen_range(0.0, std::f32::consts::PI * 2.0);
                 let speed = crate::core::visual_rand::gen_range(20.0, speed_range);
                 let vel = Vec2::new(angle.cos(), angle.sin()) * speed;
                 let lifetime = crate::core::visual_rand::gen_range(0.2, 0.5);
-                self.particles.push(ParticleEntity {
+                self.presentation.particles.push(ParticleEntity {
                     pos,
                     vel,
                     color,

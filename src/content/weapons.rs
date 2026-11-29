@@ -1,6 +1,55 @@
 use serde::{Deserialize, Serialize};
 use crate::ecs::components::combat::DamageType;
-use crate::ecs::components::inventory::WeaponType;
+use crate::ecs::components::inventory::{PassiveType, WeaponType};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EvolutionRecipe {
+    pub base: WeaponType,
+    pub passive: PassiveType,
+    pub evolved: WeaponType,
+}
+
+pub const EVOLUTION_RECIPES: [EvolutionRecipe; 28] = {
+    use WeaponType::*;
+    [
+        EvolutionRecipe { base: WindBlade, passive: PassiveType::SpeedGloves, evolved: BladeSquall },
+        EvolutionRecipe { base: FireAura, passive: PassiveType::GiantHeart, evolved: NetherBlaze },
+        EvolutionRecipe { base: ArcaneScepter, passive: PassiveType::CooldownTome, evolved: DeathRay },
+        EvolutionRecipe { base: HolyHammer, passive: PassiveType::LightArmor, evolved: LightBastion },
+        EvolutionRecipe { base: IceShards, passive: PassiveType::FrostRing, evolved: BlizzardStorm },
+        EvolutionRecipe { base: PoisonOrbs, passive: PassiveType::CorrosiveFlask, evolved: ToxicPestilence },
+        EvolutionRecipe { base: ExecutionerAxe, passive: PassiveType::CrimsonHeartstone, evolved: WhirlwindCleaver },
+        EvolutionRecipe { base: CelestialBow, passive: PassiveType::EagleScope, evolved: StarfallBarrage },
+        EvolutionRecipe { base: ThunderOrb, passive: PassiveType::ChronoHourglass, evolved: ThunderstormWrath },
+        EvolutionRecipe { base: BloodDaggers, passive: PassiveType::MagnetSphere, evolved: BloodHarvest },
+        EvolutionRecipe { base: SingularityOrb, passive: PassiveType::TeslaCoil, evolved: EventHorizon },
+        EvolutionRecipe { base: ChainFrost, passive: PassiveType::FortuneCoin, evolved: AbsoluteZero },
+        EvolutionRecipe { base: BrimstoneRay, passive: PassiveType::PrismaticFocus, evolved: InfernalCataclysm },
+        EvolutionRecipe { base: MissileSwarm, passive: PassiveType::TitanAegis, evolved: DoomsdayBarrage },
+        EvolutionRecipe { base: ChainLightning, passive: PassiveType::StaticCore, evolved: StormGodWrath },
+        EvolutionRecipe { base: DivineBell, passive: PassiveType::DivinityAura, evolved: CathedralAura },
+        EvolutionRecipe { base: SoulPhantoms, passive: PassiveType::SoulHarvester, evolved: BansheeWail },
+        EvolutionRecipe { base: AegisOrbiters, passive: PassiveType::RevivalPhylactery, evolved: InvincibleBastion },
+        EvolutionRecipe { base: FallingLuminary, passive: PassiveType::Pyromaniac, evolved: ArmageddonStorm },
+        EvolutionRecipe { base: VoidRift, passive: PassiveType::OccultPrism, evolved: SingularityCollapse },
+        EvolutionRecipe { base: SacredScriptures, passive: PassiveType::ChronoHourglass, evolved: InfernalLiturgy },
+        EvolutionRecipe { base: FaithBoomerang, passive: PassiveType::FortuneCoin, evolved: HeavenlyJudgment },
+        EvolutionRecipe { base: CursedChalice, passive: PassiveType::PrismaticFocus, evolved: BloodDeluge },
+        EvolutionRecipe { base: VampiricAura, passive: PassiveType::CrimsonHeartstone, evolved: SoulFeast },
+        EvolutionRecipe { base: RunicPrism, passive: PassiveType::TwinPrism, evolved: SpatialShatter },
+        EvolutionRecipe { base: AbyssalBeam, passive: PassiveType::CooldownTome, evolved: ApocalypseCascade },
+        EvolutionRecipe { base: ChronoStasis, passive: PassiveType::MoonDew, evolved: InfiniteDilation },
+        EvolutionRecipe { base: AstralCloak, passive: PassiveType::TitanAegis, evolved: BloodEmperorShroud },
+    ]
+};
+
+pub fn evolution_for_base(kind: WeaponType) -> Option<&'static EvolutionRecipe> {
+    EVOLUTION_RECIPES.iter().find(|recipe| recipe.base == kind)
+}
+
+pub fn evolution_for_weapon(kind: WeaponType) -> Option<&'static EvolutionRecipe> {
+    EVOLUTION_RECIPES.iter().find(|recipe| recipe.base == kind || recipe.evolved == kind)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SkillDelivery {

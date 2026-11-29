@@ -1,18 +1,129 @@
 use macroquad::prelude::*;
-use crate::core::rand;
-use crate::ecs::components::combat::{DamagePacket, DamageTarget, DamageType, Faction, Health, Resistances};
+#[cfg(feature = "allocation-profile")]
+use crate::bench::audit_timing::{Section, scope};
+use crate::core::{rand, spatial_grid::SpatialGrid};
+use crate::ecs::components::combat::{DamagePacket, DamageTarget, DamageType, Faction, Resistances};
 use crate::ecs::components::inventory::{BossInventory, DamageSourceKind, PassiveType, WeaponType};
-use crate::ecs::world::{BossPlayerState, MobEntity, SoulGemEntity, World};
+use crate::ecs::world::{BossRoster, MobEntity, PlayerId, ProjectileEntity, SoulGemEntity, StructureEntity, World};
 
-#[derive(Clone, Copy)]
-enum BossSlot {
-    Primary,
-    Coop(usize),
+// These slots are valid inside a tick; long-lived ownership uses the player ID.
+type BossSlot = usize;
+const BOSS_BODY_RADIUS: f32 = 24.0;
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(test, derive(Debug))]
+enum ProjectileTarget {
+    Mob(usize),
+    Structure(usize),
+}
+
+#[cfg_attr(test, derive(Clone, Copy, Debug, PartialEq))]
+struct ProjectileContact {
+    distance: f64,
+    id: usize,
+    target: ProjectileTarget,
+}
+
+struct ChainLightning {
+    start_pos: Vec2,
+    initial_target_id: usize,
+    max_jumps: usize,
+    jump_radius: f32,
+    damage: f32,
+    owner_id: Option<PlayerId>,
+}
+
+impl ProjectileContact {
+    fn compare(&self, other: &Self) -> std::cmp::Ordering {
+        self.distance.total_cmp(&other.distance)
+            .then_with(|| self.id.cmp(&other.id))
+            .then_with(|| self.target.cmp(&other.target))
+    }
+}
+
+fn keep_first_projectile_contacts(contacts: &mut Vec<ProjectileContact>, limit: usize) {
+    if limit == 0 {
+        contacts.clear();
+    } else if limit < contacts.len() {
+        let (before_last, _, _) = contacts.select_nth_unstable_by(limit - 1, ProjectileContact::compare);
+        before_last.sort_unstable_by(ProjectileContact::compare);
+        contacts.truncate(limit);
+    } else {
+        contacts.sort_unstable_by(ProjectileContact::compare);
+    }
+}
+
+/// A swept segment parameterized by distance travelled along the projection axis.
+struct ProjectileSweep {
+    start: Vec2,
+    axis_x: f64,
+    axis_y: f64,
+    length: f64,
+}
+
+impl ProjectileSweep {
+    fn new(start: Vec2, end: Vec2) -> Self {
+        let dx = f64::from(end.x) - f64::from(start.x);
+        let dy = f64::from(end.y) - f64::from(start.y);
+        let length = (dx * dx + dy * dy).sqrt();
+        let (axis_x, axis_y) = if length > 0.0 { (dx / length, dy / length) } else { (0.0, 0.0) };
+        Self { start, axis_x, axis_y, length }
+    }
+
+    fn first_circle_contact(&self, center: Vec2, radius: f32) -> Option<f64> {
+        if !self.length.is_finite() || !radius.is_finite() || radius <= 0.0 {
+            return None;
+        }
+        let x = f64::from(center.x) - f64::from(self.start.x);
+        let y = f64::from(center.y) - f64::from(self.start.y);
+        let radius_sq = f64::from(radius).powi(2);
+        if x * x + y * y < radius_sq {
+            return Some(0.0);
+        }
+        if self.length == 0.0 {
+            return None;
+        }
+
+        let perpendicular = x * self.axis_y - y * self.axis_x;
+        let half_chord_sq = radius_sq - perpendicular * perpendicular;
+        if half_chord_sq <= 0.0 {
+            return None;
+        }
+        let along = x * self.axis_x + y * self.axis_y;
+        let half_chord = half_chord_sq.sqrt();
+        let entry = along - half_chord;
+        (entry < self.length && along + half_chord > 0.0).then_some(entry.max(0.0))
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct CombatScratch {
+    profiles: Vec<BossCombatProfile>,
+    nearby: Vec<usize>,
+    projectile_contacts: Vec<ProjectileContact>,
+    kamikaze_explosions: Vec<(Vec2, f32, f32)>,
+    boss_contact_hits: Vec<(BossSlot, f32, DamageType)>,
+    contact_poison_slots: Vec<BossSlot>,
+    boss_hits: Vec<(BossSlot, f32, DamageType, Vec2)>,
+    director_poison_slots: Vec<BossSlot>,
+    corpse_explosions: Vec<(Vec2, f32, f32, Option<PlayerId>)>,
+    dropped_gems: Vec<SoulGemEntity>,
+    gem_cell_keys: Vec<(u64, usize)>,
+    structure_contributions: Vec<(PlayerId, usize)>,
+    structure_texts: Vec<(Vec2, String)>,
+    hit_particles: Vec<(Vec2, Color)>,
+    crit_texts: Vec<(Vec2, String)>,
+    chain_lightning_events: Vec<ChainLightning>,
+    mortar_explosions: Vec<(Vec2, f32, f32, Option<PlayerId>)>,
+    spawned_phantoms: Vec<(Vec2, Option<PlayerId>, f32)>,
+    destroyed_events: Vec<(usize, Vec2, u8)>,
+    big_xp_picks: Vec<(Vec2, f32)>,
+    phylactery_bursts: Vec<(PlayerId, Vec2)>,
 }
 
 struct BossCombatProfile {
     slot: BossSlot,
-    boss_id: u8,
+    boss_id: PlayerId,
     pos: Vec2,
     is_invulnerable: bool,
     has_blade_squall: bool,
@@ -23,7 +134,7 @@ struct BossCombatProfile {
     has_invincible_bastion: bool,
     has_sacred_scriptures: bool,
     has_infernal_liturgy: bool,
-    has_occult_prism: bool,
+    spell_lifesteal_ratio: f32,
     has_pyromaniac: bool,
     has_soul_feast: bool,
     has_static_core: bool,
@@ -39,7 +150,7 @@ struct BossCombatProfile {
 impl BossCombatProfile {
     fn new(
         slot: BossSlot,
-        boss_id: u8,
+        boss_id: PlayerId,
         pos: Vec2,
         invuln_timer: f32,
         inv: &BossInventory,
@@ -57,7 +168,7 @@ impl BossCombatProfile {
             has_invincible_bastion: inv.has_weapon(WeaponType::InvincibleBastion),
             has_sacred_scriptures: inv.has_weapon(WeaponType::SacredScriptures),
             has_infernal_liturgy: inv.has_weapon(WeaponType::InfernalLiturgy),
-            has_occult_prism: inv.has_passive(PassiveType::OccultPrism),
+            spell_lifesteal_ratio: inv.get_spell_lifesteal_ratio(),
             has_pyromaniac: inv.has_passive(PassiveType::Pyromaniac),
             has_soul_feast: inv.has_weapon(WeaponType::SoulFeast),
             has_static_core: inv.has_passive(PassiveType::StaticCore),
@@ -71,19 +182,14 @@ impl BossCombatProfile {
         }
     }
 
-    fn parry_spark_color(&self, dist_sq: f32) -> Option<Color> {
-        let is_parried = (self.has_blade_squall && dist_sq < 85.0 * 85.0)
-            || (self.has_holy_hammer && dist_sq < 88.0 * 88.0)
-            || (self.has_light_bastion && dist_sq < 98.0 * 98.0)
-            || (self.has_aegis_orbiters && dist_sq < 106.0 * 106.0)
-            || (self.has_invincible_bastion && dist_sq < 125.0 * 125.0)
-            || (self.has_sacred_scriptures && dist_sq < 92.0 * 92.0)
-            || (self.has_infernal_liturgy && dist_sq < 115.0 * 115.0)
-            || (self.is_invulnerable && dist_sq < 70.0 * 70.0);
-        if !is_parried {
-            return None;
-        }
-        let color = if self.has_infernal_liturgy {
+    fn projectile_parry_radius(&self) -> f32 {
+        self.orbital_mob_auras().iter()
+            .filter_map(|&(enabled, radius, ..)| enabled.then_some(radius))
+            .fold(if self.is_invulnerable { 70.0 } else { 0.0 }, f32::max)
+    }
+
+    fn parry_spark_color(&self) -> Color {
+        if self.has_infernal_liturgy {
             ORANGE
         } else if self.has_light_bastion || self.has_holy_hammer || self.has_sacred_scriptures {
             GOLD
@@ -91,8 +197,7 @@ impl BossCombatProfile {
             Color::new(0.3, 0.9, 1.0, 1.0)
         } else {
             SKYBLUE
-        };
-        Some(color)
+        }
     }
 
     fn orbital_mob_auras(&self) -> [(bool, f32, f32, DamageType, f32, f32, bool); 7] {
@@ -121,21 +226,12 @@ impl BossCombatProfile {
     }
 }
 
-fn collect_live_boss_profiles(world: &World) -> Vec<BossCombatProfile> {
-    let mut profiles = Vec::with_capacity(1 + world.coop_bosses.len());
-    if world.boss_health.is_alive() {
-        profiles.push(BossCombatProfile::new(
-            BossSlot::Primary,
-            world.active_boss_id,
-            world.boss_pos,
-            world.boss_invulnerable_timer,
-            &world.boss_inventory,
-        ));
-    }
-    for (idx, player) in world.coop_bosses.iter().enumerate() {
+fn collect_live_boss_profiles(world: &World, profiles: &mut Vec<BossCombatProfile>) {
+    profiles.clear();
+    for (index, player) in world.bosses.iter().enumerate() {
         if player.boss_health.is_alive() {
             profiles.push(BossCombatProfile::new(
-                BossSlot::Coop(idx),
+                index,
                 player.id,
                 player.boss_pos,
                 player.boss_invulnerable_timer,
@@ -143,83 +239,34 @@ fn collect_live_boss_profiles(world: &World) -> Vec<BossCombatProfile> {
             ));
         }
     }
-    profiles
 }
 
-fn boss_slot_by_id_parts(
-    active_boss_id: u8,
-    coop_bosses: &[BossPlayerState],
-    boss_id: u8,
-) -> Option<BossSlot> {
-    if active_boss_id == boss_id {
-        Some(BossSlot::Primary)
-    } else {
-        coop_bosses
-            .iter()
-            .position(|p| p.id == boss_id)
-            .map(BossSlot::Coop)
-    }
-}
-
-fn roll_slot_luck(
-    slot: Option<BossSlot>,
-    chance: f32,
-    primary_inv: &mut BossInventory,
-    coop_bosses: &mut [BossPlayerState],
-) -> bool {
+fn roll_slot_luck(slot: Option<BossSlot>, chance: f32, bosses: &mut BossRoster) -> bool {
     if chance <= 0.0 {
         return false;
     }
-    match slot {
-        Some(BossSlot::Primary) => primary_inv.roll_luck(chance),
-        Some(BossSlot::Coop(idx)) => coop_bosses
-            .get_mut(idx)
-            .is_some_and(|p| p.boss_inventory.roll_luck(chance)),
-        None => false,
-    }
+    slot.is_some_and(|slot| bosses[slot].boss_inventory.roll_luck(chance))
 }
 
-fn heal_boss_slot_parts(
-    slot: Option<BossSlot>,
-    amount: f32,
-    primary_hp: &mut Health,
-    coop_bosses: &mut [BossPlayerState],
-) {
-    if amount <= 0.0 {
+fn heal_boss_slot(slot: Option<BossSlot>, amount: f32, bosses: &mut BossRoster) {
+    if !amount.is_finite() || amount <= 0.0 {
         return;
     }
-    match slot {
-        Some(BossSlot::Primary) => {
-            if primary_hp.is_alive() {
-                primary_hp.heal(amount);
-            }
+    if let Some(slot) = slot {
+        let health = &mut bosses[slot].boss_health;
+        if health.is_alive() {
+            health.heal(amount);
         }
-        Some(BossSlot::Coop(idx)) => {
-            if let Some(p) = coop_bosses.get_mut(idx) {
-                if p.boss_health.is_alive() {
-                    p.boss_health.heal(amount);
-                }
-            }
-        }
-        None => {}
     }
 }
 
 fn boss_slot_resistances(world: &World, slot: BossSlot) -> &Resistances {
-    match slot {
-        BossSlot::Primary => &world.boss_resistances,
-        BossSlot::Coop(idx) => &world.coop_bosses[idx].boss_resistances,
-    }
+    &world.bosses[slot].boss_resistances
 }
 
 fn boss_slot_is_invulnerable(world: &World, slot: BossSlot) -> bool {
-    match slot {
-        BossSlot::Primary => !world.boss_health.is_alive() || world.boss_invulnerable_timer > 0.0,
-        BossSlot::Coop(idx) => world
-            .coop_bosses
-            .get(idx)
-            .is_none_or(|p| !p.boss_health.is_alive() || p.boss_invulnerable_timer > 0.0),
-    }
+    let player = &world.bosses[slot];
+    !player.boss_health.is_alive() || player.boss_invulnerable_timer > 0.0
 }
 
 fn apply_pestilence_poison_to_slot(world: &mut World, slot: BossSlot, level: u32, chance_per_lvl: f32, max_chance: f32) {
@@ -231,18 +278,9 @@ fn apply_pestilence_poison_to_slot(world: &mut World, slot: BossSlot, level: u32
         return;
     }
     let dps = 6.0 + (level as f32) * 2.2;
-    match slot {
-        BossSlot::Primary => {
-            world.boss_poison_timer = 2.5;
-            world.boss_poison_dps = world.boss_poison_dps.max(dps);
-        }
-        BossSlot::Coop(idx) => {
-            if let Some(player) = world.coop_bosses.get_mut(idx) {
-                player.boss_poison_timer = 2.5;
-                player.boss_poison_dps = player.boss_poison_dps.max(dps);
-            }
-        }
-    }
+    let player = &mut world.bosses[slot];
+    player.boss_poison_timer = 2.5;
+    player.boss_poison_dps = player.boss_poison_dps.max(dps);
 }
 
 #[inline(always)]
@@ -252,16 +290,13 @@ fn apply_radial_hit_to_mob(
     radius_sq: f32,
     damage: f32,
     knockback_impulse: f32,
-    owner_boss_id: Option<u8>,
+    owner_boss_id: Option<PlayerId>,
 ) {
     let diff = mob.pos - center;
     let dist_sq = diff.length_squared();
     if dist_sq < radius_sq {
-        mob.health.take_damage(damage);
-        if owner_boss_id.is_some() && damage > 0.0 {
-            mob.last_hit_boss_id = owner_boss_id;
-        }
-        if knockback_impulse > 0.0 && dist_sq > 1.0 && !mob.knockback_immune {
+        let applied = mob.health.take_attributed_damage(damage, &mut mob.last_hit_boss_id, owner_boss_id);
+        if applied > 0.0 && knockback_impulse > 0.0 && dist_sq > 1.0 && !mob.knockback_immune {
             mob.vel += (diff / dist_sq.sqrt()) * knockback_impulse;
         }
     }
@@ -274,7 +309,7 @@ fn apply_radial_mob_burst(
     radius: f32,
     damage: f32,
     knockback_impulse: f32,
-    owner_boss_id: Option<u8>,
+    owner_boss_id: Option<PlayerId>,
 ) {
     let radius_sq = radius * radius;
     if !world.spatial_grid.is_empty() && world.spatial_grid.len() == world.mobs.len() {
@@ -300,34 +335,20 @@ fn apply_damage_to_boss_slot(
     damage_type: DamageType,
     source_kind: DamageSourceKind,
 ) {
-    if amount <= 0.0 {
+    if !amount.is_finite() || amount <= 0.0 || !world.bosses[slot].boss_health.is_alive() {
         return;
     }
 
-    let (boss_id, boss_pos, has_shroud, barrier_triggered) = match slot {
-        BossSlot::Primary => {
-            let shroud = world.boss_inventory.has_weapon(WeaponType::BloodEmperorShroud);
-            let triggered = if world.boss_inventory.astral_cloak_charges > 0 {
-                world.boss_inventory.astral_cloak_charges -= 1;
-                true
-            } else {
-                false
-            };
-            (world.active_boss_id, world.boss_pos, shroud, triggered)
-        }
-        BossSlot::Coop(idx) => {
-            let Some(player) = world.coop_bosses.get_mut(idx) else {
-                return;
-            };
-            let shroud = player.boss_inventory.has_weapon(WeaponType::BloodEmperorShroud);
-            let triggered = if player.boss_inventory.astral_cloak_charges > 0 {
-                player.boss_inventory.astral_cloak_charges -= 1;
-                true
-            } else {
-                false
-            };
-            (player.id, player.boss_pos, shroud, triggered)
-        }
+    let (boss_id, boss_pos, has_shroud, barrier_triggered) = {
+        let player = &mut world.bosses[slot];
+        let shroud = player.boss_inventory.has_weapon(WeaponType::BloodEmperorShroud);
+        let triggered = if player.boss_inventory.astral_cloak_charges > 0 {
+            player.boss_inventory.astral_cloak_charges -= 1;
+            true
+        } else {
+            false
+        };
+        (player.id, player.boss_pos, shroud, triggered)
     };
 
     if barrier_triggered {
@@ -345,56 +366,69 @@ fn apply_damage_to_boss_slot(
         apply_radial_mob_burst(world, boss_pos, 150.0, 75.0, 0.0, Some(boss_id));
     }
 
-    match slot {
-        BossSlot::Primary => {
-            world.boss_health.take_damage(amount);
-            world.boss_inventory.record_damage_taken(amount, damage_type, source_kind);
-            world.total_damage_dealt_to_boss += amount;
-            world.boss_damage_taken_timer = 3.0;
-            world.boss_still_time = 0.0;
-        }
-        BossSlot::Coop(idx) => {
-            if let Some(player) = world.coop_bosses.get_mut(idx) {
-                player.boss_health.take_damage(amount);
-                player.boss_inventory.record_damage_taken(amount, damage_type, source_kind);
-                world.total_damage_dealt_to_boss += amount;
-                player.boss_damage_taken_timer = 3.0;
-                player.boss_still_time = 0.0;
-            }
-        }
-    }
+    world.total_damage_dealt_to_boss += world.bosses[slot].apply_damage(amount, damage_type, source_kind);
 }
 
 pub fn update_combat(world: &mut World, dt: f32) {
     if world.spatial_grid.len() != world.mobs.len() {
+        #[cfg(feature = "allocation-profile")]
+        let _timing = scope(Section::SpatialRepair);
         world.rebuild_spatial_grid();
     }
 
-    let profiles = collect_live_boss_profiles(world);
-    let boss_radius = 24.0;
-    let is_reward_structure = |st_type: u8| {
-        crate::content::structures::is_altar_structure_type(st_type)
-            || st_type == crate::content::structures::STRUCTURE_OBELISK
-    };
+    let mut scratch = std::mem::take(&mut world.scratch.combat);
+    collect_live_boss_profiles(world, &mut scratch.profiles);
     let pestilence_lvl = world.directors.first().map_or(0, |d| d.grade_pestilence);
 
-    let mut kamikaze_explosions = Vec::new();
-    let mut boss_contact_hits: Vec<(BossSlot, f32, DamageType)> = Vec::new();
-    let mut contact_poison_slots: Vec<BossSlot> = Vec::new();
-    let mut nearby_scratch: Vec<usize> = Vec::with_capacity(128);
+    resolve_mob_contacts(world, &mut scratch, dt, pestilence_lvl);
+    resolve_structure_contacts(world, &mut scratch, dt);
+    resolve_kamikaze_explosions(world, &mut scratch);
 
-    // 1. Коллизии мобов с Боссами, орбиталями и контактный урон
+    apply_queued_damage(world, &mut scratch);
+    resolve_projectile_contacts(world, &mut scratch, pestilence_lvl);
+    apply_chain_lightning(world, &mut scratch);
+    apply_mortar_explosions(world, &mut scratch);
+    // The last swept segment can hit before the projectile's lifetime runs out.
+    expire_projectiles(world, dt);
+
+    collect_mob_deaths_and_drops(world, &mut scratch);
+    collect_structure_deaths_and_rewards(world, &mut scratch);
+    // Secondary deaths caused here are collected by the next combat tick.
+    apply_corpse_explosions(world, &mut scratch);
+    distribute_gem_xp_and_level_ups(world, &mut scratch);
+    apply_phylactery_revives(world, &mut scratch);
+
+    if world.spatial_grid.len() != world.mobs.len() {
+        #[cfg(feature = "allocation-profile")]
+        let _timing = scope(Section::SpatialRepair);
+        world.rebuild_spatial_grid();
+    }
+    scratch.profiles.clear();
+    scratch.nearby.clear();
+    scratch.projectile_contacts.clear();
+    world.scratch.combat = scratch;
+}
+
+fn is_reward_structure(st_type: u8) -> bool {
+    crate::content::structures::is_altar_structure_type(st_type)
+        || st_type == crate::content::structures::STRUCTURE_OBELISK
+}
+
+fn resolve_mob_contacts(world: &mut World, scratch: &mut CombatScratch, dt: f32, pestilence_lvl: u32) {
+    let CombatScratch {
+        profiles, nearby, kamikaze_explosions, boss_contact_hits, contact_poison_slots, ..
+    } = scratch;
     let mut contact_kamikaze_blast = false;
-    for profile in &profiles {
+    for profile in profiles.iter() {
         let auras = profile.orbital_mob_auras();
-        world.spatial_grid.query_nearby_into(profile.pos, 120.0, &mut nearby_scratch);
-        for &idx in &nearby_scratch {
+        world.spatial_grid.query_nearby_into(profile.pos, 120.0, nearby);
+        for &idx in nearby.iter() {
             if let Some(mob) = world.mobs.get_mut(idx) {
                 if !mob.health.is_alive() {
                     continue;
                 }
                 let dist_sq = mob.pos.distance_squared(profile.pos);
-                let collision_dist = mob.radius + boss_radius;
+                let collision_dist = mob.radius + BOSS_BODY_RADIUS;
 
                 if dist_sq < collision_dist * collision_dist {
                     if mob.tier == 5 {
@@ -408,29 +442,22 @@ pub fn update_combat(world: &mut World, dt: f32) {
                             DamageType::Physical,
                             0.0,
                         );
-                        let res = match profile.slot {
-                            BossSlot::Primary => &world.boss_resistances,
-                            BossSlot::Coop(c_idx) => &world.coop_bosses[c_idx].boss_resistances,
-                        };
+                        let res = &world.bosses[profile.slot].boss_resistances;
                         let actual_dmg = res.calculate_damage(&packet, false);
                         boss_contact_hits.push((profile.slot, actual_dmg, packet.damage_type));
                         if pestilence_lvl > 0 {
                             contact_poison_slots.push(profile.slot);
                         }
                         if mob.tier == 1 {
-                            match profile.slot {
-                                BossSlot::Primary => world.boss_vel *= 0.98,
-                                BossSlot::Coop(c_idx) => {
-                                    if let Some(p) = world.coop_bosses.get_mut(c_idx) {
-                                        p.boss_vel *= 0.98;
-                                    }
-                                }
-                            }
+                            world.bosses[profile.slot].boss_vel *= 0.98;
                         }
                     }
                 }
 
                 for (enabled, rad, dps, dmg_type, pen, kb, lifesteal) in auras {
+                    if !mob.health.is_alive() {
+                        break;
+                    }
                     if !enabled || dist_sq >= rad * rad {
                         continue;
                     }
@@ -444,20 +471,16 @@ pub fn update_combat(world: &mut World, dt: f32) {
                     )
                     .with_owner(Some(profile.boss_id));
                     let dmg = mob.resistances.calculate_damage(&packet, mob.is_undead);
-                    mob.health.take_damage(dmg);
-                    if dmg > 0.0 {
-                        mob.last_hit_boss_id = Some(profile.boss_id);
-                    }
+                    let applied = mob.health.take_attributed_damage(dmg, &mut mob.last_hit_boss_id, Some(profile.boss_id));
                     if kb > 0.0 && !mob.knockback_immune {
                         let push_dir = (mob.pos - profile.pos).normalize_or_zero();
                         mob.knockback_vel += push_dir * kb;
                     }
                     if lifesteal {
-                        heal_boss_slot_parts(
+                        heal_boss_slot(
                             Some(profile.slot),
-                            dmg * 0.05,
-                            &mut world.boss_health,
-                            &mut world.coop_bosses,
+                            applied * 0.05,
+                            &mut world.bosses,
                         );
                     }
                 }
@@ -465,20 +488,21 @@ pub fn update_combat(world: &mut World, dt: f32) {
         }
     }
 
-    for (slot, actual_dmg, dmg_type) in boss_contact_hits {
+    for (slot, actual_dmg, dmg_type) in boss_contact_hits.drain(..) {
         apply_damage_to_boss_slot(world, slot, actual_dmg, dmg_type, DamageSourceKind::Melee);
     }
-    for slot in contact_poison_slots {
+    for slot in contact_poison_slots.drain(..) {
         apply_pestilence_poison_to_slot(world, slot, pestilence_lvl, 0.05, 0.40);
     }
 
     if contact_kamikaze_blast {
         world.push_audio(crate::audio::AudioEvent::FireBlast);
     }
+}
 
-    // 1.3 Контактный урон аур по разрушаемым Алтарям Крови и Обелискам
-    let mut structure_contribution_ids: Vec<(u8, usize)> = Vec::new();
-    for profile in &profiles {
+fn resolve_structure_contacts(world: &mut World, scratch: &mut CombatScratch, dt: f32) {
+    let CombatScratch { profiles, structure_contributions, .. } = scratch;
+    for profile in profiles.iter() {
         let auras = profile.orbital_structure_auras();
         for st in &mut world.structures {
             if !crate::content::structures::boss_can_damage_structure(st) {
@@ -486,6 +510,9 @@ pub fn update_combat(world: &mut World, dt: f32) {
             }
             let dist_sq = st.pos.distance_squared(profile.pos);
             for (enabled, rad, dps, dmg_type, pen, lifesteal) in auras {
+                if !st.health.is_alive() {
+                    break;
+                }
                 let threshold = rad + st.radius;
                 if !enabled || dist_sq >= threshold * threshold {
                     continue;
@@ -493,33 +520,34 @@ pub fn update_combat(world: &mut World, dt: f32) {
                 let packet = DamagePacket::structure(Some(0), st.id, dps * dt, dmg_type, pen)
                     .with_owner(Some(profile.boss_id));
                 let dmg = st.resistances.calculate_damage(&packet, false);
-                st.health.take_damage(dmg);
-                if is_reward_structure(st.structure_type) && dmg > 0.0 {
-                    structure_contribution_ids.push((profile.boss_id, st.id));
+                let applied = st.health.take_damage(dmg);
+                if is_reward_structure(st.structure_type) && applied > 0.0 {
+                    structure_contributions.push((profile.boss_id, st.id));
                 }
                 if lifesteal {
-                    heal_boss_slot_parts(
+                    heal_boss_slot(
                         Some(profile.slot),
-                        dmg * 0.05,
-                        &mut world.boss_health,
-                        &mut world.coop_bosses,
+                        applied * 0.05,
+                        &mut world.bosses,
                     );
                 }
             }
         }
     }
-    for (boss_id, st_id) in structure_contribution_ids.drain(..) {
+    for (boss_id, st_id) in structure_contributions.drain(..) {
         world.record_structure_contribution_for(boss_id, st_id);
     }
+}
 
-    // Обработка детонаций Камикадзе
-    for (exp_pos, exp_damage, exp_radius) in kamikaze_explosions {
-        world.screen_shake = 12.0;
+fn resolve_kamikaze_explosions(world: &mut World, scratch: &mut CombatScratch) {
+    let CombatScratch { profiles, nearby, kamikaze_explosions, .. } = scratch;
+    for (exp_pos, exp_damage, exp_radius) in kamikaze_explosions.drain(..) {
+        world.shake_screen(12.0);
         world.spawn_particles(exp_pos, 45, RED, 220.0);
         world.spawn_particles(exp_pos, 25, ORANGE, 180.0);
 
         let exp_rad_sq = exp_radius * exp_radius;
-        for profile in &profiles {
+        for profile in profiles.iter() {
             if !profile.is_invulnerable && exp_pos.distance_squared(profile.pos) < exp_rad_sq {
                 let packet = DamagePacket::boss(None, exp_damage, DamageType::Fire, 0.25);
                 let actual_dmg =
@@ -531,35 +559,40 @@ pub fn update_combat(world: &mut World, dt: f32) {
                     packet.damage_type,
                     DamageSourceKind::Hazard,
                 );
-                if !world.is_headless {
+                if world.presentation_enabled() {
                     world.add_floating_text(profile.pos, format!("-{:.0}", actual_dmg), RED, 1.4);
                 }
             }
         }
 
         // Взрыв также наносит урон окружающим мобам
-        world.spatial_grid.query_nearby_into(exp_pos, exp_radius, &mut nearby_scratch);
-        for &idx in &nearby_scratch {
+        world.spatial_grid.query_nearby_into(exp_pos, exp_radius, nearby);
+        for &idx in nearby.iter() {
             if let Some(mob) = world.mobs.get_mut(idx) {
-                if mob.pos.distance_squared(exp_pos) < exp_rad_sq {
+                if mob.pos.distance_squared(exp_pos) < exp_rad_sq
+                    && !mob.resistances.is_immune_to(DamageType::Fire)
+                {
                     mob.health.take_damage(exp_damage * 0.5);
                 }
             }
         }
     }
+}
 
-    // 2. Обработка очереди урона (из skills, кислотных луж и т.д.)
+fn apply_queued_damage(world: &mut World, scratch: &mut CombatScratch) {
+    let CombatScratch { structure_contributions, structure_texts, .. } = scratch;
     let mut queue = std::mem::take(&mut world.damage_queue);
-    let mut structure_texts = Vec::new();
-    let mut queued_obelisk_contributions: Vec<(u8, usize)> = Vec::new();
+    let mut drains = std::mem::take(&mut world.scratch.damage_drains);
+    let mut active_drain = drains.iter_mut().peekable();
+    let presentation_enabled = world.presentation_enabled();
 
-    for packet in queue.drain(..) {
+    for (packet_index, packet) in queue.drain(..).enumerate() {
         match packet.target {
             DamageTarget::Boss => {
                 let slot = packet
                     .owner_boss_id
-                    .and_then(|id| boss_slot_by_id_parts(world.active_boss_id, &world.coop_bosses, id))
-                    .unwrap_or(BossSlot::Primary);
+                    .and_then(|id| world.bosses.index_of(id))
+                    .unwrap_or(0);
                 if !boss_slot_is_invulnerable(world, slot) {
                     let actual_dmg =
                         boss_slot_resistances(world, slot).calculate_damage(&packet, false);
@@ -572,6 +605,7 @@ pub fn update_combat(world: &mut World, dt: f32) {
                 }
             }
             DamageTarget::Mob { index, id } => {
+                // The packed index is tick-local. Only an exact ID match may receive damage.
                 let target_mob = if world.mobs.get(index).is_some_and(|m| m.id == id) {
                     world.mobs.get_mut(index)
                 } else {
@@ -579,9 +613,9 @@ pub fn update_combat(world: &mut World, dt: f32) {
                 };
                 if let Some(mob) = target_mob {
                     let actual_dmg = mob.resistances.calculate_damage(&packet, mob.is_undead);
-                    mob.health.take_damage(actual_dmg);
-                    if packet.owner_boss_id.is_some() && actual_dmg > 0.0 {
-                        mob.last_hit_boss_id = packet.owner_boss_id;
+                    let applied = mob.health.take_attributed_damage(actual_dmg, &mut mob.last_hit_boss_id, packet.owner_boss_id);
+                    if let Some(drain) = active_drain.peek_mut() && drain.packets.contains(&packet_index) {
+                        drain.healing += applied * drain.ratio;
                     }
                 }
             }
@@ -589,54 +623,102 @@ pub fn update_combat(world: &mut World, dt: f32) {
                 if let Some(st) = world
                     .structures
                     .iter_mut()
-                    .find(|s| s.id == id && crate::content::structures::boss_can_damage_structure(s))
+                    .find(|s| s.id == id && s.health.is_alive() && crate::content::structures::boss_can_damage_structure(s))
                 {
                     let actual_dmg = st.resistances.calculate_damage(&packet, false);
-                    st.health.take_damage(actual_dmg);
-                    if is_reward_structure(st.structure_type) && actual_dmg > 0.0 {
+                    let applied = st.health.take_damage(actual_dmg);
+                    if is_reward_structure(st.structure_type) && applied > 0.0 {
                         if let Some(owner_id) = packet.owner_boss_id {
-                            queued_obelisk_contributions.push((owner_id, st.id));
+                            structure_contributions.push((owner_id, st.id));
                         }
                     }
-                    if !world.is_headless {
+                    if presentation_enabled {
                         structure_texts.push((st.pos, format!("-{:.0}", actual_dmg)));
                     }
                 }
             }
         }
+        if active_drain.peek().is_some_and(|drain| packet_index + 1 == drain.packets.end) {
+            let drain = active_drain.next().unwrap();
+            let slot = world.bosses.index_of(drain.owner);
+            heal_boss_slot(slot, drain.healing.min(drain.cap), &mut world.bosses);
+        }
     }
+    drains.clear();
+    world.scratch.damage_drains = drains;
     if world.damage_queue.is_empty() {
         world.damage_queue = queue;
     }
-    for (owner_id, st_id) in queued_obelisk_contributions {
+    for (owner_id, st_id) in structure_contributions.drain(..) {
         world.record_structure_contribution_for(owner_id, st_id);
     }
-    for (pos, txt) in structure_texts {
+    for (pos, txt) in structure_texts.drain(..) {
         world.add_floating_text(pos, txt, GOLD, 1.0);
     }
+}
 
-    // 3. Коллизии снарядов (swept-отрезки [prev_pos, pos] для защиты от туннелирования на 20 Гц)
-    let mut boss_hits: Vec<(BossSlot, f32, DamageType, Vec2)> = Vec::new();
-    let mut director_poison_slots: Vec<BossSlot> = Vec::new();
-    let mut hit_particles = Vec::new();
-    let mut crit_texts = Vec::new();
-    let mut structure_proj_hits = Vec::new();
-    let mut projectile_obelisk_contributions: Vec<(u8, usize)> = Vec::new();
-    let mut chain_lightning_events: Vec<(Vec2, usize, usize, f32, f32, DamageType, Option<u8>)> = Vec::new();
-    let mut mortar_explosions: Vec<(Vec2, f32, f32, Option<u8>)> = Vec::new();
+fn select_projectile_contacts(
+    proj: &ProjectileEntity,
+    spatial_grid: &SpatialGrid,
+    mobs: &[MobEntity],
+    structures: &[StructureEntity],
+    max_mob_radius: f32,
+    contacts: &mut Vec<ProjectileContact>,
+) {
+    let sweep = ProjectileSweep::new(proj.prev_pos, proj.pos);
+    contacts.clear();
+    spatial_grid.query_segment_thick(
+        proj.prev_pos,
+        proj.pos,
+        proj.radius + max_mob_radius,
+        |index| {
+            let Some(mob) = mobs.get(index).filter(|mob| mob.health.is_alive()) else {
+                return;
+            };
+            let Some(distance) = sweep.first_circle_contact(mob.pos, mob.radius + proj.radius) else {
+                return;
+            };
+            contacts.push(ProjectileContact {
+                distance,
+                id: mob.id,
+                target: ProjectileTarget::Mob(index),
+            });
+        },
+    );
+    for (index, structure) in structures.iter().enumerate() {
+        if !structure.health.is_alive()
+            || !crate::content::structures::boss_can_damage_structure(structure)
+        {
+            continue;
+        }
+        if let Some(distance) = sweep.first_circle_contact(structure.pos, structure.radius + proj.radius) {
+            contacts.push(ProjectileContact {
+                distance,
+                id: structure.id,
+                target: ProjectileTarget::Structure(index),
+            });
+        }
+    }
 
+    // Only the first pierce contacts can consume this projectile.
+    keep_first_projectile_contacts(contacts, usize::from(proj.pierce));
+}
+
+fn resolve_projectile_contacts(world: &mut World, scratch: &mut CombatScratch, pestilence_lvl: u32) {
+    let CombatScratch {
+        profiles, projectile_contacts, boss_hits, director_poison_slots,
+        structure_contributions, structure_texts, hit_particles, crit_texts,
+        chain_lightning_events, mortar_explosions, ..
+    } = scratch;
+    let presentation_enabled = world.presentation_enabled();
     {
-        let active_boss_id = world.active_boss_id;
-        let is_headless = world.is_headless;
         let projectiles = &mut world.projectiles;
         let spatial_grid = &world.spatial_grid;
         let mobs = &mut world.mobs;
         let structures = &mut world.structures;
-        let primary_inv = &mut world.boss_inventory;
-        let primary_hp = &mut world.boss_health;
-        let primary_res = &world.boss_resistances;
-        let coop_bosses = &mut world.coop_bosses;
+        let bosses = &mut world.bosses;
 
+        let mut max_mob_radius = None;
         for proj in projectiles.iter_mut() {
             if proj.lifetime <= 0.0 || proj.pierce == 0 {
                 continue;
@@ -645,35 +727,26 @@ pub fn update_combat(world: &mut World, dt: f32) {
             if proj.faction == Faction::Boss {
                 let owner_id = proj.owner_boss_id;
                 let owner_slot = owner_id
-                    .and_then(|id| boss_slot_by_id_parts(active_boss_id, coop_bosses, id));
+                    .and_then(|id| bosses.index_of(id));
                 let owner_profile = owner_id
                     .and_then(|id| profiles.iter().find(|p| p.boss_id == id));
                 let crit_chance = owner_profile.map_or(0.0, |p| p.crit_chance);
 
-                // Снаряды босса поражают мобов вдоль всего пройденного сегмента [prev_pos, pos]
-                nearby_scratch.clear();
-                spatial_grid.query_segment_thick(
-                    proj.prev_pos,
-                    proj.pos,
-                    proj.radius + 30.0,
-                    |idx| nearby_scratch.push(idx),
-                );
-                for &idx in &nearby_scratch {
-                    if proj.pierce == 0 {
-                        break;
+                let max_mob_radius = *max_mob_radius.get_or_insert_with(|| {
+                    mobs.iter().map(|mob| mob.radius).fold(0.0f32, f32::max)
+                });
+                // Each projectile sees the health changes made by the preceding projectiles.
+                select_projectile_contacts(proj, spatial_grid, mobs, structures, max_mob_radius, projectile_contacts);
+                for contact in projectile_contacts.iter() {
+                    proj.pierce -= 1;
+                    if proj.pierce > 0 {
+                        proj.homing_strength = 0.0;
                     }
-                    if let Some(mob) = mobs.get_mut(idx) {
-                        if !mob.health.is_alive() {
-                            continue;
-                        }
-                        let (seg_dist, _) = crate::ecs::systems::coop::dist_to_segment(
-                            mob.pos,
-                            proj.prev_pos,
-                            proj.pos,
-                        );
-                        if seg_dist < mob.radius + proj.radius {
+                    match contact.target {
+                        ProjectileTarget::Mob(idx) => {
+                            let mob = &mut mobs[idx];
                             let is_crit = crit_chance > 0.0
-                                && roll_slot_luck(owner_slot, crit_chance, primary_inv, coop_bosses);
+                                && roll_slot_luck(owner_slot, crit_chance, bosses);
                             let base_damage = if is_crit { proj.damage * 2.0 } else { proj.damage };
 
                             let packet = DamagePacket::mob(
@@ -686,16 +759,9 @@ pub fn update_combat(world: &mut World, dt: f32) {
                             )
                             .with_owner(owner_id);
                             let actual_dmg = mob.resistances.calculate_damage(&packet, mob.is_undead);
-                            mob.health.take_damage(actual_dmg);
-                            if owner_id.is_some() && actual_dmg > 0.0 {
-                                mob.last_hit_boss_id = owner_id;
-                            }
-                            proj.pierce = proj.pierce.saturating_sub(1);
-                            if proj.pierce > 0 {
-                                proj.homing_strength = 0.0;
-                            }
+                            let applied = mob.health.take_attributed_damage(actual_dmg, &mut mob.last_hit_boss_id, owner_id);
 
-                            if is_crit && !is_headless {
+                            if is_crit && presentation_enabled {
                                 hit_particles.push((mob.pos, GOLD));
                                 crit_texts.push((mob.pos, format!("КРИТ {:.0}!", actual_dmg)));
                             }
@@ -703,33 +769,31 @@ pub fn update_combat(world: &mut World, dt: f32) {
                             if let Some(op) = owner_profile {
                                 // Цепные молнии от пассивок владельца: Катушка Теслы и Статическое Ядро
                                 if op.tesla_chance > 0.0
-                                    && roll_slot_luck(owner_slot, op.tesla_chance, primary_inv, coop_bosses)
+                                    && roll_slot_luck(owner_slot, op.tesla_chance, bosses)
                                 {
                                     let targets = if op.has_static_core { 6 } else { 3 };
-                                    chain_lightning_events.push((
-                                        mob.pos,
-                                        mob.id,
-                                        targets,
-                                        230.0,
-                                        38.0 * op.dmg_mult,
-                                        DamageType::True,
+                                    chain_lightning_events.push(ChainLightning {
+                                        start_pos: mob.pos,
+                                        initial_target_id: mob.id,
+                                        max_jumps: targets,
+                                        jump_radius: 230.0,
+                                        damage: 38.0 * op.dmg_mult,
                                         owner_id,
-                                    ));
+                                    });
                                 }
 
                                 // Резонанс Укулеле владельца: 25% шанс электро-цепочки на 4 цели
                                 if op.has_ukulele
-                                    && roll_slot_luck(owner_slot, 0.25, primary_inv, coop_bosses)
+                                    && roll_slot_luck(owner_slot, 0.25, bosses)
                                 {
-                                    chain_lightning_events.push((
-                                        mob.pos,
-                                        mob.id,
-                                        4,
-                                        190.0,
-                                        35.0 * op.dmg_mult,
-                                        DamageType::True,
+                                    chain_lightning_events.push(ChainLightning {
+                                        start_pos: mob.pos,
+                                        initial_target_id: mob.id,
+                                        max_jumps: 4,
+                                        jump_radius: 190.0,
+                                        damage: 35.0 * op.dmg_mult,
                                         owner_id,
-                                    ));
+                                    });
                                 }
 
                                 // Мортира Бедствия владельца: взрыв 55px при прямом попадании (50% урона)
@@ -737,46 +801,44 @@ pub fn update_combat(world: &mut World, dt: f32) {
                                     mortar_explosions.push((mob.pos, 55.0, proj.damage * 0.5, owner_id));
                                 }
 
-                                // Вампиризм заклинаний от Оккультной Призмы (6%)
-                                if op.has_occult_prism {
-                                    heal_boss_slot_parts(owner_slot, actual_dmg * 0.06, primary_hp, coop_bosses);
+                                // Оккультная Призма лечит за HP, снятые прямым попаданием.
+                                if op.spell_lifesteal_ratio > 0.0 {
+                                    heal_boss_slot(owner_slot, applied * op.spell_lifesteal_ratio, bosses);
                                 }
 
                                 // Вампиризм огня от Сердца Пироманта (8%)
                                 if op.has_pyromaniac && proj.damage_type == DamageType::Fire {
-                                    heal_boss_slot_parts(owner_slot, actual_dmg * 0.08, primary_hp, coop_bosses);
+                                    heal_boss_slot(owner_slot, applied * 0.08, bosses);
                                 }
                             }
 
                             // Оружие: Цепная Молния (ChainLightning) — прыгает на 3 цели
                             if proj.source_weapon == Some(WeaponType::ChainLightning) {
-                                chain_lightning_events.push((
-                                    mob.pos,
-                                    mob.id,
-                                    3,
-                                    200.0,
-                                    actual_dmg * 0.75,
-                                    DamageType::True,
+                                chain_lightning_events.push(ChainLightning {
+                                    start_pos: mob.pos,
+                                    initial_target_id: mob.id,
+                                    max_jumps: 3,
+                                    jump_radius: 200.0,
+                                    damage: actual_dmg * 0.75,
                                     owner_id,
-                                ));
+                                });
                             }
 
                             // Оружие (Эволюция): Гнев Бури (StormGodWrath) — разряд на 6 целей
                             if proj.source_weapon == Some(WeaponType::StormGodWrath) {
-                                chain_lightning_events.push((
-                                    mob.pos,
-                                    mob.id,
-                                    6,
-                                    260.0,
-                                    actual_dmg * 1.0,
-                                    DamageType::True,
+                                chain_lightning_events.push(ChainLightning {
+                                    start_pos: mob.pos,
+                                    initial_target_id: mob.id,
+                                    max_jumps: 6,
+                                    jump_radius: 260.0,
+                                    damage: actual_dmg * 1.0,
                                     owner_id,
-                                ));
+                                });
                             }
 
                             // Вампиризм от Кровавой Жатвы (BloodHarvest): 20% владельцу
                             if proj.source_weapon == Some(WeaponType::BloodHarvest) {
-                                heal_boss_slot_parts(owner_slot, actual_dmg * 0.20, primary_hp, coop_bosses);
+                                heal_boss_slot(owner_slot, applied * 0.20, bosses);
                             }
 
                             // Отбрасывание моба
@@ -788,15 +850,15 @@ pub fn update_combat(world: &mut World, dt: f32) {
                             // Эффекты урона
                             match proj.damage_type {
                                 DamageType::Ice => {
-                                    if mob.tier != 4 {
+                                    if !mob.resistances.is_immune_to(DamageType::Ice) {
                                         mob.status.apply_slow(2.5, 0.5);
                                     }
                                 }
-                                DamageType::Fire => {
-                                    mob.status.apply_burn(3.0, proj.damage * 0.3);
+                                DamageType::Fire if !mob.resistances.is_immune_to(DamageType::Fire) => {
+                                    mob.status.apply_burn_from(3.0, proj.damage * 0.3, owner_id);
                                 }
-                                DamageType::Poison => {
-                                    mob.status.apply_poison(3.5, proj.damage * 0.4);
+                                DamageType::Poison if !mob.resistances.is_immune_to(DamageType::Poison) => {
+                                    mob.status.apply_poison_from(3.5, proj.damage * 0.4, owner_id);
                                 }
                                 _ => {}
                             }
@@ -809,121 +871,98 @@ pub fn update_combat(world: &mut World, dt: f32) {
                                 DamageType::Poison => GREEN,
                                 _ => WHITE,
                             };
-                            hit_particles.push((mob.pos, hit_color));
-                        }
-                    }
-                }
-
-                // Снаряды босса также атакуют и разрушают Алтари Крови и Обелиски
-                for st in structures.iter_mut() {
-                    if proj.pierce == 0 {
-                        break;
-                    }
-                    if !st.health.is_alive() || !crate::content::structures::boss_can_damage_structure(st) {
-                        continue;
-                    }
-                    let (seg_dist, _) = crate::ecs::systems::coop::dist_to_segment(
-                        st.pos,
-                        proj.prev_pos,
-                        proj.pos,
-                    );
-                    if seg_dist < st.radius + proj.radius {
-                        let packet = DamagePacket::structure(
-                            Some(0),
-                            st.id,
-                            proj.damage,
-                            proj.damage_type,
-                            proj.armor_penetration,
-                        )
-                        .with_owner(owner_id);
-                        let actual_dmg = st.resistances.calculate_damage(&packet, false);
-                        st.health.take_damage(actual_dmg);
-                        if is_reward_structure(st.structure_type) && actual_dmg > 0.0 {
-                            if let Some(oid) = owner_id {
-                                projectile_obelisk_contributions.push((oid, st.id));
+                            if presentation_enabled {
+                                hit_particles.push((mob.pos, hit_color));
                             }
                         }
-                        proj.pierce = proj.pierce.saturating_sub(1);
-                        if proj.pierce > 0 {
-                            proj.homing_strength = 0.0;
-                        }
-                        if !is_headless {
-                            hit_particles.push((st.pos, PURPLE));
-                            structure_proj_hits.push((st.pos, format!("-{:.0}", actual_dmg)));
+                        ProjectileTarget::Structure(idx) => {
+                            let st = &mut structures[idx];
+                            let packet = DamagePacket::structure(
+                                Some(0),
+                                st.id,
+                                proj.damage,
+                                proj.damage_type,
+                                proj.armor_penetration,
+                            )
+                            .with_owner(owner_id);
+                            let actual_dmg = st.resistances.calculate_damage(&packet, false);
+                            let applied = st.health.take_damage(actual_dmg);
+                            if is_reward_structure(st.structure_type) && applied > 0.0 {
+                                if let Some(oid) = owner_id {
+                                    structure_contributions.push((oid, st.id));
+                                }
+                            }
+                            if presentation_enabled {
+                                hit_particles.push((st.pos, PURPLE));
+                                structure_texts.push((st.pos, format!("-{:.0}", actual_dmg)));
+                            }
                         }
                     }
                 }
             } else if proj.faction == Faction::Director {
-                for profile in &profiles {
-                    let (seg_dist, _) = crate::ecs::systems::coop::dist_to_segment(
-                        profile.pos,
-                        proj.prev_pos,
-                        proj.pos,
-                    );
-                    let dist_to_boss_sq = seg_dist * seg_dist;
-
-                    if let Some(spark_color) = profile.parry_spark_color(dist_to_boss_sq) {
-                        proj.lifetime = 0.0;
-                        proj.pierce = 0;
-                        hit_particles.push((proj.pos, spark_color));
-                        break;
+                let sweep = ProjectileSweep::new(proj.prev_pos, proj.pos);
+                let hit = profiles.iter().filter_map(|profile| {
+                    let parry = sweep.first_circle_contact(profile.pos, profile.projectile_parry_radius());
+                    let body = sweep.first_circle_contact(profile.pos, BOSS_BODY_RADIUS + proj.radius);
+                    match (parry, body) {
+                        (Some(parry), Some(body)) if parry <= body => Some((parry, true, profile)),
+                        (_, Some(body)) => Some((body, false, profile)),
+                        (Some(parry), None) => Some((parry, true, profile)),
+                        (None, None) => None,
                     }
+                }).min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.2.boss_id.cmp(&b.2.boss_id)));
 
-                    if seg_dist < boss_radius + proj.radius {
-                        proj.lifetime = 0.0;
-                        proj.pierce = 0;
-                        if !profile.is_invulnerable {
-                            let packet = DamagePacket::boss(
-                                Some(proj.id),
-                                proj.damage,
-                                proj.damage_type,
-                                proj.armor_penetration,
-                            );
-                            let res = match profile.slot {
-                                BossSlot::Primary => primary_res,
-                                BossSlot::Coop(c_idx) => &coop_bosses[c_idx].boss_resistances,
-                            };
-                            let actual_dmg = res.calculate_damage(&packet, false);
-                            boss_hits.push((profile.slot, actual_dmg, packet.damage_type, profile.pos));
-                            if pestilence_lvl > 0 {
-                                director_poison_slots.push(profile.slot);
-                            }
+                if let Some((_, parried, profile)) = hit {
+                    proj.lifetime = 0.0;
+                    proj.pierce = 0;
+                    if parried {
+                        if presentation_enabled {
+                            hit_particles.push((proj.pos, profile.parry_spark_color()));
                         }
-                        break;
+                    } else if !profile.is_invulnerable {
+                        let packet = DamagePacket::boss(
+                            Some(proj.id), proj.damage, proj.damage_type, proj.armor_penetration,
+                        );
+                        let res = &bosses[profile.slot].boss_resistances;
+                        let actual_dmg = res.calculate_damage(&packet, false);
+                        boss_hits.push((profile.slot, actual_dmg, packet.damage_type, profile.pos));
+                        if pestilence_lvl > 0 {
+                            director_poison_slots.push(profile.slot);
+                        }
                     }
                 }
             }
         }
     }
 
-    for (owner_id, st_id) in projectile_obelisk_contributions {
+    for (owner_id, st_id) in structure_contributions.drain(..) {
         world.record_structure_contribution_for(owner_id, st_id);
     }
 
     // Применяем всплывающий урон по структурам и криты
-    for (pos, txt) in structure_proj_hits {
+    for (pos, txt) in structure_texts.drain(..) {
         world.add_floating_text(pos, txt, GOLD, 1.1);
     }
-    for (pos, txt) in crit_texts {
+    for (pos, txt) in crit_texts.drain(..) {
         world.add_floating_text(pos, txt, GOLD, 1.25);
     }
 
     // Применяем собранные эффекты по боссам, яд Директора и частицы
-    for (slot, actual_dmg, dmg_type, hit_pos) in boss_hits {
+    for (slot, actual_dmg, dmg_type, hit_pos) in boss_hits.drain(..) {
         apply_damage_to_boss_slot(world, slot, actual_dmg, dmg_type, DamageSourceKind::Ranged);
-        if !world.is_headless {
+        if world.presentation_enabled() {
             world.add_floating_text(hit_pos, format!("-{:.0}", actual_dmg), RED, 1.1);
             world.spawn_particles(hit_pos, 8, RED, 70.0);
         }
     }
-    for slot in director_poison_slots {
+    for slot in director_poison_slots.drain(..) {
         apply_pestilence_poison_to_slot(world, slot, pestilence_lvl, 0.08, 0.50);
     }
-    for (pos, hit_color) in hit_particles {
-        if world.is_headless {
+    for (pos, hit_color) in hit_particles.drain(..) {
+        if !world.presentation_enabled() {
             break;
         }
-        world.particles.push(crate::ecs::world::ParticleEntity {
+        world.emit_particle(crate::ecs::world::ParticleEntity {
             pos,
             vel: Vec2::new(
                 crate::core::visual_rand::gen_range(-30.0, 30.0),
@@ -935,23 +974,25 @@ pub fn update_combat(world: &mut World, dt: f32) {
             max_lifetime: 0.25,
         });
     }
+}
 
-    // Обработка цепочек молний от пассивок (TeslaCoil, StaticCore, UkuleleResonance) и оружия (ChainLightning, StormGodWrath)
+fn apply_chain_lightning(world: &mut World, scratch: &mut CombatScratch) {
+    let CombatScratch { nearby, chain_lightning_events, .. } = scratch;
     if !chain_lightning_events.is_empty() {
         world.push_audio(crate::audio::AudioEvent::LightningStrike);
     }
-    for (start_pos, target_id, max_jumps, jump_rad, chain_dmg, chain_type, owner_id) in chain_lightning_events {
+    for event in chain_lightning_events.drain(..) {
         let mut hit_ids = [0usize; 16];
         let mut hit_count = 1usize;
-        hit_ids[0] = target_id;
-        let mut curr_pos = start_pos;
+        hit_ids[0] = event.initial_target_id;
+        let mut curr_pos = event.start_pos;
 
-        for _ in 0..max_jumps {
-            world.spatial_grid.query_nearby_into(curr_pos, jump_rad, &mut nearby_scratch);
+        for _ in 0..event.max_jumps {
+            world.spatial_grid.query_nearby_into(curr_pos, event.jump_radius, nearby);
             let mut best_target = None;
-            let mut min_d_sq = jump_rad * jump_rad;
+            let mut min_d_sq = event.jump_radius * event.jump_radius;
 
-            for &idx in &nearby_scratch {
+            for &idx in nearby.iter() {
                 if let Some(other) = world.mobs.get(idx) {
                     if other.health.is_alive() && !hit_ids[..hit_count].contains(&other.id) {
                         let d_sq = other.pos.distance_squared(curr_pos);
@@ -968,22 +1009,23 @@ pub fn update_combat(world: &mut World, dt: f32) {
                     hit_ids[hit_count] = t_id;
                     hit_count += 1;
                 }
-                world.lightning_arcs.push((curr_pos, t_pos, 0.22));
+                if world.presentation_enabled() {
+                    world.emit_lightning_arc(curr_pos, t_pos, 0.22);
+                }
                 if let Some(target_mob) = world.mobs.get_mut(idx) {
+                    // Every jump carries the source Boss ID. A lethal jump credits that Boss's
+                    // on-kill effects while gem XP still goes through the team's regular pickup.
                     let packet = DamagePacket::mob(
                         Some(0),
                         idx,
                         t_id,
-                        chain_dmg,
-                        chain_type,
+                        event.damage,
+                        DamageType::True,
                         0.8,
                     )
-                    .with_owner(owner_id);
+                    .with_owner(event.owner_id);
                     let dmg = target_mob.resistances.calculate_damage(&packet, target_mob.is_undead);
-                    target_mob.health.take_damage(dmg);
-                    if owner_id.is_some() && dmg > 0.0 {
-                        target_mob.last_hit_boss_id = owner_id;
-                    }
+                    target_mob.health.take_attributed_damage(dmg, &mut target_mob.last_hit_boss_id, event.owner_id);
                     if !target_mob.knockback_immune {
                         let push_dir = (t_pos - curr_pos).normalize_or_zero();
                         target_mob.knockback_vel += push_dir * 90.0;
@@ -995,15 +1037,17 @@ pub fn update_combat(world: &mut World, dt: f32) {
             }
         }
     }
+}
 
-    // Обработка взрывов Мортиры Бедствия (CalamityMortar)
+fn apply_mortar_explosions(world: &mut World, scratch: &mut CombatScratch) {
+    let CombatScratch { nearby, mortar_explosions, .. } = scratch;
     if !mortar_explosions.is_empty() {
         world.push_audio(crate::audio::AudioEvent::FireBlast);
     }
-    for (exp_pos, exp_rad, exp_dmg, owner_id) in mortar_explosions {
+    for (exp_pos, exp_rad, exp_dmg, owner_id) in mortar_explosions.drain(..) {
         world.spawn_particles(exp_pos, 16, ORANGE, exp_rad);
-        world.spatial_grid.query_nearby_into(exp_pos, exp_rad, &mut nearby_scratch);
-        for &idx in &nearby_scratch {
+        world.spatial_grid.query_nearby_into(exp_pos, exp_rad, nearby);
+        for &idx in nearby.iter() {
             if let Some(mob) = world.mobs.get_mut(idx) {
                 if mob.health.is_alive() && mob.pos.distance_squared(exp_pos) < exp_rad * exp_rad {
                     let packet = DamagePacket::mob(
@@ -1016,16 +1060,14 @@ pub fn update_combat(world: &mut World, dt: f32) {
                     )
                     .with_owner(owner_id);
                     let dmg = mob.resistances.calculate_damage(&packet, mob.is_undead);
-                    mob.health.take_damage(dmg);
-                    if owner_id.is_some() && dmg > 0.0 {
-                        mob.last_hit_boss_id = owner_id;
-                    }
+                    mob.health.take_attributed_damage(dmg, &mut mob.last_hit_boss_id, owner_id);
                 }
             }
         }
     }
+}
 
-    // Списываем lifetime после swept-коллизий тика и удаляем израсходованные снаряды
+fn expire_projectiles(world: &mut World, dt: f32) {
     for p in &mut world.projectiles {
         p.lifetime -= dt;
         if p.lifetime <= 1e-4 {
@@ -1033,11 +1075,11 @@ pub fn update_combat(world: &mut World, dt: f32) {
         }
     }
     world.projectiles.retain(|p| p.lifetime > 0.0 && p.pierce > 0);
+}
 
-    // 4. Смерть мобов, взрыв трупов (NetherBlaze) и дроп кристаллов душ
-    let mut corpse_explosions: Vec<(Vec2, f32, f32, Option<u8>)> = Vec::new();
-    let mut dropped_gems = Vec::new();
-    let mut spawned_phantoms: Vec<(Vec2, Option<u8>, f32)> = Vec::new();
+fn collect_mob_deaths_and_drops(world: &mut World, scratch: &mut CombatScratch) {
+    let CombatScratch { profiles, dropped_gems, corpse_explosions, spawned_phantoms, .. } = scratch;
+    debug_assert!(world.damage_queue.is_empty(), "queued mob targets must be drained before mob compaction");
     let prev_mob_len = world.mobs.len();
     let max_curse_xp_mult = profiles
         .iter()
@@ -1045,30 +1087,28 @@ pub fn update_combat(world: &mut World, dt: f32) {
         .fold(1.0f32, f32::max);
 
     {
-        let active_boss_id = world.active_boss_id;
         let mobs = &mut world.mobs;
-        let primary_inv = &mut world.boss_inventory;
-        let primary_hp = &mut world.boss_health;
-        let coop_bosses = &mut world.coop_bosses;
+        let bosses = &mut world.bosses;
 
         mobs.retain(|mob| {
             if !mob.health.is_alive() {
                 let killer_id = mob.last_hit_boss_id;
                 let killer_slot = killer_id
-                    .and_then(|id| boss_slot_by_id_parts(active_boss_id, coop_bosses, id));
+                    .and_then(|id| bosses.index_of(id));
                 let killer_profile = killer_id
                     .and_then(|id| profiles.iter().find(|p| p.boss_id == id));
 
                 // Пассивка "Жатва Душ" владельца последнего удара
                 if let Some(kp) = killer_profile {
                     if kp.has_soul_harvester
-                        && roll_slot_luck(killer_slot, 0.20, primary_inv, coop_bosses)
+                        && roll_slot_luck(killer_slot, 0.20, bosses)
                     {
                         spawned_phantoms.push((mob.pos, killer_id, kp.dmg_mult));
                     }
 
                     // Эволюция "Пекло Преисподней": Взрыв трупов горящих врагов владельца
                     if kp.has_nether_blaze
+                        && !mob.resistances.is_immune_to(DamageType::Fire)
                         && (mob.status.burn_timer > 0.0 || mob.status.burned_this_tick)
                     {
                         corpse_explosions.push((mob.pos, 55.0, 75.0, killer_id));
@@ -1098,18 +1138,14 @@ pub fn update_combat(world: &mut World, dt: f32) {
                 xp_value *= curse_xp_mult;
 
                 if killer_profile.is_some_and(|p| p.has_soul_feast) {
-                    heal_boss_slot_parts(killer_slot, 3.5, primary_hp, coop_bosses);
+                    heal_boss_slot(killer_slot, 3.5, bosses);
                     xp_value *= 1.25;
                 }
 
-                let martyr_lvl = primary_inv.get_passive_level(PassiveType::MartyrVanguard);
-                if martyr_lvl > 0 && primary_hp.is_alive() {
-                    primary_hp.heal(1.5 * martyr_lvl as f32);
-                }
-                for coop in coop_bosses.iter_mut() {
-                    let coop_martyr = coop.boss_inventory.get_passive_level(PassiveType::MartyrVanguard);
-                    if coop_martyr > 0 && coop.boss_health.is_alive() {
-                        coop.boss_health.heal(1.5 * coop_martyr as f32);
+                for player in bosses.iter_mut() {
+                    let martyr_level = player.boss_inventory.get_passive_level(PassiveType::MartyrVanguard);
+                    if martyr_level > 0 && player.boss_health.is_alive() {
+                        player.boss_health.heal(1.5 * martyr_level as f32);
                     }
                 }
 
@@ -1145,11 +1181,13 @@ pub fn update_combat(world: &mut World, dt: f32) {
     if world.mobs.len() != prev_mob_len {
         // Немедленно перестраиваем SpatialGrid после удаления мертвых мобов,
         // чтобы взрывы трупов и эгида в этом же тике использовали актуальные индексы.
+        #[cfg(feature = "allocation-profile")]
+        let _timing = scope(Section::SpatialRepair);
         world.rebuild_spatial_grid();
     }
 
     // Призыв призраков от пассивки "Жатва Душ" (SoulHarvester)
-    for (p_pos, owner_id, owner_dmg_mult) in spawned_phantoms {
+    for (p_pos, owner_id, owner_dmg_mult) in spawned_phantoms.drain(..) {
         let angle = rand::gen_range(0.0, std::f32::consts::PI * 2.0);
         let dir = Vec2::new(angle.cos(), angle.sin());
         let pid = world.alloc_id();
@@ -1171,10 +1209,11 @@ pub fn update_combat(world: &mut World, dt: f32) {
         });
         world.spawn_particles(p_pos, 10, MAGENTA, 40.0);
     }
+}
 
-    // 4.1 Разрушение структур (Алтари Крови, Стены-Баррикады, Обелиски)
+fn collect_structure_deaths_and_rewards(world: &mut World, scratch: &mut CombatScratch) {
+    let CombatScratch { dropped_gems, destroyed_events, .. } = scratch;
     let obelisk_reset_hp = crate::content::structures::OBELISK_BASE_HP_PER_BOSS * world.living_boss_count().max(1) as f32;
-    let mut destroyed_events = Vec::new();
     world.structures.retain_mut(|st| {
         if !st.health.is_alive() {
             if st.structure_type == crate::content::structures::STRUCTURE_OBELISK {
@@ -1197,13 +1236,13 @@ pub fn update_combat(world: &mut World, dt: f32) {
         }
     });
 
-    for (st_id, st_pos, st_type) in destroyed_events {
+    for (st_id, st_pos, st_type) in destroyed_events.drain(..) {
         match st_type {
             altar_type if crate::content::structures::is_altar_structure_type(altar_type) => {
                 let altar_tier = crate::content::structures::altar_tier_from_structure_type(altar_type).unwrap_or(1);
                 world.boss_altars_destroyed_total += 1;
-                world.screen_shake = 14.0;
-                if !world.is_headless {
+                world.shake_screen(14.0);
+                if world.presentation_enabled() {
                     world.spawn_particles(st_pos, 50, PURPLE, 190.0);
                     world.spawn_particles(st_pos, 35, RED, 150.0);
                     world.spawn_particles(st_pos, 25, GOLD, 130.0);
@@ -1213,7 +1252,7 @@ pub fn update_combat(world: &mut World, dt: f32) {
                 let total_altar_xp = 150.0 + altar_tier.saturating_sub(1) as f32 * 40.0;
                 world.structure_contributors.remove(&st_id);
                 world.grant_shared_boss_xp(total_altar_xp);
-                if !world.is_headless {
+                if world.presentation_enabled() {
                     world.add_floating_text(
                         st_pos,
                         format!("АЛТАРЬ ТИРА {} УНИЧТОЖЕН! +{:.0} XP ВСЕМ!", altar_tier, total_altar_xp),
@@ -1231,7 +1270,7 @@ pub fn update_combat(world: &mut World, dt: f32) {
                 });
             }
             crate::content::structures::STRUCTURE_WALL => {
-                world.screen_shake = 6.0;
+                world.shake_screen(6.0);
                 world.spawn_particles(st_pos, 16, DARKGRAY, 90.0);
                 world.spawn_particles(st_pos, 8, ORANGE, 70.0);
                 world.add_floating_text(st_pos, "БАРЬЕР СЛОМАН!".to_string(), LIGHTGRAY, 1.1);
@@ -1248,77 +1287,36 @@ pub fn update_combat(world: &mut World, dt: f32) {
                 world.structure_contributors.remove(&st_id);
                 world.obelisk_contributors.remove(&st_id);
 
-                let all_boss_ids: Vec<u8> = std::iter::once(world.active_boss_id)
-                    .chain(world.coop_bosses.iter().map(|p| p.id))
-                    .collect();
-
-                for boss_id in all_boss_ids {
-                    if world.active_boss_id == boss_id {
-                        if world.boss_health.is_alive() {
-                            let heal_bonus = world.boss_health.max * 0.15;
-                            world.boss_health.heal(heal_bonus);
-                        }
-                        if world.boss_human_controlled {
-                            world.boss_pending_relic_choices += 1;
-                            world.add_floating_text(
-                                world.boss_pos,
-                                "⚡ РАЗЛОМ ЗАКРЫТ! ВЫБЕРИТЕ РЕЛИКВИЮ!".to_string(),
-                                GOLD,
-                                3.0,
-                            );
-                        } else {
-                            let granted_relic = grant_boss_relic_reward(world, boss_id);
-                            if !world.is_headless {
-                                let relic_name = granted_relic
-                                    .map(|r| crate::content::passives::get_passive_def(r).name)
-                                    .unwrap_or("Усиление Характеристик");
-                                world.add_floating_text(
-                                    world.boss_pos,
-                                    format!("⚡ ДАР РАЗЛОМА: [{}]!", relic_name),
-                                    GOLD,
-                                    3.0,
-                                );
-                            }
-                        }
+                for actor in 0..world.bosses.len() {
+                    let player = &mut world.bosses[actor];
+                    let pos = player.boss_pos;
+                    if player.boss_health.is_alive() {
+                        player.boss_health.heal(player.boss_health.max * 0.15);
+                    }
+                    if player.human_controlled {
+                        player.pending_relic_choices += 1;
+                        world.add_floating_text(
+                            pos,
+                            "⚡ РАЗЛОМ ЗАКРЫТ! ВЫБЕРИТЕ РЕЛИКВИЮ!".to_string(),
+                            GOLD,
+                            3.0,
+                        );
                     } else {
-                        let (is_alive, is_human, player_pos) = if let Some(player) = world.coop_bosses.iter().find(|p| p.id == boss_id) {
-                            (player.boss_health.is_alive(), player.human_controlled, player.boss_pos)
-                        } else {
-                            continue;
-                        };
-                        if is_alive {
-                            if let Some(player) = world.coop_bosses.iter_mut().find(|p| p.id == boss_id) {
-                                let heal_bonus = player.boss_health.max * 0.15;
-                                player.boss_health.heal(heal_bonus);
-                            }
-                        }
-                        if is_human {
-                            if let Some(player) = world.coop_bosses.iter_mut().find(|p| p.id == boss_id) {
-                                player.pending_relic_choices += 1;
-                            }
+                        let granted_relic = grant_boss_relic_reward(world, actor);
+                        if world.presentation_enabled() {
+                            let relic_name = granted_relic
+                                .map(|r| crate::content::passives::get_passive_def(r).name)
+                                .unwrap_or("Усиление Характеристик");
                             world.add_floating_text(
-                                player_pos,
-                                "⚡ РАЗЛОМ ЗАКРЫТ! ВЫБЕРИТЕ РЕЛИКВИЮ!".to_string(),
+                                pos,
+                                format!("⚡ ДАР РАЗЛОМА: [{}]!", relic_name),
                                 GOLD,
                                 3.0,
                             );
-                        } else {
-                            let granted_relic = grant_boss_relic_reward(world, boss_id);
-                            if !world.is_headless {
-                                let relic_name = granted_relic
-                                    .map(|r| crate::content::passives::get_passive_def(r).name)
-                                    .unwrap_or("Усиление Характеристик");
-                                world.add_floating_text(
-                                    player_pos,
-                                    format!("⚡ ДАР РАЗЛОМА: [{}]!", relic_name),
-                                    GOLD,
-                                    3.0,
-                                );
-                            }
                         }
                     }
                 }
-                world.screen_shake = 25.0;
+                world.shake_screen(25.0);
                 world.spawn_particles(st_pos, 80, GOLD, 260.0);
                 world.spawn_particles(st_pos, 60, PURPLE, 220.0);
                 world.spawn_particles(st_pos, 40, SKYBLUE, 180.0);
@@ -1339,40 +1337,42 @@ pub fn update_combat(world: &mut World, dt: f32) {
             _ => {}
         }
     }
+}
 
-    // Обработка взрывов трупов от NetherBlaze
-    for (pos, dmg, radius, owner_boss_id) in corpse_explosions {
+fn apply_corpse_explosions(world: &mut World, scratch: &mut CombatScratch) {
+    let CombatScratch { nearby, corpse_explosions, .. } = scratch;
+    for (pos, dmg, radius, owner_boss_id) in corpse_explosions.drain(..) {
         world.spawn_particles(pos, 18, ORANGE, 140.0);
-        world.spatial_grid.query_nearby_into(pos, radius, &mut nearby_scratch);
-        for &idx in &nearby_scratch {
+        world.spatial_grid.query_nearby_into(pos, radius, nearby);
+        for &idx in nearby.iter() {
             if let Some(mob) = world.mobs.get_mut(idx) {
                 if mob.pos.distance_squared(pos) < radius * radius {
-                    mob.health.take_damage(dmg);
-                    if owner_boss_id.is_some() && dmg > 0.0 {
-                        mob.last_hit_boss_id = owner_boss_id;
-                    }
+                    mob.health.take_attributed_damage(dmg, &mut mob.last_hit_boss_id, owner_boss_id);
                 }
             }
         }
     }
+}
 
-    world.gems.extend(dropped_gems);
+fn distribute_gem_xp_and_level_ups(world: &mut World, scratch: &mut CombatScratch) {
+    world.gems.append(&mut scratch.dropped_gems);
 
-    // Ограничение и слияние кристаллов душ (Gem Compression) при превышении лимита
     if world.gems.len() > 350 {
-        merge_excess_gems(&mut world.gems, 300, world.boss_pos);
+        merge_excess_gems(&mut world.gems, 300, world.bosses[0].boss_pos, &mut scratch.gem_cell_keys);
     }
 
     // 5. Подбор кристаллов душ всеми живыми Боссами за один проход
-    let pickup_radius_sq = (boss_radius + 20.0).powi(2);
+    let pickup_radius_sq = (BOSS_BODY_RADIUS + 20.0).powi(2);
     let mut collected_xp = 0.0;
     let mut magnet_picked = false;
-    let mut big_xp_picks: Vec<(Vec2, f32)> = Vec::new();
+    let presentation_enabled = world.presentation_enabled();
+    let profiles = &scratch.profiles;
+    let big_xp_picks = &mut scratch.big_xp_picks;
     let mut magnet_pick_pos: Option<Vec2> = None;
 
     world.gems.retain(|gem| {
         let mut picker_pos: Option<Vec2> = None;
-        for profile in &profiles {
+        for profile in profiles {
             if gem.pos.distance_squared(profile.pos) < pickup_radius_sq {
                 picker_pos = Some(profile.pos);
                 break;
@@ -1383,7 +1383,7 @@ pub fn update_combat(world: &mut World, dt: f32) {
                 magnet_picked = true;
                 magnet_pick_pos.get_or_insert(p_pos);
             }
-            if gem.xp_value >= 120.0 {
+            if presentation_enabled && gem.xp_value >= 120.0 {
                 big_xp_picks.push((p_pos, gem.xp_value));
             }
             collected_xp += gem.xp_value;
@@ -1393,10 +1393,8 @@ pub fn update_combat(world: &mut World, dt: f32) {
         }
     });
 
-    if !world.is_headless {
-        for (p_pos, xp) in big_xp_picks {
-            world.add_floating_text(p_pos, format!("+{:.0} XP!", xp), GOLD, 1.3);
-        }
+    for (p_pos, xp) in big_xp_picks.drain(..) {
+        world.add_floating_text(p_pos, format!("+{:.0} XP!", xp), GOLD, 1.3);
     }
 
     if magnet_picked {
@@ -1413,19 +1411,11 @@ pub fn update_combat(world: &mut World, dt: f32) {
         world.grant_shared_boss_xp(collected_xp);
     }
     crate::ecs::systems::coop::apply_all_pending_level_ups(world);
+}
 
-    // 6. Проверка Филактерии Возрождения (RevivalPhylactery Revive) для каждого игрока:
-    let mut phylactery_bursts: Vec<(u8, Vec2)> = Vec::new();
-    if !world.boss_health.is_alive()
-        && world.boss_inventory.has_passive(PassiveType::RevivalPhylactery)
-        && !world.boss_inventory.has_used_phylactery_revive
-    {
-        world.boss_inventory.has_used_phylactery_revive = true;
-        world.boss_health.current = world.boss_health.max;
-        world.boss_invulnerable_timer = 3.0;
-        phylactery_bursts.push((world.active_boss_id, world.boss_pos));
-    }
-    for player in &mut world.coop_bosses {
+fn apply_phylactery_revives(world: &mut World, scratch: &mut CombatScratch) {
+    let CombatScratch { phylactery_bursts, .. } = scratch;
+    for player in world.bosses.iter_mut() {
         if !player.boss_health.is_alive()
             && player.boss_inventory.has_passive(PassiveType::RevivalPhylactery)
             && !player.boss_inventory.has_used_phylactery_revive
@@ -1436,7 +1426,7 @@ pub fn update_combat(world: &mut World, dt: f32) {
             phylactery_bursts.push((player.id, player.boss_pos));
         }
     }
-    for (boss_id, rev_pos) in phylactery_bursts {
+    for (boss_id, rev_pos) in phylactery_bursts.drain(..) {
         world.add_floating_text(
             rev_pos,
             "ВОСКРЕШЕНИЕ: ФИЛАКТЕРИЯ ВОЗРОЖДЕНИЯ!".to_string(),
@@ -1444,24 +1434,20 @@ pub fn update_combat(world: &mut World, dt: f32) {
             1.8,
         );
         world.push_audio(crate::audio::AudioEvent::BossLevelUp);
-        world.screen_shake = 18.0;
+        world.shake_screen(18.0);
         world.spawn_particles(rev_pos, 60, GOLD, 260.0);
         world.spawn_particles(rev_pos, 40, WHITE, 320.0);
         apply_radial_mob_burst(world, rev_pos, 320.0, 160.0, 480.0, Some(boss_id));
-    }
-
-    // 7. Гарантируем актуальность индексов SpatialGrid к началу следующего тика.
-    if world.spatial_grid.len() != world.mobs.len() {
-        world.rebuild_spatial_grid();
     }
 }
 
 /// Один проход слияния кристаллов душ в ячейках `cell x cell` с сохранением нулевого и первого моментов:
 /// M0 = sum(xp_i), центр масс = sum(xp_i * pos_i) / M0.
-fn compress_gems_grid(gems: &mut Vec<SoulGemEntity>, cell: f32, boss_pos: Vec2) {
+fn compress_gems_grid(gems: &mut Vec<SoulGemEntity>, cell: f32, boss_pos: Vec2, keys: &mut Vec<(u64, usize)>) {
     let boss_dist_min_sq = 150.0 * 150.0;
     let inv_cell = 1.0 / cell.max(1.0);
-    let mut keys: Vec<(u64, usize)> = Vec::with_capacity(gems.len());
+    keys.clear();
+    keys.reserve(gems.len());
 
     for (i, g) in gems.iter().enumerate() {
         if g.is_magnet || g.xp_value <= 0.0 || g.pos.distance_squared(boss_pos) < boss_dist_min_sq {
@@ -1501,48 +1487,35 @@ fn compress_gems_grid(gems: &mut Vec<SoulGemEntity>, cell: f32, boss_pos: Vec2) 
 
 /// Слияние избыточных кристаллов душ (Gem Merging):
 /// Предотвращает просадки FPS от тысяч объектов на карте при сохранении 100% полученного опыта и центра масс!
-fn merge_excess_gems(gems: &mut Vec<SoulGemEntity>, target_max: usize, boss_pos: Vec2) {
+fn merge_excess_gems(gems: &mut Vec<SoulGemEntity>, target_max: usize, boss_pos: Vec2, keys: &mut Vec<(u64, usize)>) {
     if gems.len() <= target_max {
         return;
     }
-    compress_gems_grid(gems, 70.0, boss_pos);
+    #[cfg(feature = "allocation-profile")]
+    let _timing = scope(Section::GemMerge);
+    compress_gems_grid(gems, 70.0, boss_pos, keys);
     if gems.len() > target_max {
-        compress_gems_grid(gems, 140.0, boss_pos);
+        compress_gems_grid(gems, 140.0, boss_pos, keys);
     }
 }
 
-fn grant_boss_relic_reward(
-    world: &mut World,
-    player_id: u8,
-) -> Option<PassiveType> {
-    if world.active_boss_id == player_id {
-        grant_boss_relic_internal(world)
-    } else if let Some(idx) = world.coop_bosses.iter().position(|p| p.id == player_id) {
-        if world.swap_coop_boss_context(idx) {
-            let res = grant_boss_relic_internal(world);
-            world.swap_coop_boss_context(idx);
-            res
-        } else {
-            None
-        }
-    } else {
-        None
-    }
-}
+fn grant_boss_relic_reward(world: &mut World, actor: usize) -> Option<PassiveType> {
+    use crate::ecs::components::inventory::PerkChoice;
 
-fn grant_boss_relic_internal(world: &mut World) -> Option<PassiveType> {
-    let options = crate::ecs::systems::boss_ai::generate_relic_choices(&world.boss_inventory);
-    if let Some(choice) = options.first().cloned() {
-        crate::ecs::systems::boss_ai::apply_perk_choice(world, choice.clone());
-        match choice {
-            crate::ecs::components::inventory::PerkChoice::UpgradePassive(k) => Some(k),
+    let player = &mut world.bosses[actor];
+    let options = crate::ecs::systems::boss_ai::generate_relic_choices(&player.boss_inventory);
+    if let Some(choice) = options.into_iter().next() {
+        let granted = match choice {
+            PerkChoice::UpgradePassive(kind) => Some(kind),
             _ => None,
-        }
+        };
+        crate::ecs::systems::boss_ai::apply_perk_choice(world, actor, choice);
+        granted
     } else {
         // Все слоты заполнены и прокачаны до 5-го уровня: альтернативное усиление характеристик
-        world.boss_health.max += 250.0;
-        world.boss_health.heal(250.0);
-        world.boss_resistances.flat_armor += 3.0;
+        player.boss_health.max += 250.0;
+        player.boss_health.heal(250.0);
+        player.boss_resistances.flat_armor += 3.0;
         None
     }
 }
@@ -1550,7 +1523,462 @@ fn grant_boss_relic_internal(world: &mut World) -> Option<PassiveType> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ecs::world::MobEntity;
+    use crate::core::spatial_grid::{SpatialGrid, SpatialGridBackend};
+    use crate::ecs::components::inventory::{PassiveSlot, WeaponSlot};
+    use crate::ecs::world::{MobEntity, ProjectileEntity};
+
+    fn sorted_contact_prefix(contacts: &mut Vec<ProjectileContact>, limit: usize) {
+        contacts.sort_unstable_by(ProjectileContact::compare);
+        contacts.truncate(limit);
+    }
+
+    #[test]
+    fn contact_selection_matches_sort_at_every_pierce_cutoff() {
+        let contacts = [
+            ProjectileContact { distance: 20.0, id: 1, target: ProjectileTarget::Mob(0) },
+            ProjectileContact { distance: 10.0, id: 4, target: ProjectileTarget::Structure(0) },
+            ProjectileContact { distance: 0.0, id: 9, target: ProjectileTarget::Structure(1) },
+            ProjectileContact { distance: 10.0, id: 4, target: ProjectileTarget::Mob(1) },
+            ProjectileContact { distance: 10.0, id: 3, target: ProjectileTarget::Mob(2) },
+        ];
+        for offset in 0..contacts.len() {
+            let mut input = contacts.clone();
+            input.rotate_left(offset);
+            for limit in 0..=input.len() + 1 {
+                let mut expected = input.to_vec();
+                sorted_contact_prefix(&mut expected, limit);
+                let mut actual = input.to_vec();
+                keep_first_projectile_contacts(&mut actual, limit);
+                assert_eq!(actual, expected, "offset={offset} pierce={limit}");
+            }
+        }
+        let mut expected = contacts.to_vec();
+        sorted_contact_prefix(&mut expected, 4);
+        assert_eq!(
+            expected.into_iter().map(|contact| contact.target).collect::<Vec<_>>(),
+            [ProjectileTarget::Structure(1), ProjectileTarget::Mob(2), ProjectileTarget::Mob(1), ProjectileTarget::Structure(0)],
+        );
+    }
+
+    #[test]
+    #[ignore = "run in release mode for comparable contact-ordering timings"]
+    fn projectile_contact_selection_benchmark() {
+        use std::{hint::black_box, time::Instant};
+
+        fn partial_at_limit(contacts: &mut Vec<ProjectileContact>, limit: usize) {
+            if contacts.len() > limit {
+                contacts.select_nth_unstable_by(limit, ProjectileContact::compare);
+                contacts.truncate(limit);
+            }
+            contacts.sort_unstable_by(ProjectileContact::compare);
+        }
+
+        fn bounded_insert(contacts: &mut Vec<ProjectileContact>, limit: usize) {
+            let kept = limit.min(contacts.len());
+            contacts[..kept].sort_unstable_by(ProjectileContact::compare);
+            for index in kept..contacts.len() {
+                if contacts[index].compare(&contacts[kept - 1]).is_lt() {
+                    let position = contacts[..kept].partition_point(|contact| contact.compare(&contacts[index]).is_lt());
+                    contacts.swap(index, kept - 1);
+                    contacts[position..kept].rotate_right(1);
+                }
+            }
+            contacts.truncate(kept);
+        }
+
+        type Selection = fn(&mut Vec<ProjectileContact>, usize);
+        let strategies: [Selection; 4] = [
+            sorted_contact_prefix, partial_at_limit, keep_first_projectile_contacts, bounded_insert,
+        ];
+        println!("layout   hits    k       sort   previous      pivot    bounded (median ns, input copy included)");
+        let mut rng = fastrand::Rng::with_seed(717);
+        for grouped in [false, true] {
+            for hits in [4, 16, 64, 256, 1024] {
+                let inputs: Vec<Vec<_>> = (0..32).map(|_| {
+                    let mut input: Vec<_> = (0..hits).map(|index| ProjectileContact {
+                        distance: rng.usize(..hits) as f64 * 0.25,
+                        id: index,
+                        target: if index % 11 == 0 {
+                            ProjectileTarget::Structure(index)
+                        } else {
+                            ProjectileTarget::Mob(index)
+                        },
+                    }).collect();
+                    if grouped {
+                        input.sort_unstable_by(|a, b| b.distance.total_cmp(&a.distance));
+                        for group in input.chunks_mut(8) {
+                            rng.shuffle(group);
+                        }
+                    }
+                    input
+                }).collect();
+                let mut work = Vec::with_capacity(hits);
+                for limit in [1, 3, 25, 99] {
+                    for input in &inputs {
+                        let mut expected = input.clone();
+                        sorted_contact_prefix(&mut expected, limit);
+                        for strategy in strategies {
+                            work.clone_from(input);
+                            strategy(&mut work, limit);
+                            assert_eq!(work, expected);
+                        }
+                    }
+                    let mut nanos = [[0; 7]; 4];
+                    let iterations = 32_768 / hits.max(8);
+                    for pass in 0..8 {
+                        for offset in 0..strategies.len() {
+                            let index = (pass + offset) % strategies.len();
+                            let start = Instant::now();
+                            for input in inputs.iter().cycle().take(iterations) {
+                                work.clone_from(black_box(input));
+                                strategies[index](&mut work, limit);
+                                black_box(&work);
+                            }
+                            if pass > 0 {
+                                nanos[index][pass - 1] = start.elapsed().as_nanos() / iterations as u128;
+                            }
+                        }
+                    }
+                    let [sort_ns, previous_ns, pivot_ns, bounded_ns] = nanos.map(|mut samples| {
+                        samples.sort_unstable();
+                        samples[3]
+                    });
+                    let layout = if grouped { "grouped" } else { "mixed" };
+                    println!("{layout:7} {hits:5} {limit:4} {sort_ns:10} {previous_ns:10} {pivot_ns:10} {bounded_ns:10}");
+                }
+            }
+        }
+    }
+
+    fn swept_projectile(faction: Faction, pierce: u8) -> ProjectileEntity {
+        ProjectileEntity {
+            id: 800,
+            pos: vec2(1140.0, 1000.0),
+            prev_pos: vec2(960.0, 1000.0),
+            vel: vec2(3600.0, 0.0),
+            damage: 25.0,
+            damage_type: DamageType::True,
+            armor_penetration: 0.0,
+            lifetime: 0.05,
+            radius: 1.0,
+            pierce,
+            faction,
+            owner_boss_id: (faction == Faction::Boss).then_some(1),
+            source_weapon: None,
+            homing_strength: 0.0,
+        }
+    }
+
+    fn occult_prism_world() -> World {
+        let mut world = World::seeded(16, true);
+        world.bosses[0].boss_pos = vec2(850.0, 1000.0);
+        world.bosses[0].boss_health.current = 500.0;
+        world.bosses[0].boss_inventory.passives.push(PassiveSlot {
+            kind: PassiveType::OccultPrism,
+            level: 1,
+        });
+        world
+    }
+
+    #[test]
+    fn occult_prism_heals_the_owner_for_each_direct_mob_contact() {
+        let mut world = occult_prism_world();
+        assert!(world.add_coop_boss(7, vec2(850.0, 1200.0), "owner", 0));
+        let owner = world.boss_by_id_mut(7).unwrap();
+        owner.boss_health.current = 500.0;
+        owner.boss_inventory.passives.push(PassiveSlot { kind: PassiveType::OccultPrism, level: 1 });
+
+        let mut armored = MobEntity::new_test(10, vec2(1000.0, 1000.0), 1);
+        armored.resistances.flat_armor = 50.0;
+        armored.resistances.physical_res = 0.2;
+        let mut resistant = MobEntity::new_test(11, vec2(1060.0, 1000.0), 1);
+        resistant.resistances.physical_res = 0.5;
+        world.mobs.extend([armored, resistant]);
+
+        let mut projectile = swept_projectile(Faction::Boss, 2);
+        projectile.owner_boss_id = Some(7);
+        projectile.damage = 100.0;
+        projectile.damage_type = DamageType::Physical;
+        world.projectiles.push(projectile);
+
+        update_combat(&mut world, 0.05);
+
+        assert!((world.mobs[0].health.current - 80.0).abs() < 1e-4);
+        assert!((world.mobs[1].health.current - 50.0).abs() < 1e-4);
+        assert_eq!(world.bosses[0].boss_health.current, 500.0);
+        assert!((world.boss_by_id(7).unwrap().boss_health.current - 504.2).abs() < 1e-4);
+        assert!(world.projectiles.is_empty());
+    }
+
+    #[test]
+    fn occult_prism_and_other_projectile_lifesteal_use_remaining_mob_hp() {
+        for (damage_type, source_weapon, extra_heal, extra_passive) in [
+            (DamageType::True, Some(WeaponType::ArcaneScepter), 0.0, None),
+            (DamageType::Physical, Some(WeaponType::BloodHarvest), 2.0, None),
+            (DamageType::Fire, None, 0.8, Some(PassiveType::Pyromaniac)),
+        ] {
+            let mut world = occult_prism_world();
+            if let Some(kind) = extra_passive {
+                world.bosses[0].boss_inventory.passives.push(PassiveSlot { kind, level: 1 });
+            }
+            let mut mob = MobEntity::new_test(10, vec2(1000.0, 1000.0), 1);
+            mob.health.current = 10.0;
+            world.mobs.push(mob);
+
+            let mut projectile = swept_projectile(Faction::Boss, 1);
+            projectile.damage = 100.0;
+            projectile.damage_type = damage_type;
+            projectile.source_weapon = source_weapon;
+            world.projectiles.push(projectile.clone());
+            projectile.id += 1;
+            world.projectiles.push(projectile);
+
+            update_combat(&mut world, 0.05);
+
+            assert!(world.mobs.is_empty());
+            let expected_hp = 500.6 + extra_heal;
+            let actual_hp = world.bosses[0].boss_health.current;
+            assert!(
+                (actual_hp - expected_hp).abs() < 1e-4,
+                "{damage_type:?}: expected owner HP {expected_hp}, got {actual_hp}"
+            );
+        }
+    }
+
+    #[test]
+    fn occult_prism_ignores_unowned_projectiles_and_structure_hits() {
+        let mut world = occult_prism_world();
+        crate::content::structures::spawn_wall(&mut world, vec2(1020.0, 1000.0));
+        world.structures[0].pos = vec2(1020.0, 1000.0);
+        world.structures[0].radius = 10.0;
+        let wall_hp = world.structures[0].health.current;
+        world.mobs.push(MobEntity::new_test(20, vec2(1070.0, 1000.0), 1));
+
+        let shot = swept_projectile(Faction::Boss, 1);
+        let mut unowned = swept_projectile(Faction::Boss, 1);
+        unowned.id += 1;
+        unowned.prev_pos.x = 1040.0;
+        unowned.owner_boss_id = None;
+        world.projectiles.extend([shot, unowned]);
+
+        update_combat(&mut world, 0.05);
+
+        assert_eq!(world.structures[0].health.current, wall_hp - 25.0);
+        assert_eq!(world.mobs[0].health.current, 75.0);
+        assert_eq!(world.bosses[0].boss_health.current, 500.0);
+    }
+
+    #[test]
+    fn occult_prism_does_not_heal_from_the_damage_queue() {
+        let mut world = occult_prism_world();
+        world.mobs.push(MobEntity::new_test(10, vec2(1000.0, 1000.0), 1));
+        world.damage_queue.push(
+            DamagePacket::mob(Some(0), 0, 10, 40.0, DamageType::Ice, 0.0).with_owner(Some(1)),
+        );
+
+        update_combat(&mut world, 0.05);
+
+        assert!(world.damage_queue.is_empty());
+        assert_eq!(world.mobs[0].health.current, 60.0);
+        assert_eq!(world.mobs[0].last_hit_boss_id, Some(1));
+        assert_eq!(world.bosses[0].boss_health.current, 500.0);
+    }
+
+    #[test]
+    fn occult_prism_does_not_heal_from_death_ray() {
+        let mut world = occult_prism_world();
+        world.bosses[0].boss_inventory.weapons = vec![WeaponSlot {
+            kind: WeaponType::DeathRay,
+            level: 1,
+            cooldown_timer: 0.0,
+            base_cooldown: 1.0,
+            damage: 40.0,
+            is_evolved: true,
+            limit_break_level: 0,
+            bonus_projectiles: 0,
+        }];
+        world.mobs.push(MobEntity::new_test(10, vec2(1000.0, 1000.0), 1));
+        world.rebuild_spatial_grid();
+
+        crate::ecs::systems::skills::update_skills(&mut world, 0, 0.05);
+        assert!(world.bosses[0].death_ray_active.is_some());
+        assert_eq!(world.damage_queue.len(), 1);
+        assert!(world.projectiles.is_empty());
+        update_combat(&mut world, 0.05);
+
+        assert_eq!(world.mobs[0].health.current, 60.0);
+        assert_eq!(world.mobs[0].last_hit_boss_id, Some(1));
+        assert_eq!(world.bosses[0].boss_health.current, 500.0);
+    }
+
+    #[test]
+    fn occult_prism_heals_from_direct_fire_and_poison_hits_but_not_their_dot() {
+        for (damage_type, dps_ratio) in [(DamageType::Fire, 0.3), (DamageType::Poison, 0.4)] {
+            let mut world = occult_prism_world();
+            let mut mob = MobEntity::new_test(10, vec2(1000.0, 1000.0), 1);
+            mob.speed = 0.0;
+            world.mobs.push(mob);
+            let mut projectile = swept_projectile(Faction::Boss, 1);
+            projectile.damage_type = damage_type;
+            projectile.damage = 40.0;
+            world.projectiles.push(projectile);
+
+            update_combat(&mut world, 0.05);
+            assert_eq!(world.mobs[0].health.current, 60.0);
+            let healed_hp = world.bosses[0].boss_health.current;
+            assert!((healed_hp - 502.4).abs() < 1e-4, "{damage_type:?}");
+
+            crate::ecs::systems::movement::update_movement(&mut world, 0.05);
+            update_combat(&mut world, 0.05);
+
+            assert!((world.mobs[0].health.current - (60.0 - 40.0 * dps_ratio * 0.05)).abs() < 1e-4);
+            assert_eq!(world.bosses[0].boss_health.current, healed_hp);
+        }
+    }
+
+    #[test]
+    fn swept_contacts_use_time_then_id_in_both_dense_grids() {
+        for backend in [SpatialGridBackend::DenseLinked, SpatialGridBackend::DenseCsr] {
+            for order in [[2, 1, 3], [3, 1, 2]] {
+                let mut world = World::new();
+                world.is_headless = true;
+                world.spatial_grid = SpatialGrid::new_with_backend(crate::core::MAP_WIDTH, crate::core::MAP_HEIGHT, backend);
+                for id in order {
+                    let x = if id == 3 { 1050.0 } else { 1000.0 };
+                    let mut mob = MobEntity::new_test(id, vec2(x, 1000.0), 1);
+                    mob.radius = 5.0;
+                    world.mobs.push(mob);
+                }
+                world.projectiles.push(swept_projectile(Faction::Boss, 1));
+                update_combat(&mut world, 0.05);
+                for mob in &world.mobs {
+                    assert_eq!(mob.health.current, if mob.id == 1 { 75.0 } else { 100.0 });
+                }
+                assert!(world.projectiles.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn wall_consumes_first_contact_and_second_pierce_reaches_mob() {
+        for pierce in [1, 2] {
+            let mut world = World::new();
+            world.is_headless = true;
+            crate::content::structures::spawn_wall(&mut world, vec2(1000.0, 1000.0));
+            world.structures[0].pos = vec2(1020.0, 1000.0);
+            world.structures[0].radius = 10.0;
+            let wall_hp = world.structures[0].health.current;
+            world.mobs.push(MobEntity::new_test(2, vec2(1070.0, 1000.0), 1));
+            world.projectiles.push(swept_projectile(Faction::Boss, pierce));
+
+            update_combat(&mut world, 0.05);
+
+            assert_eq!(world.structures[0].health.current, wall_hp - 25.0);
+            assert_eq!(world.mobs[0].health.current, if pierce == 2 { 75.0 } else { 100.0 });
+        }
+    }
+
+    #[test]
+    fn large_mob_radius_is_included_in_swept_broad_phase() {
+        let mut world = World::new();
+        world.is_headless = true;
+        let mut mob = MobEntity::new_test(9, vec2(1000.0, 1100.0), 18);
+        mob.radius = 105.0;
+        let initial = mob.health.current;
+        world.mobs.push(mob);
+        world.projectiles.push(swept_projectile(Faction::Boss, 1));
+
+        update_combat(&mut world, 0.05);
+
+        assert_eq!(world.mobs[0].health.current, initial - 25.0);
+    }
+
+    #[test]
+    fn director_projectile_hits_nearest_player_before_primary() {
+        let mut world = World::new();
+        world.is_headless = true;
+        world.bosses[0].boss_pos = vec2(1100.0, 1000.0);
+        world.add_coop_boss(2, vec2(1010.0, 1000.0), "coop", 0);
+        world.bosses[0].boss_inventory.astral_cloak_charges = 0;
+        world.bosses[1].boss_inventory.astral_cloak_charges = 0;
+        let primary_hp = world.bosses[0].boss_health.current;
+        let coop_hp = world.bosses[1].boss_health.current;
+        world.projectiles.push(swept_projectile(Faction::Director, 1));
+
+        update_combat(&mut world, 0.05);
+
+        assert_eq!(world.bosses[0].boss_health.current, primary_hp);
+        assert_eq!(world.bosses[1].boss_health.current, coop_hp - 25.0);
+    }
+
+    #[test]
+    fn queued_overkill_does_not_transfer_soul_feast() {
+        let mut world = World::new();
+        world.is_headless = true;
+        world.add_coop_boss(2, vec2(150.0, 100.0), "coop", 0);
+        world.bosses[1].boss_health.current = 100.0;
+        world.bosses[1].boss_inventory.weapons.push(crate::ecs::components::inventory::WeaponSlot {
+            kind: WeaponType::SoulFeast,
+            level: 1,
+            cooldown_timer: 99.0,
+            base_cooldown: 1.0,
+            damage: 1.0,
+            is_evolved: true,
+            limit_break_level: 0,
+            bonus_projectiles: 0,
+        });
+        world.mobs.push(MobEntity::new_test(10, vec2(1000.0, 1000.0), 1));
+        for owner_id in [1, 2] {
+            world.damage_queue.push(DamagePacket::mob(Some(0), 0, 10, 200.0, DamageType::True, 0.0).with_owner(Some(owner_id)));
+        }
+
+        update_combat(&mut world, 0.05);
+
+        assert!(world.mobs.is_empty());
+        assert_eq!(world.bosses[1].boss_health.current, 100.0);
+    }
+
+    #[test]
+    fn lethal_chain_lightning_credits_the_projectile_owner() {
+        let mut world = World::seeded(17, true);
+        world.add_coop_boss(7, vec2(150.0, 100.0), "coop", 0);
+        for player in world.bosses.iter_mut() {
+            player.boss_health.current = 100.0;
+            player.boss_inventory.weapons.push(crate::ecs::components::inventory::WeaponSlot {
+                kind: WeaponType::SoulFeast,
+                level: 1,
+                cooldown_timer: 99.0,
+                base_cooldown: 1.0,
+                damage: 1.0,
+                is_evolved: true,
+                limit_break_level: 0,
+                bonus_projectiles: 0,
+            });
+        }
+
+        world.mobs.push(MobEntity::new_test(10, vec2(1000.0, 1000.0), 1));
+        let mut jump_target = MobEntity::new_test(11, vec2(1070.0, 1000.0), 1);
+        jump_target.health.current = 16.0;
+        world.mobs.push(jump_target);
+        world.damage_queue.push(
+            DamagePacket::mob(Some(0), 1, 11, 2.0, DamageType::True, 0.0).with_owner(Some(1)),
+        );
+        let mut projectile = swept_projectile(Faction::Boss, 1);
+        projectile.owner_boss_id = Some(7);
+        projectile.source_weapon = Some(WeaponType::ChainLightning);
+        world.projectiles.push(projectile);
+
+        update_combat(&mut world, 0.05);
+
+        assert_eq!(world.mobs.len(), 1);
+        assert_eq!(world.mobs[0].id, 10);
+        assert_eq!(world.mobs[0].health.current, 75.0);
+        assert_eq!(world.boss_by_id(1).unwrap().boss_health.current, 100.0);
+        assert_eq!(world.boss_by_id(7).unwrap().boss_health.current, 103.5);
+        assert_eq!(world.gems.len(), 1);
+        assert_eq!(world.gems[0].id, 11);
+        assert_eq!(world.gems[0].xp_value, 4.5);
+    }
 
     #[test]
     fn test_damage_queue_direct_index_fallback_and_capacity_retention() {
@@ -1575,5 +2003,102 @@ mod tests {
         assert!((world.mobs[1].health.current - 50.0).abs() < 1e-3);
         assert!(world.damage_queue.is_empty());
         assert!(world.damage_queue.capacity() >= initial_cap);
+
+        world.damage_queue.push(DamagePacket::mob(Some(0), 0, 101, 100.0, DamageType::True, 1.0));
+        update_combat(&mut world, 0.05);
+        assert_eq!(world.mobs.len(), 1);
+        assert_eq!(world.mobs[0].id, 102);
+
+        // The surviving mob moved into the removed mob's index. A stale reference to a
+        // removed ID must not damage the new occupant, while the survivor's old index resolves by ID.
+        world.damage_queue.push(DamagePacket::mob(Some(0), 0, 101, 15.0, DamageType::True, 1.0));
+        world.damage_queue.push(DamagePacket::mob(Some(0), 1, 102, 5.0, DamageType::True, 1.0));
+        update_combat(&mut world, 0.05);
+
+        assert_eq!(world.mobs[0].health.current, 45.0);
+        assert!(world.damage_queue.is_empty());
+        assert!(world.damage_queue.capacity() >= initial_cap);
+    }
+
+    #[test]
+    fn boss_damage_progress_accumulates_only_removed_hp_across_targets() {
+        let mut world = World::seeded(41, true);
+        assert!(world.add_coop_boss(2, vec2(2000.0, 2000.0), "ally", 0));
+        for (player, health) in world.bosses.iter_mut().zip([5.0, 9.0]) {
+            player.boss_health.current = health;
+            player.boss_inventory.astral_cloak_charges = 0;
+        }
+        for id in [1, 1, 2] {
+            world.damage_queue.push(DamagePacket::boss(Some(42), 100.0, DamageType::True, 0.0).with_owner(Some(id)));
+        }
+        update_combat(&mut world, 0.05);
+        assert_eq!(world.total_damage_dealt_to_boss, 14.0);
+        for (player, health) in world.bosses.iter().zip([5.0, 9.0]) {
+            assert!(!player.boss_health.is_alive());
+            assert_eq!(player.boss_inventory.damage_stats.melee_total, health);
+            assert_eq!(player.boss_inventory.damage_stats.melee_hits_count, 1);
+        }
+    }
+
+    #[test]
+    fn queued_weapon_drain_uses_only_hp_remaining_after_earlier_hits() {
+        for (weapon, ratio, on_kill_heal) in [
+            (WeaponType::VampiricAura, 0.12, 0.0),
+            (WeaponType::SoulFeast, 0.25 / 1.4, 3.5),
+        ] {
+            let mut world = World::seeded(49, true);
+            let pos = world.bosses[0].boss_pos;
+            world.bosses[0].boss_health.current = 100.0;
+            world.bosses[0].boss_inventory.weapons = vec![WeaponSlot {
+                kind: weapon,
+                level: 1,
+                cooldown_timer: 0.0,
+                base_cooldown: 1.0,
+                damage: 40.0,
+                is_evolved: weapon == WeaponType::SoulFeast,
+                limit_break_level: 0,
+                bonus_projectiles: 0,
+            }];
+            world.mobs.push(MobEntity::new_test(11, pos + vec2(40.0, 0.0), 1));
+            world.mobs.push(MobEntity::new_test(12, pos + vec2(0.0, 40.0), 1));
+            for mob in &mut world.mobs {
+                mob.health.current = 4.0;
+            }
+            world.rebuild_spatial_grid();
+            let id = world.mobs[0].id;
+            world.damage_queue.push(DamagePacket::mob(None, 0, id, 5.0, DamageType::True, 0.0));
+            crate::ecs::systems::skills::update_skills(&mut world, 0, 0.05);
+            assert_eq!(world.scratch.damage_drains.len(), 1);
+            assert_eq!(world.bosses[0].boss_health.current, 100.0);
+            update_combat(&mut world, 0.05);
+            assert!(world.mobs.is_empty());
+            let hp = world.bosses[0].boss_health.current;
+            assert!((hp - (100.0 + 4.0 * ratio + on_kill_heal)).abs() < 1e-4, "{weapon:?}: {hp}");
+            assert!(world.scratch.damage_drains.is_empty());
+        }
+    }
+
+    #[test]
+    fn piercing_fire_hit_leaves_an_immune_mob_untouched_and_heals_for_the_next_target() {
+        let mut world = occult_prism_world();
+        let mut immune = MobEntity::new_test(10, vec2(1010.0, 1000.0), 1);
+        immune.resistances.fire_res = 1.0;
+        let vulnerable = MobEntity::new_test(11, vec2(1080.0, 1000.0), 1);
+        world.mobs.extend([immune, vulnerable]);
+        world.rebuild_spatial_grid();
+        let mut shot = swept_projectile(Faction::Boss, 2);
+        shot.owner_boss_id = Some(1);
+        shot.damage = 50.0;
+        shot.damage_type = DamageType::Fire;
+        shot.armor_penetration = 1.0;
+        world.projectiles.push(shot);
+
+        update_combat(&mut world, 0.05);
+        assert_eq!(world.mobs[0].health.current, 100.0);
+        assert_eq!(world.mobs[0].last_hit_boss_id, None);
+        assert_eq!(world.mobs[0].status.burn_timer, 0.0);
+        assert_eq!(world.mobs[1].health.current, 50.0);
+        assert_eq!(world.mobs[1].last_hit_boss_id, Some(1));
+        assert_eq!(world.bosses[0].boss_health.current, 503.0);
     }
 }

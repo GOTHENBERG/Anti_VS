@@ -1,10 +1,10 @@
 use macroquad::prelude::*;
 use crate::content::mobs::get_squad_config;
-use crate::content::passives::get_passive_def;
+use crate::content::passives::{OCCULT_PRISM_PROGRESSION, get_passive_def};
 use crate::content::weapons::get_weapon_def;
 use crate::core::time::GameClock;
 use crate::ecs::components::inventory::{PassiveSlot, PassiveType, WeaponSlot, WeaponType};
-use crate::ecs::world::World;
+use crate::ecs::world::{MatchView, RenderFrame};
 use crate::render::font::GameFonts;
 use crate::render::textures::GameTextures;
 
@@ -92,7 +92,7 @@ pub fn draw_pixel_lightning(x: f32, y: f32, color: Color) {
 }
 
 pub fn render_ui(
-    world: &World,
+    frame: &RenderFrame<'_>,
     clock: &GameClock,
     fonts: &GameFonts,
     cam_pos: Vec2,
@@ -101,6 +101,21 @@ pub fn render_ui(
     is_muted: bool,
     current_track: &str,
 ) -> UiInteraction {
+    render_director_ui(frame, clock, fonts, cam_pos, cam_zoom, textures, is_muted, current_track, true)
+}
+
+pub(crate) fn render_director_ui(
+    frame: &RenderFrame<'_>,
+    clock: &GameClock,
+    fonts: &GameFonts,
+    cam_pos: Vec2,
+    cam_zoom: f32,
+    textures: &GameTextures,
+    is_muted: bool,
+    current_track: &str,
+    show_minimap: bool,
+) -> UiInteraction {
+    let world = &frame.state;
     let screen_w = screen_width();
     let screen_h = screen_height();
     let (mx, my) = mouse_position();
@@ -201,8 +216,8 @@ pub fn render_ui(
     let bar_x = (screen_w - bar_w) / 2.0;
     let bar_y = 14.0;
 
-    let hp_ratio = (world.boss_health.current / world.boss_health.max).clamp(0.0, 1.0);
-    let hp_bar_color = if world.boss_poison_timer > 0.0 {
+    let hp_ratio = (world.bosses[0].boss_health.current / world.bosses[0].boss_health.max).clamp(0.0, 1.0);
+    let hp_bar_color = if world.bosses[0].boss_poison_timer > 0.0 {
         Color::new(0.68, 0.15, 0.75, 1.0) // Фиолетово-токсичный цвет при отравлении
     } else {
         Color::new(0.88, 0.18, 0.22, 1.0)
@@ -211,24 +226,24 @@ pub fn render_ui(
     draw_rectangle(bar_x, bar_y, bar_w * hp_ratio, bar_h, hp_bar_color);
     draw_rectangle_lines(bar_x, bar_y, bar_w, bar_h, 2.0, Color::new(0.9, 0.8, 0.5, 1.0));
 
-    let poison_tag = if world.boss_poison_timer > 0.0 {
-        format!(" | ЯД (-{:.0}/с)", world.boss_poison_dps)
+    let poison_tag = if world.bosses[0].boss_poison_timer > 0.0 {
+        format!(" | ЯД (-{:.0}/с)", world.bosses[0].boss_poison_dps)
     } else {
         String::new()
     };
     let hp_text = format!(
         "ВЕРХОВНЫЙ ПАЛАДИН (Ур. {}) | {:.0} / {:.0} HP | Броня: {:.1}{}",
-        world.boss_inventory.level,
-        world.boss_health.current,
-        world.boss_health.max,
-        world.boss_resistances.flat_armor,
+        world.bosses[0].boss_inventory.level,
+        world.bosses[0].boss_health.current,
+        world.bosses[0].boss_health.max,
+        world.bosses[0].boss_resistances.flat_armor,
         poison_tag
     );
     let hp_text_w = fonts.measure_heading(&hp_text, 13.5).width;
     fonts.draw_heading(&hp_text, (screen_w - hp_text_w) / 2.0, bar_y + 16.0, 13.5, WHITE);
 
     // Полоска опыта босса
-    let xp_ratio = (world.boss_inventory.current_xp / world.boss_inventory.xp_to_next_level).clamp(0.0, 1.0);
+    let xp_ratio = (world.bosses[0].boss_inventory.current_xp / world.bosses[0].boss_inventory.xp_to_next_level).clamp(0.0, 1.0);
     draw_rectangle(bar_x, bar_y + bar_h + 3.0, bar_w, 4.0, Color::new(0.12, 0.12, 0.20, 0.9));
     draw_rectangle(bar_x, bar_y + bar_h + 3.0, bar_w * xp_ratio, 4.0, SKYBLUE);
 
@@ -255,7 +270,7 @@ pub fn render_ui(
 
         draw_rectangle(sx, wep_slots_y, slot_size, slot_size, Color::new(0.04, 0.05, 0.08, 0.95));
 
-        if let Some(w) = world.boss_inventory.weapons.get(i) {
+        if let Some(w) = world.bosses[0].boss_inventory.weapons.get(i) {
             let (border_col, bg_col) = if w.is_evolved {
                 (GOLD, Color::new(0.40, 0.22, 0.05, 0.9))
             } else {
@@ -347,7 +362,7 @@ pub fn render_ui(
 
         draw_rectangle(sx, sy, p_slot_s, p_slot_s, Color::new(0.05, 0.04, 0.08, 0.95));
 
-        if let Some(p) = world.boss_inventory.passives.get(i) {
+        if let Some(p) = world.bosses[0].boss_inventory.passives.get(i) {
             draw_rectangle(sx + 1.0, sy + 1.0, p_slot_s - 2.0, p_slot_s - 2.0, Color::new(0.26, 0.10, 0.34, 0.9));
             draw_rectangle_lines(sx, sy, p_slot_s, p_slot_s, 1.5, Color::new(0.75, 0.40, 0.90, 0.95));
 
@@ -396,8 +411,8 @@ pub fn render_ui(
     }
 
     // 4. Баннер Level-Up / Эволюции Босса
-    if world.boss_inventory.perk_announcement_timer > 0.0 {
-        if let Some(ref perk_text) = world.boss_inventory.last_chosen_perk {
+    if world.bosses[0].boss_inventory.perk_announcement_timer > 0.0 {
+        if let Some(ref perk_text) = world.bosses[0].boss_inventory.last_chosen_perk {
             let banner_w = 480.0;
             let banner_h = 34.0;
             let bx = (screen_w - banner_w) / 2.0;
@@ -428,7 +443,7 @@ pub fn render_ui(
         let banner_w = 640.0;
         let banner_h = 32.0;
         let bx = (screen_w - banner_w) / 2.0;
-        let by = if world.boss_inventory.perk_announcement_timer > 0.0 {
+        let by = if world.bosses[0].boss_inventory.perk_announcement_timer > 0.0 {
             field_y + field_h + 46.0
         } else {
             field_y + field_h + 8.0
@@ -477,7 +492,9 @@ pub fn render_ui(
     fonts.draw_text("[Пробел]: Центр босса | ЛКМ: Двигать карту", 20.0, 78.0, 11.5, YELLOW);
 
     // 6. ТАКТИЧЕСКАЯ МИНИКАРТА (В левой нижней части экрана)
-    draw_minimap(world, cam_pos, cam_zoom, fonts, &mut interaction);
+    if show_minimap {
+        draw_minimap(world, cam_pos, cam_zoom, fonts, &mut interaction);
+    }
 
     // 7. СТИЛЬНАЯ ПАНЕЛЬ ОЧКОВ ДУШ И ДОХОДА В ОДНУ СТРОКУ (Справа внизу)
     if let Some(director) = world.directors.first() {
@@ -1170,7 +1187,7 @@ pub fn render_ui(
     }
 
     // 10. Всплывающий текст урона и меток в координатах экрана
-    for text in &world.floating_texts {
+    for text in frame.effects.floating_texts {
         let alpha = (text.lifetime / 0.8).clamp(0.0, 1.0);
         let mut color = text.color;
         color.a = alpha;
@@ -1192,21 +1209,23 @@ pub fn render_ui(
         let world_mpos = Vec2::new(world_mx, world_my);
 
         // 11.1 Наведение на Босса
-        if world_mpos.distance(world.boss_pos) < 36.0 {
-            let state_str = if world.boss_still_time >= 1.2 {
+        if world_mpos.distance(world.bosses[0].boss_pos) < 36.0 {
+            let state_str = if world.bosses[0].boss_still_time >= 1.2 {
                 ("[МЕДИТАЦИЯ ПОКОЯ] (+2% HP/с, +30 XP/с)".to_string(), GREEN)
-            } else if world.boss_dash_cooldown <= 0.0 {
+            } else if world.bosses[0].boss_dash_cooldown <= 0.0 {
                 ("[РЫВОК ГОТОВ] (8-лучевой Dash)".to_string(), GOLD)
             } else {
                 ("[АКТИВНЫЙ БОЙ] (Кайтинг орд)".to_string(), SKYBLUE)
             };
 
-            let ai_str = if let Some(ref model) = world.boss_model {
+            let ai_str = if let Some(model) = &frame.boss_model {
                 let syn = model.total_synapses;
                 let desc = if syn > 0 {
                     format!("[НЕЙРОСЕТЬ] Глубокий ИИ ({} параметров, 166 сенсоров, Пок. {})", syn, model.generation)
-                } else {
+                } else if model.fitness.is_finite() {
                     format!("[ОБУЧЕННЫЙ ИИ] Модель (Поколение {}, Фитнес {:.0})", model.generation, model.fitness)
+                } else {
+                    format!("[ОБУЧЕННЫЙ ИИ] Модель (Поколение {}, без актуальной оценки)", model.generation)
                 };
                 (desc, GOLD)
             } else {
@@ -1215,8 +1234,8 @@ pub fn render_ui(
 
             let lines = vec![
                 ("[БОСС-ГЕРОЙ] АВТОНОМНЫЙ ПЕРСОНАЖ".to_string(), YELLOW),
-                (format!("Здоровье: {:.0} / {:.0} HP | Броня: {:.1}", world.boss_health.current, world.boss_health.max, world.boss_resistances.flat_armor), WHITE),
-                (format!("Уровень: {} | Оружий: {}/6 | Пассивок: {}/6", world.boss_inventory.level, world.boss_inventory.weapons.len(), world.boss_inventory.passives.len()), LIGHTGRAY),
+                (format!("Здоровье: {:.0} / {:.0} HP | Броня: {:.1}", world.bosses[0].boss_health.current, world.bosses[0].boss_health.max, world.bosses[0].boss_resistances.flat_armor), WHITE),
+                (format!("Уровень: {} | Оружий: {}/6 | Пассивок: {}/6", world.bosses[0].boss_inventory.level, world.bosses[0].boss_inventory.weapons.len(), world.bosses[0].boss_inventory.passives.len()), LIGHTGRAY),
                 state_str,
                 ai_str,
             ];
@@ -1225,7 +1244,7 @@ pub fn render_ui(
 
         // 11.2 Наведение на Алтарь Крови
         if hovered_tooltip.is_none() {
-            for st in &world.structures {
+            for st in world.structures {
                 if world_mpos.distance(st.pos) < st.radius + 18.0 {
                     let lines = vec![
                         ("[АЛТАРЬ КРОВИ] Инфернальная структура".to_string(), PURPLE),
@@ -1304,7 +1323,7 @@ pub fn render_ui(
 }
 
 pub fn render_boss_ui(
-    world: &World,
+    world: &MatchView<'_>,
     clock: &GameClock,
     fonts: &GameFonts,
     textures: &GameTextures,
@@ -1328,19 +1347,19 @@ pub fn render_boss_ui(
     draw_rectangle_lines(panel_x, panel_y, panel_w, panel_h, 1.5, Color::new(0.45, 0.50, 0.65, 0.88));
 
     // Строка 1: Имя, Уровень, HP полоса, XP полоса
-    fonts.draw_heading(&world.boss_name, panel_x + 12.0, panel_y + 17.0, 13.0, GOLD);
-    let lvl_str = format!("Ур. {}", world.boss_inventory.level);
+    fonts.draw_heading(&world.bosses[0].boss_name, panel_x + 12.0, panel_y + 17.0, 13.0, GOLD);
+    let lvl_str = format!("Ур. {}", world.bosses[0].boss_inventory.level);
     fonts.draw_heading(&lvl_str, panel_x + 190.0, panel_y + 17.0, 12.0, WHITE);
 
     // HP полоса
     let hp_bar_w = 200.0;
     let hp_bar_x = panel_x + 245.0;
     let hp_bar_y = panel_y + 6.0;
-    let hp_frac = (world.boss_health.current / world.boss_health.max.max(1.0)).clamp(0.0, 1.0);
+    let hp_frac = (world.bosses[0].boss_health.current / world.bosses[0].boss_health.max.max(1.0)).clamp(0.0, 1.0);
     draw_rectangle(hp_bar_x, hp_bar_y, hp_bar_w, 13.0, Color::new(0.20, 0.06, 0.08, 0.95));
     draw_rectangle(hp_bar_x, hp_bar_y, hp_bar_w * hp_frac, 13.0, Color::new(0.80, 0.18, 0.22, 1.0));
     draw_rectangle_lines(hp_bar_x, hp_bar_y, hp_bar_w, 13.0, 1.0, Color::new(0.5, 0.2, 0.2, 0.9));
-    let hp_txt = format!("{:.0} / {:.0} HP", world.boss_health.current, world.boss_health.max);
+    let hp_txt = format!("{:.0} / {:.0} HP", world.bosses[0].boss_health.current, world.bosses[0].boss_health.max);
     let hp_tw = fonts.measure_text(&hp_txt, 10.0).width;
     fonts.draw_text(&hp_txt, hp_bar_x + (hp_bar_w - hp_tw) / 2.0, hp_bar_y + 10.0, 10.0, WHITE);
 
@@ -1348,28 +1367,28 @@ pub fn render_boss_ui(
     let xp_bar_w = 200.0;
     let xp_bar_x = panel_x + 460.0;
     let xp_bar_y = panel_y + 6.0;
-    let xp_frac = (world.boss_inventory.current_xp / world.boss_inventory.xp_to_next_level.max(1.0)).clamp(0.0, 1.0);
+    let xp_frac = (world.bosses[0].boss_inventory.current_xp / world.bosses[0].boss_inventory.xp_to_next_level.max(1.0)).clamp(0.0, 1.0);
     draw_rectangle(xp_bar_x, xp_bar_y, xp_bar_w, 13.0, Color::new(0.08, 0.12, 0.22, 0.95));
     draw_rectangle(xp_bar_x, xp_bar_y, xp_bar_w * xp_frac, 13.0, SKYBLUE);
     draw_rectangle_lines(xp_bar_x, xp_bar_y, xp_bar_w, 13.0, 1.0, Color::new(0.2, 0.4, 0.7, 0.9));
-    let xp_txt = format!("{:.0} / {:.0} XP", world.boss_inventory.current_xp, world.boss_inventory.xp_to_next_level);
+    let xp_txt = format!("{:.0} / {:.0} XP", world.bosses[0].boss_inventory.current_xp, world.bosses[0].boss_inventory.xp_to_next_level);
     let xp_tw = fonts.measure_text(&xp_txt, 10.0).width;
     fonts.draw_text(&xp_txt, xp_bar_x + (xp_bar_w - xp_tw) / 2.0, xp_bar_y + 10.0, 10.0, WHITE);
 
     // Строка 2: Броня с формулой физ. резиста, Рывок, Оповещение о Level-Up
-    let armor_val = world.boss_resistances.flat_armor;
-    let armor_pct = world.boss_resistances.physical_reduction_from_armor() * 100.0;
+    let armor_val = world.bosses[0].boss_resistances.flat_armor;
+    let armor_pct = world.bosses[0].boss_resistances.physical_reduction_from_armor() * 100.0;
     let armor_str = format!("Броня: {:.1} ({:.1}% физ. защиты)", armor_val, armor_pct);
     fonts.draw_text(&armor_str, panel_x + 12.0, panel_y + 35.0, 11.0, Color::new(0.85, 0.88, 0.95, 1.0));
 
-    let dash_ready = world.boss_dash_cooldown <= 0.0;
-    let dash_str = if dash_ready { "Рывок: ГОТОВ [Пробел]".to_string() } else { format!("Рывок: {:.1}с", world.boss_dash_cooldown) };
+    let dash_ready = world.bosses[0].boss_dash_cooldown <= 0.0;
+    let dash_str = if dash_ready { "Рывок: ГОТОВ [Пробел]".to_string() } else { format!("Рывок: {:.1}с", world.bosses[0].boss_dash_cooldown) };
     fonts.draw_text(&format!("{}   T: {}", dash_str, clock.formatted_elapsed()), panel_x + 245.0, panel_y + 35.0, 11.0, if dash_ready { GOLD } else { Color::new(0.7, 0.7, 0.8, 1.0) });
 
-    if world.boss_pending_level_ups > 0 {
+    if world.bosses[0].pending_level_ups > 0 {
         let pulse = (get_time() as f32 * 6.0).sin().abs();
         let lvlup_col = Color::new(1.0, 0.7 + pulse * 0.3, 0.1, 1.0);
-        fonts.draw_heading(&format!("LEVEL UP! (x{})", world.boss_pending_level_ups), panel_x + 460.0, panel_y + 35.0, 11.5, lvlup_col);
+        fonts.draw_heading(&format!("LEVEL UP! (x{})", world.bosses[0].pending_level_ups), panel_x + 460.0, panel_y + 35.0, 11.5, lvlup_col);
     }
 
     // Строка 3: Инвентарь Оружия (6 слотов) и Пассивок (6 слотов)
@@ -1388,7 +1407,7 @@ pub fn render_boss_ui(
 
         draw_rectangle(sx, w_y, w_slot_s, w_slot_s, Color::new(0.05, 0.06, 0.09, 0.95));
 
-        if let Some(w) = world.boss_inventory.weapons.get(i) {
+        if let Some(w) = world.bosses[0].boss_inventory.weapons.get(i) {
             let (border_col, bg_col) = if w.is_evolved {
                 (GOLD, Color::new(0.40, 0.22, 0.05, 0.9))
             } else {
@@ -1453,7 +1472,7 @@ pub fn render_boss_ui(
 
         draw_rectangle(sx, sy, p_slot_s, p_slot_s, Color::new(0.05, 0.04, 0.08, 0.95));
 
-        if let Some(p) = world.boss_inventory.passives.get(i) {
+        if let Some(p) = world.bosses[0].boss_inventory.passives.get(i) {
             draw_rectangle(sx + 1.0, sy + 1.0, p_slot_s - 2.0, p_slot_s - 2.0, Color::new(0.26, 0.10, 0.34, 0.9));
             draw_rectangle_lines(sx, sy, p_slot_s, p_slot_s, 1.5, Color::new(0.75, 0.40, 0.90, 0.95));
 
@@ -1534,13 +1553,13 @@ pub fn render_boss_ui(
     }
 
     // 2. МОДАЛЬНОЕ ОКНО LEVEL-UP: ВЫБОР ИЗ 3 КАРТ (КОГДА БОССОМ УПРАВЛЯЕТ ИГРОК)
-    if let Some(ref options) = world.boss_level_up_options {
+    if let Some(ref options) = world.bosses[0].level_up_options {
         interaction.is_mouse_over_ui = true;
 
         // Полупрозрачный фон
         draw_rectangle(0.0, 0.0, w, h, Color::new(0.02, 0.02, 0.06, 0.88));
 
-        let is_relic_draft = world.boss_pending_relic_choices > 0;
+        let is_relic_draft = world.bosses[0].pending_relic_choices > 0;
         let title = if is_relic_draft {
             "⚡ ДАР РАЗЛОМА! ВЫБЕРИТЕ РЕЛИКВИЮ"
         } else {
@@ -1564,13 +1583,13 @@ pub fn render_boss_ui(
         fonts.draw_text(sub, (w - sw) / 2.0, title_y + 24.0, 12.0, Color::new(0.75, 0.78, 0.88, 1.0));
 
         let mut card_y = title_y + 54.0;
-        if is_relic_draft && world.boss_pending_relic_choices > 1 {
-            let pend_str = format!("В очереди ещё даров разлома: {}", world.boss_pending_relic_choices - 1);
+        if is_relic_draft && world.bosses[0].pending_relic_choices > 1 {
+            let pend_str = format!("В очереди ещё даров разлома: {}", world.bosses[0].pending_relic_choices - 1);
             let pw = fonts.measure_heading(&pend_str, 12.0).width;
             fonts.draw_heading(&pend_str, (w - pw) / 2.0, title_y + 44.0, 12.0, PURPLE);
             card_y += 18.0;
-        } else if !is_relic_draft && world.boss_pending_level_ups > 1 {
-            let pend_str = format!("В очереди ещё уровней: {}", world.boss_pending_level_ups - 1);
+        } else if !is_relic_draft && world.bosses[0].pending_level_ups > 1 {
+            let pend_str = format!("В очереди ещё уровней: {}", world.bosses[0].pending_level_ups - 1);
             let pw = fonts.measure_heading(&pend_str, 12.0).width;
             fonts.draw_heading(&pend_str, (w - pw) / 2.0, title_y + 44.0, 12.0, ORANGE);
             card_y += 18.0;
@@ -1602,7 +1621,7 @@ pub fn render_boss_ui(
                 }
                 crate::ecs::components::inventory::PerkChoice::UpgradeWeapon(kind) => {
                     let def = get_weapon_def(*kind);
-                    let existing = world.boss_inventory.weapons.iter().find(|w| w.kind == *kind);
+                    let existing = world.bosses[0].boss_inventory.weapons.iter().find(|w| w.kind == *kind);
                     let (cat, lvl) = if let Some(w) = existing {
                         ("УЛУЧШЕНИЕ ОРУЖИЯ", format!("Ур. {} -> {}", w.level, w.level + 1))
                     } else {
@@ -1612,7 +1631,7 @@ pub fn render_boss_ui(
                 }
                 crate::ecs::components::inventory::PerkChoice::UpgradePassive(kind) => {
                     let def = get_passive_def(*kind);
-                    let existing = world.boss_inventory.passives.iter().find(|p| p.kind == *kind);
+                    let existing = world.bosses[0].boss_inventory.passives.iter().find(|p| p.kind == *kind);
                     let is_relic = crate::content::passives::is_legendary_relic(*kind);
                     let (cat, lvl) = if let Some(p) = existing {
                         if is_relic {
@@ -1792,9 +1811,36 @@ fn contains_rect(rect: Rect, x: f32, y: f32) -> bool {
     x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h
 }
 
+const MINIMAP_COLS: usize = 92;
+const MINIMAP_ROWS: usize = 62;
+
+fn minimap_density(positions: impl Iterator<Item = Vec2>) -> [[u8; MINIMAP_COLS]; MINIMAP_ROWS] {
+    let mut density = [[0_u8; MINIMAP_COLS]; MINIMAP_ROWS];
+    let map_w = crate::core::MAP_WIDTH;
+    let map_h = crate::core::MAP_HEIGHT;
+    for pos in positions {
+        if !(0.0..=map_w).contains(&pos.x) || !(0.0..=map_h).contains(&pos.y) {
+            continue;
+        }
+        let col = ((pos.x * (MINIMAP_COLS as f32 / map_w)) as usize).min(MINIMAP_COLS - 1);
+        let row = ((pos.y * (MINIMAP_ROWS as f32 / map_h)) as usize).min(MINIMAP_ROWS - 1);
+        density[row][col] = density[row][col].saturating_add(1);
+    }
+    density
+}
+
+fn minimap_band(count: u8) -> u8 {
+    match count {
+        0 => 0,
+        1 => 1,
+        2..=4 => 2,
+        _ => 3,
+    }
+}
+
 /// Отрисовка тактической миникарты в левом нижнем углу с рамкой обзора, не выходящей за границы
 fn draw_minimap(
-    world: &World,
+    world: &MatchView<'_>,
     cam_pos: Vec2,
     cam_zoom: f32,
     fonts: &GameFonts,
@@ -1833,14 +1879,34 @@ fn draw_minimap(
         )
     };
 
-    // Точки мобов
-    for mob in &world.mobs {
-        let mp = to_mini(mob.pos);
-        draw_circle(mp.x, mp.y, 1.2, Color::new(0.85, 0.25, 0.25, 0.85));
+    // Двухпиксельные ячейки показывают плотность орды с ограниченным объёмом геометрии.
+    let density = minimap_density(world.mobs.iter().map(|mob| mob.pos));
+    let cell_w = mini_w / MINIMAP_COLS as f32;
+    let cell_h = mini_h / MINIMAP_ROWS as f32;
+    for (y, row) in density.iter().enumerate() {
+        let mut x = 0;
+        while x < row.len() {
+            let band = minimap_band(row[x]);
+            let start = x;
+            x += 1;
+            while x < row.len() && minimap_band(row[x]) == band {
+                x += 1;
+            }
+            if band != 0 {
+                let alpha = [0.0, 0.58, 0.78, 0.95][usize::from(band)];
+                draw_rectangle(
+                    mini_x + start as f32 * cell_w,
+                    mini_y + y as f32 * cell_h,
+                    (x - start) as f32 * cell_w,
+                    cell_h,
+                    Color::new(0.85, 0.25, 0.25, alpha),
+                );
+            }
+        }
     }
 
     // Структуры (Алтари, Стены, Обелиски)
-    for st in &world.structures {
+    for st in world.structures {
         let sp = to_mini(st.pos);
         match st.structure_type {
             altar_type if crate::content::structures::is_altar_structure_type(altar_type) => {
@@ -1870,7 +1936,7 @@ fn draw_minimap(
     }
 
     // Босс
-    let bp = to_mini(world.boss_pos);
+    let bp = to_mini(world.bosses[0].boss_pos);
     draw_circle(bp.x, bp.y, 4.5, YELLOW);
     draw_circle_lines(bp.x, bp.y, 4.5, 1.5, WHITE);
 
@@ -1931,7 +1997,7 @@ fn draw_souls_plaque_tooltip(
     py: f32,
     screen_w: f32,
     fonts: &GameFonts,
-    world: &World,
+    world: &MatchView<'_>,
     director: &crate::ecs::world::DirectorState,
 ) {
     let card_w = 320.0;
@@ -2136,7 +2202,7 @@ fn draw_passive_tooltip(p: &PassiveSlot, sx: f32, sy: f32, screen_w: f32, fonts:
         PassiveType::RevivalPhylactery => format!("Текущий бонус: Воскрешение с 100% HP и импульсом (Статус: {})", if p.level > 0 { "ГОТОВО" } else { "НЕАКТИВНО" }),
         PassiveType::ElderMageShard => format!("Текущий бонус: +{} рикошет, -{}% кд, +{}% AoE", p.level, p.level * 15, p.level * 20),
         PassiveType::DoomedBlade => format!("Текущий бонус: +{}% наносимый урон, +{}% входящий урон", p.level * 60, p.level * 15),
-        PassiveType::OccultPrism => "Текущий бонус: 6% вампиризм от всех заклинаний".to_string(),
+        PassiveType::OccultPrism => OCCULT_PRISM_PROGRESSION.to_owned(),
         PassiveType::SolarRelic => format!("Текущий бонус: {} святого AoE урона/сек, -20% урона врагов", p.level * 40),
         PassiveType::StaticCore => format!("Текущий бонус: {}% шанс молнии на 6 целей", p.level * 25),
         PassiveType::ColossalEye => format!("Текущий бонус: +{}% урон, +{}% размер снарядов, 100% пробивание", p.level * 100, p.level * 50),

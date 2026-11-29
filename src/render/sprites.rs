@@ -1,6 +1,17 @@
+use std::ops::Range;
+
 use macroquad::prelude::*;
 use crate::ecs::world::MobEntity;
 use crate::render::textures::GameTextures;
+
+const FLOOR_TILE_SIZE: f32 = 100.0;
+
+pub(crate) fn floor_tile_range(view_min: f32, view_max: f32, map_size: f32) -> Range<usize> {
+    let map_tiles = (map_size / FLOOR_TILE_SIZE) as usize;
+    let start = (view_min.max(0.0) / FLOOR_TILE_SIZE).floor() as usize;
+    let end = ((view_max.max(0.0) / FLOOR_TILE_SIZE).ceil() as usize).saturating_add(1);
+    start.min(map_tiles)..end.min(map_tiles)
+}
 
 /// Отрисовка фона большой карты: плиты, трещины, текстуры и границы
 pub fn draw_environment(
@@ -16,48 +27,51 @@ pub fn draw_environment(
     clear_background(Color::new(0.07, 0.07, 0.10, 1.0));
 
     // Размер плиты пола 100x100 px: в одном квадрате пола помещаются ровно 4 клетки игры 50x50 px
-    let tile_size = 100.0;
-    let cols = (map_w / tile_size) as usize;
-    let rows = (map_h / tile_size) as usize;
+    let tile_size = FLOOR_TILE_SIZE;
+    let Range { start: start_x, end: end_x } = floor_tile_range(view_min_x, view_max_x, map_w);
+    let Range { start: start_y, end: end_y } = floor_tile_range(view_min_y, view_max_y, map_h);
 
-    let start_x = ((view_min_x.max(0.0) / tile_size).floor() as usize).min(cols);
-    let end_x = (((view_max_x.max(0.0) / tile_size).ceil() as usize) + 1).min(cols);
-    let start_y = ((view_min_y.max(0.0) / tile_size).floor() as usize).min(rows);
-    let end_y = (((view_max_y.max(0.0) / tile_size).ceil() as usize) + 1).min(rows);
+    let tile_hash = |x: usize, y: usize| (x.wrapping_mul(73856093) ^ y.wrapping_mul(19349663)) % 100;
+    let tile_size_vec = Vec2::splat(tile_size);
 
-    // 2. Текстурный каменный пол подземелья (Атмосферные гранитные плиты арены с фрустум-куллингом)
+    // Плиты не перекрываются. Сгруппируем их по текстуре, затем нарисуем швы и декор.
     if let Some(plain_tex) = textures.floor_dungeon_plain.as_ref() {
         let cracked_tex = textures.floor_dungeon_cracked.as_ref().unwrap_or(plain_tex);
         let blood_tex = textures.floor_dungeon_blood.as_ref().unwrap_or(plain_tex);
         let runic_tex = textures.floor_dungeon_runic.as_ref().unwrap_or(plain_tex);
 
+        for (hashes, texture, tint) in [
+            (0..15, cracked_tex, Some(Color::new(0.96, 0.94, 0.98, 1.0))),
+            (15..27, blood_tex, Some(Color::new(1.0, 0.95, 0.95, 1.0))),
+            (27..36, runic_tex, Some(Color::new(0.92, 0.90, 0.96, 1.0))),
+            (36..100, plain_tex, None),
+        ] {
+            for y in start_y..end_y {
+                for x in start_x..end_x {
+                    let hash = tile_hash(x, y);
+                    if !hashes.contains(&hash) {
+                        continue;
+                    }
+                    let tint = tint.unwrap_or_else(|| {
+                        let shade = 0.90 + ((hash % 10) as f32) * 0.02;
+                        Color::new(shade, shade * 0.97, shade, 1.0)
+                    });
+                    draw_texture_ex(
+                        texture,
+                        x as f32 * tile_size,
+                        y as f32 * tile_size,
+                        tint,
+                        DrawTextureParams { dest_size: Some(tile_size_vec), ..Default::default() },
+                    );
+                }
+            }
+        }
+
         for y in start_y..end_y {
             let py = (y as f32) * tile_size;
             for x in start_x..end_x {
                 let px = (x as f32) * tile_size;
-                let hash = ((x * 73856093) ^ (y * 19349663)) % 100;
-
-                let (tex, tint) = if hash < 15 {
-                    (cracked_tex, Color::new(0.96, 0.94, 0.98, 1.0))
-                } else if hash < 27 {
-                    (blood_tex, Color::new(1.0, 0.95, 0.95, 1.0))
-                } else if hash < 36 {
-                    (runic_tex, Color::new(0.92, 0.90, 0.96, 1.0))
-                } else {
-                    let shade = 0.90 + ((hash % 10) as f32) * 0.02;
-                    (plain_tex, Color::new(shade, shade * 0.97, shade, 1.0))
-                };
-
-                draw_texture_ex(
-                    tex,
-                    px,
-                    py,
-                    tint,
-                    DrawTextureParams {
-                        dest_size: Some(Vec2::new(tile_size, tile_size)),
-                        ..Default::default()
-                    },
-                );
+                let hash = tile_hash(x, y);
 
                 // Внутренние разделительные линии 4 клеток игры 50x50 внутри 100x100 плиты (приглушены для читаемости боя)
                 let sub_grid_col = Color::new(0.14, 0.12, 0.18, 0.22);
@@ -81,7 +95,7 @@ pub fn draw_environment(
             let py = (y as f32) * tile_size;
             for x in start_x..end_x {
                 let px = (x as f32) * tile_size;
-                let hash = ((x * 73856093) ^ (y * 19349663)) % 100;
+                let hash = tile_hash(x, y);
                 let tint = if hash < 15 {
                     Color::new(0.70, 0.65, 0.72, 0.9)
                 } else if hash > 85 {
@@ -95,11 +109,17 @@ pub fn draw_environment(
                     py,
                     tint,
                     DrawTextureParams {
-                        dest_size: Some(Vec2::new(tile_size, tile_size)),
+                        dest_size: Some(tile_size_vec),
                         ..Default::default()
                     },
                 );
+            }
+        }
 
+        for y in start_y..end_y {
+            let py = y as f32 * tile_size;
+            for x in start_x..end_x {
+                let px = x as f32 * tile_size;
                 // Внутренние разделительные линии 4 клеток игры 50x50 внутри 100x100 плиты
                 let sub_grid_col = Color::new(0.18, 0.16, 0.24, 0.40);
                 draw_line(px + 50.0, py, px + 50.0, py + tile_size, 1.0, sub_grid_col);
@@ -107,7 +127,7 @@ pub fn draw_environment(
                 draw_rectangle_lines(px, py, tile_size, tile_size, 1.5, Color::new(0.10, 0.08, 0.14, 0.85));
 
                 // Случайные кровавые руны и трещины
-                if hash == 7 {
+                if tile_hash(x, y) == 7 {
                     draw_circle_lines(px + 50.0, py + 50.0, 18.0, 1.5, Color::new(0.6, 0.08, 0.15, 0.6));
                 }
             }
@@ -337,46 +357,20 @@ pub fn draw_mob_sprite(mob: &MobEntity, time: f32, textures: &GameTextures, boss
         (0.0, 0.0)
     };
 
-    if let Some(tex) = textures.get_mob_texture(mob.tier, frame_idx) {
+    if let Some((tex, source)) = textures.arena_mob_sprite(mob.tier, frame_idx) {
         // Тень под мобом (усилена для контраста с плитами пола)
         let shadow_mult = if mob.is_hero { 1.35 } else { 1.15 };
-        draw_ellipse(
-            mob.pos.x,
-            mob.pos.y + mob.radius * 0.72,
-            mob.radius * shadow_mult,
-            mob.radius * 0.46,
-            0.0,
-            Color::new(0.0, 0.0, 0.0, 0.52),
-        );
-
-        let size = match mob.tier {
-            1 => 30.0, // Скелет
-            2 => 36.0, // Гончая
-            3 => 32.0, // Культист
-            4 => 48.0, // Ледяной голем
-            5 => 30.0, // Камикадзе
-            6 => 38.0, // Демон теней
-            7 => 42.0, // Огненный элементаль
-            8 => 62.0, // Жнец Смерти (Титан)
-            9 => 34.0, // Дред-Фаланга
-            10 => 38.0, // Адские Гончие
-            11 => 36.0, // Архикультисты Бездны
-            12 => 54.0, // Обсидиановые Колоссы
-            13 => 32.0, // Проклятые Мучители
-            14 => 40.0, // Призрачные Ловчие
-            15 => 46.0, // Солнечные Архонты
-            16 => 72.0, // Аватар Забвения (Колосс)
-            17 => if mob.is_hero { 140.0 } else { 38.0 }, // Владыка Пустоты (Герой / Копия)
-            18 => 155.0, // Архидемон Инферно (Герой)
-            _ => 32.0,
-        };
-
-        // Гончие шире обычных гуманоидов
-        let (draw_w, draw_h) = if mob.tier == 2 || mob.tier == 10 {
-            (size * 1.5, size * 0.85)
+        let shadow_pos = mob.pos + vec2(0.0, mob.radius * 0.72);
+        let shadow_radius = vec2(mob.radius * shadow_mult, mob.radius * 0.46);
+        let shadow_color = Color::new(0.0, 0.0, 0.0, 0.52);
+        if let Some((shadow, shadow_source)) = textures.arena_mob_shadow().filter(|_| source.is_some()) {
+            draw_texture_ex(shadow, shadow_pos.x - shadow_radius.x, shadow_pos.y - shadow_radius.y, shadow_color,
+                DrawTextureParams { dest_size: Some(shadow_radius * 2.0), source: Some(shadow_source), ..Default::default() });
         } else {
-            (size, size)
-        };
+            draw_ellipse(shadow_pos.x, shadow_pos.y, shadow_radius.x, shadow_radius.y, 0.0, shadow_color);
+        }
+
+        let (draw_w, draw_h) = mob_sprite_dimensions(mob);
 
         let tint = if mob.status.is_frozen() {
             Color::new(0.5, 0.85, 1.0, 1.0)
@@ -404,15 +398,58 @@ pub fn draw_mob_sprite(mob: &MobEntity, time: f32, textures: &GameTextures, boss
             tint,
             DrawTextureParams {
                 dest_size: Some(Vec2::new(draw_w, draw_h)),
+                source,
                 flip_x,
                 rotation: dance_rot,
                 pivot: Some(mob.pos),
                 ..Default::default()
             },
         );
+    } else {
+        // Процедурный fallback
+        match mob.tier {
+            1 => draw_skeleton(mob, time),
+            2 => draw_hound(mob, time),
+            3 => draw_cultist(mob, time),
+            4 => draw_ice_golem(mob, time),
+            17 => draw_void_lord(mob, time),
+            18 => draw_inferno_archdemon(mob, time),
+            _ => draw_kamikaze(mob, time),
+        }
+    }
+}
 
+fn mob_sprite_dimensions(mob: &MobEntity) -> (f32, f32) {
+    let size = match mob.tier {
+        1 | 5 => 30.0,
+        2 | 11 => 36.0,
+        3 | 13 => 32.0,
+        4 => 48.0,
+        6 | 10 => 38.0,
+        7 => 42.0,
+        8 => 62.0,
+        9 => 34.0,
+        12 => 54.0,
+        14 => 40.0,
+        15 => 46.0,
+        16 => 72.0,
+        17 if mob.is_hero => 140.0,
+        17 => 38.0,
+        18 => 155.0,
+        _ => 32.0,
+    };
+    if mob.tier == 2 || mob.tier == 10 {
+        (size * 1.5, size * 0.85)
+    } else {
+        (size, size)
+    }
+}
+
+pub fn draw_mob_details(mob: &MobEntity, time: f32, textures: &GameTextures, boss_pos: Vec2, zoom: f32) {
+    if textures.get_mob_texture(mob.tier, 0).is_some() {
+        let (_, draw_h) = mob_sprite_dimensions(mob);
         // Джазовые парящие нотки над танцующими в ритм существами
-        if dist_to_boss < 280.0 && mob.id % 3 == 0 {
+        if zoom >= 0.5 && mob.id % 3 == 0 && mob.pos.distance_squared(boss_pos) < 280.0 * 280.0 {
             let note_time = time * 3.5 + (mob.id as f32);
             let note_y = mob.pos.y - draw_h / 2.0 - 7.0 - (note_time.sin() * 3.0);
             let note_x = mob.pos.x + (note_time.cos() * 5.0);
@@ -448,22 +485,11 @@ pub fn draw_mob_sprite(mob: &MobEntity, time: f32, textures: &GameTextures, boss
         }
 
         // Искрящийся фитиль камикадзе (Тир 5)
-        if mob.tier == 5 {
+        if mob.tier == 5 && zoom >= 0.5 {
             let spark_pulse = (time * 30.0).sin() * 3.0;
             let spark_pos = mob.pos + Vec2::new(0.0, -draw_h / 2.0 - 2.0);
             draw_circle(spark_pos.x, spark_pos.y, 3.5 + spark_pulse, ORANGE);
             draw_circle(spark_pos.x, spark_pos.y, 1.5, YELLOW);
-        }
-    } else {
-        // Процедурный fallback
-        match mob.tier {
-            1 => draw_skeleton(mob, time),
-            2 => draw_hound(mob, time),
-            3 => draw_cultist(mob, time),
-            4 => draw_ice_golem(mob, time),
-            17 => draw_void_lord(mob, time),
-            18 => draw_inferno_archdemon(mob, time),
-            _ => draw_kamikaze(mob, time),
         }
     }
 }

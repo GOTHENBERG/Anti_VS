@@ -1,8 +1,9 @@
 use macroquad::prelude::*;
 use crate::core::rand;
 use crate::core::math::{calculate_attract_force, calculate_repel_force};
+use crate::ai::models::BossModel;
 use crate::ai::neural_net::{
-    BOSS_DASH_BASE_COOLDOWN_SECONDS, BOSS_DECISION_INTERVAL, OUT_DASH, OUT_DASH_X, OUT_DASH_Y,
+    BOSS_DASH_BASE_COOLDOWN_SECONDS, OUT_DASH, OUT_DASH_X, OUT_DASH_Y,
     OUT_MOVE_MAG, OUT_MOVE_X, OUT_MOVE_Y, OUT_REST,
 };
 use crate::ecs::components::inventory::{
@@ -11,25 +12,31 @@ use crate::ecs::components::inventory::{
 };
 use crate::ecs::world::World;
 
-pub fn update_boss_ai(world: &mut World, dt: f32) {
-    update_boss_timers(world, dt);
-    if !world.boss_health.is_alive() {
-        world.boss_vel = Vec2::ZERO;
-        return;
+#[derive(Default)]
+pub(crate) struct BossMotion {
+    pub distance_walked: f32,
+    pub dashed: bool,
+}
+
+pub fn update_boss_ai(world: &mut World, actor: usize, dt: f32) -> BossMotion {
+    update_boss_timers(world, actor, dt);
+    if !world.bosses[actor].boss_health.is_alive() {
+        world.bosses[actor].boss_vel = Vec2::ZERO;
+        return BossMotion::default();
     }
 
-    let boss_pos = world.boss_pos;
+    let boss_pos = world.bosses[actor].boss_pos;
     let map_w = crate::core::MAP_WIDTH;
     let map_h = crate::core::MAP_HEIGHT;
 
     let (desired_vel, should_dash, dash_dir) = if let Some(ref model) = world.boss_model {
         if let Some(ref net) = model.neural_net {
-            world.boss_policy_think_timer += dt;
-            if !world.boss_policy_has_cached_action
-                || world.boss_policy_think_timer >= BOSS_DECISION_INTERVAL
+            world.bosses[actor].boss_policy_think_ticks += 1;
+            if !world.bosses[actor].boss_policy_has_cached_action
+                || world.bosses[actor].boss_policy_think_ticks >= world.match_rules.boss_decision().ticks()
             {
-                world.boss_policy_think_timer = 0.0;
-                let obs = crate::ai::sensors::extract_boss_observations(world);
+                world.bosses[actor].boss_policy_think_ticks = 0;
+                let obs = crate::ai::sensors::extract_boss_observations(world, actor);
                 let nn_out = net.forward(&obs);
                 let move_intent = Vec2::new(nn_out[OUT_MOVE_X], nn_out[OUT_MOVE_Y]);
                 let rest = nn_out[OUT_REST] > 0.5;
@@ -39,7 +46,7 @@ pub fn update_boss_ai(world: &mut World, dt: f32) {
                 } else {
                     Vec2::ZERO
                 };
-                let max_speed = world.boss_inventory.get_movement_speed(160.0);
+                let max_speed = world.bosses[actor].boss_inventory.get_movement_speed(160.0);
 
                 let velocity = if !rest {
                     move_dir * max_speed * move_mag
@@ -47,122 +54,130 @@ pub fn update_boss_ai(world: &mut World, dt: f32) {
                     Vec2::ZERO
                 };
                 let dash_raw = Vec2::new(nn_out[OUT_DASH_X], nn_out[OUT_DASH_Y]);
-                world.boss_policy_move_dir = move_dir;
-                world.boss_policy_move_mag = move_mag;
-                world.boss_policy_dash = nn_out[OUT_DASH] > 0.5;
-                world.boss_policy_dash_dir = if dash_raw.length_squared() > 0.04 {
+                world.bosses[actor].boss_policy_move_dir = move_dir;
+                world.bosses[actor].boss_policy_move_mag = move_mag;
+                world.bosses[actor].boss_policy_dash = nn_out[OUT_DASH] > 0.5;
+                world.bosses[actor].boss_policy_dash_dir = if dash_raw.length_squared() > 0.04 {
                     dash_raw.normalize()
                 } else if velocity.length_squared() > 1.0 {
                     move_dir
                 } else {
                     Vec2::X
                 };
-                world.boss_policy_rest = rest;
-                world.boss_policy_has_cached_action = true;
+                world.bosses[actor].boss_policy_rest = rest;
+                world.bosses[actor].boss_policy_has_cached_action = true;
             }
 
-            let max_speed = world.boss_inventory.get_movement_speed(160.0);
-            let desired_velocity = if world.boss_policy_rest {
+            let max_speed = world.bosses[actor].boss_inventory.get_movement_speed(160.0);
+            let desired_velocity = if world.bosses[actor].boss_policy_rest {
                 Vec2::ZERO
             } else {
-                world.boss_policy_move_dir * max_speed * world.boss_policy_move_mag
+                world.bosses[actor].boss_policy_move_dir * max_speed * world.bosses[actor].boss_policy_move_mag
             };
             (
                 desired_velocity,
-                world.boss_policy_dash && world.boss_dash_cooldown <= 0.0,
-                world.boss_policy_dash_dir,
+                world.bosses[actor].boss_policy_dash && world.bosses[actor].boss_dash_cooldown <= 0.0,
+                world.bosses[actor].boss_policy_dash_dir,
             )
         } else {
-            compute_heuristic_movement(world, boss_pos, map_w, map_h, model)
+            compute_heuristic_movement(world, actor, boss_pos, map_w, map_h, Some(model))
         }
     } else {
-        let default_model = crate::ai::models::BossModel::default();
-        compute_heuristic_movement(world, boss_pos, map_w, map_h, &default_model)
+        compute_heuristic_movement(world, actor, boss_pos, map_w, map_h, None)
     };
 
     if should_dash {
-        perform_boss_dash(world, dash_dir);
+        resolve_boss_dash(world, actor, dash_dir);
     } else {
-        world.boss_vel = desired_vel;
-        world.boss_pos += world.boss_vel * dt;
-        if world.boss_vel.length_squared() > 1.0 {
-            world.boss_facing = world.boss_vel.normalize();
+        world.bosses[actor].boss_vel = desired_vel;
+        let boss = &mut world.bosses[actor];
+        boss.boss_pos += boss.boss_vel * dt;
+        if world.bosses[actor].boss_vel.length_squared() > 1.0 {
+            world.bosses[actor].boss_facing = world.bosses[actor].boss_vel.normalize();
         }
     }
 
-    clamp_boss_to_arena(world);
+    clamp_boss_to_arena(world, actor);
+    BossMotion {
+        distance_walked: if should_dash { 0.0 } else { boss_pos.distance(world.bosses[actor].boss_pos) },
+        dashed: should_dash,
+    }
 }
 
 pub fn update_player_boss(
     world: &mut World,
+    actor: usize,
     dt: f32,
     move_dir: Vec2,
     aim_dir: Vec2,
     dash_pressed: bool,
-) {
-    update_boss_timers(world, dt);
-    if !world.boss_health.is_alive() {
-        world.boss_vel = Vec2::ZERO;
-        return;
+) -> BossMotion {
+    update_boss_timers(world, actor, dt);
+    if !world.bosses[actor].boss_health.is_alive() {
+        world.bosses[actor].boss_vel = Vec2::ZERO;
+        return BossMotion::default();
     }
+    let start = world.bosses[actor].boss_pos;
     if move_dir.length_squared() > 0.01 {
-        world.boss_facing = move_dir.normalize();
+        world.bosses[actor].boss_facing = move_dir.normalize();
     }
-    if dash_pressed && world.boss_dash_cooldown <= 0.0 {
+    let dashed = dash_pressed && world.bosses[actor].boss_dash_cooldown <= 0.0;
+    if dashed {
         let direction = if move_dir.length_squared() > 0.01 {
             move_dir.normalize()
         } else if aim_dir.length_squared() > 0.01 {
             aim_dir.normalize()
         } else {
-            world.boss_facing
+            world.bosses[actor].boss_facing
         };
-        perform_boss_dash(world, direction);
+        resolve_boss_dash(world, actor, direction);
     } else {
-        let speed = world.boss_inventory.get_movement_speed(160.0);
-        world.boss_vel = if move_dir.length_squared() > 0.01 {
+        let speed = world.bosses[actor].boss_inventory.get_movement_speed(160.0);
+        world.bosses[actor].boss_vel = if move_dir.length_squared() > 0.01 {
             move_dir.normalize() * speed
         } else {
             Vec2::ZERO
         };
-        world.boss_pos += world.boss_vel * dt;
+        let boss = &mut world.bosses[actor];
+        boss.boss_pos += boss.boss_vel * dt;
     }
-    clamp_boss_to_arena(world);
+    clamp_boss_to_arena(world, actor);
+    BossMotion {
+        distance_walked: if dashed { 0.0 } else { start.distance(world.bosses[actor].boss_pos) },
+        dashed,
+    }
 }
 
-fn update_boss_timers(world: &mut World, dt: f32) {
-    if world.boss_dash_cooldown > 0.0 {
-        world.boss_dash_cooldown = (world.boss_dash_cooldown - dt).max(0.0);
+fn update_boss_timers(world: &mut World, actor: usize, dt: f32) {
+    if world.bosses[actor].boss_dash_cooldown > 0.0 {
+        world.bosses[actor].boss_dash_cooldown = (world.bosses[actor].boss_dash_cooldown - dt).max(0.0);
     }
-    if world.boss_invulnerable_timer > 0.0 {
-        world.boss_invulnerable_timer = (world.boss_invulnerable_timer - dt).max(0.0);
+    if world.bosses[actor].boss_invulnerable_timer > 0.0 {
+        world.bosses[actor].boss_invulnerable_timer = (world.bosses[actor].boss_invulnerable_timer - dt).max(0.0);
     }
-    if world.boss_inventory.perk_announcement_timer > 0.0 {
-        world.boss_inventory.perk_announcement_timer = (world.boss_inventory.perk_announcement_timer - dt).max(0.0);
+    if world.bosses[actor].boss_inventory.perk_announcement_timer > 0.0 {
+        world.bosses[actor].boss_inventory.perk_announcement_timer = (world.bosses[actor].boss_inventory.perk_announcement_timer - dt).max(0.0);
     }
 
     // Затухание недавнего урона и обновление внутренней телеметрии
-    world.boss_inventory.update_damage_decay(dt);
+    world.bosses[actor].boss_inventory.update_damage_decay(dt);
 }
 
-fn perform_boss_dash(world: &mut World, dash_dir: Vec2) {
-    resolve_boss_dash(world, dash_dir);
-}
-
-pub fn resolve_boss_dash(world: &mut World, dash_dir: Vec2) {
+pub fn resolve_boss_dash(world: &mut World, actor: usize, dash_dir: Vec2) {
     let map_w = crate::core::MAP_WIDTH;
     let map_h = crate::core::MAP_HEIGHT;
-    let dir = if dash_dir.length_squared() > 0.01 { dash_dir.normalize() } else { world.boss_facing };
-    let old_pos = world.boss_pos;
+    let dir = if dash_dir.length_squared() > 0.01 { dash_dir.normalize() } else { world.bosses[actor].boss_facing };
+    let old_pos = world.bosses[actor].boss_pos;
     let dash_target = (old_pos + dir * 180.0)
         .clamp(Vec2::new(60.0, 60.0), Vec2::new(map_w - 60.0, map_h - 60.0));
-    world.boss_pos = dash_target;
-    world.boss_vel = Vec2::ZERO;
-    world.boss_facing = dir;
-    world.boss_invulnerable_timer = 0.25;
-    world.boss_dash_cooldown = BOSS_DASH_BASE_COOLDOWN_SECONDS
-        * world.boss_inventory.get_cooldown_multiplier();
+    world.bosses[actor].boss_pos = dash_target;
+    world.bosses[actor].boss_vel = Vec2::ZERO;
+    world.bosses[actor].boss_facing = dir;
+    world.bosses[actor].boss_invulnerable_timer = 0.25;
+    world.bosses[actor].boss_dash_cooldown = BOSS_DASH_BASE_COOLDOWN_SECONDS
+        * world.bosses[actor].boss_inventory.get_cooldown_multiplier();
 
-    if !world.is_headless {
+    if world.presentation_enabled() {
         world.push_audio(crate::audio::AudioEvent::BossDash);
         world.spawn_particles(old_pos, 20, GOLD, 120.0);
         world.spawn_particles(dash_target, 20, YELLOW, 140.0);
@@ -177,72 +192,69 @@ pub fn resolve_boss_dash(world: &mut World, dash_dir: Vec2) {
             proj.pierce = 0;
         }
     }
-    let mut dash_hits: Vec<usize> = Vec::with_capacity(64);
-    world.spatial_grid.query_nearby_into(dash_target, 90.0, &mut dash_hits);
-    for idx in dash_hits {
+    let owner = world.bosses[actor].id;
+    let pad = Vec2::splat(90.0);
+    world.spatial_grid.query_aabb_unique(dash_target - pad, dash_target + pad, |idx| {
         if let Some(mob) = world.mobs.get_mut(idx) {
             if mob.health.is_alive() && mob.pos.distance_squared(dash_target) < 90.0 * 90.0 {
-                mob.health.take_damage(80.0);
-                mob.last_hit_boss_id = Some(world.active_boss_id);
+                mob.health.take_attributed_damage(80.0, &mut mob.last_hit_boss_id, Some(owner));
                 if !mob.knockback_immune {
                     mob.knockback_vel += dir * 240.0;
                 }
             }
         }
-    }
+    });
     let mut structure_contribution_ids = Vec::new();
     for st in &mut world.structures {
         if st.health.is_alive()
             && crate::content::structures::boss_can_damage_structure(st)
             && st.pos.distance_squared(dash_target) < 65.0 * 65.0
         {
-            st.health.take_damage(160.0);
-            if crate::content::structures::is_altar_structure_type(st.structure_type)
-                || st.structure_type == crate::content::structures::STRUCTURE_OBELISK
+            let applied = st.health.take_damage(160.0);
+            if applied > 0.0
+                && (crate::content::structures::is_altar_structure_type(st.structure_type)
+                    || st.structure_type == crate::content::structures::STRUCTURE_OBELISK)
             {
                 structure_contribution_ids.push(st.id);
             }
         }
     }
-    for id in structure_contribution_ids { world.record_structure_contribution(id); }
+    for id in structure_contribution_ids { world.record_structure_contribution_for(owner, id); }
 }
 
-fn clamp_boss_to_arena(world: &mut World) {
-    world.boss_pos.x = world.boss_pos.x.clamp(35.0, crate::core::MAP_WIDTH - 35.0);
-    world.boss_pos.y = world.boss_pos.y.clamp(35.0, crate::core::MAP_HEIGHT - 35.0);
+fn clamp_boss_to_arena(world: &mut World, actor: usize) {
+    world.bosses[actor].boss_pos.x = world.bosses[actor].boss_pos.x.clamp(35.0, crate::core::MAP_WIDTH - 35.0);
+    world.bosses[actor].boss_pos.y = world.bosses[actor].boss_pos.y.clamp(35.0, crate::core::MAP_HEIGHT - 35.0);
 }
 
 /// Вспомогательный расчет эвристического движения (только для моделей без обученной нейросети)
 fn compute_heuristic_movement(
     world: &World,
+    actor: usize,
     boss_pos: Vec2,
     map_w: f32,
     map_h: f32,
-    model: &crate::ai::models::BossModel,
+    model: Option<&BossModel>,
 ) -> (Vec2, bool, Vec2) {
-    let mut total_force = Vec2::ZERO;
-    let mobs_in_close = world.spatial_grid.query_nearby(boss_pos, 90.0)
-        .iter()
-        .filter(|&&idx| {
-            if let Some(mob) = world.mobs.get(idx) {
-                mob.pos.distance_squared(boss_pos) < 90.0 * 90.0
-            } else {
-                false
-            }
-        })
-        .count();
-
-    let hp_ratio = world.boss_health.current / world.boss_health.max;
-    let is_critical_hp = hp_ratio < model.retreat_hp_threshold;
+    let (repulsion, attraction, dash_danger, retreat_hp) = model.map_or(
+        (BossModel::DEFAULT_MOB_REPULSION, BossModel::DEFAULT_GEM_ATTRACTION,
+            BossModel::DEFAULT_DASH_DANGER, BossModel::DEFAULT_RETREAT_HP),
+        |model| (model.mob_repulsion_weight, model.gem_attraction_weight,
+            model.dash_danger_threshold, model.retreat_hp_threshold),
+    );
+    let hp_ratio = world.bosses[actor].boss_health.current / world.bosses[actor].boss_health.max;
+    let is_critical_hp = hp_ratio < retreat_hp;
 
     // 1. Отталкивание от мобов
-    let nearby = world.spatial_grid.query_nearby(boss_pos, 180.0);
-    for &idx in &nearby {
+    let mut total_force = Vec2::ZERO;
+    let mut mobs_in_close = 0;
+    let pad = Vec2::splat(180.0);
+    world.spatial_grid.query_aabb_unique(boss_pos - pad, boss_pos + pad, |idx| {
         if let Some(mob) = world.mobs.get(idx) {
-            let repel = calculate_repel_force(boss_pos, mob.pos, 180.0, model.mob_repulsion_weight);
-            total_force += repel;
+            mobs_in_close += usize::from(mob.pos.distance_squared(boss_pos) < 90.0 * 90.0);
+            total_force += calculate_repel_force(boss_pos, mob.pos, 180.0, repulsion);
         }
-    }
+    });
 
     // 2. Притяжение к кристаллам
     let mut closest_magnet = None;
@@ -257,7 +269,7 @@ fn compute_heuristic_movement(
         }
     }
     if let Some(m_pos) = closest_magnet {
-        let magnet_pull = calculate_attract_force(boss_pos, m_pos, map_w, model.gem_attraction_weight * 3.5);
+        let magnet_pull = calculate_attract_force(boss_pos, m_pos, map_w, attraction * 3.5);
         total_force += magnet_pull;
     } else {
         let mut closest_gem_dist_sq = 260.0 * 260.0;
@@ -266,7 +278,7 @@ fn compute_heuristic_movement(
             let dist_sq = gem.pos.distance_squared(boss_pos);
             if dist_sq < closest_gem_dist_sq {
                 closest_gem_dist_sq = dist_sq;
-                gem_pull = calculate_attract_force(boss_pos, gem.pos, 260.0, model.gem_attraction_weight);
+                gem_pull = calculate_attract_force(boss_pos, gem.pos, 260.0, attraction);
             }
         }
         total_force += gem_pull;
@@ -290,12 +302,12 @@ fn compute_heuristic_movement(
         total_force.y -= wall_push * factor * factor;
     }
 
-    let heavy_ranged_fire = world.boss_inventory.ranged_damage_recent > 40.0;
-    let should_dash = (mobs_in_close >= model.dash_danger_threshold || is_critical_hp || heavy_ranged_fire)
-        && world.boss_dash_cooldown <= 0.0;
+    let heavy_ranged_fire = world.bosses[actor].boss_inventory.ranged_damage_recent > 40.0;
+    let should_dash = (mobs_in_close >= dash_danger || is_critical_hp || heavy_ranged_fire)
+        && world.bosses[actor].boss_dash_cooldown <= 0.0;
     let dash_dir = if total_force.length_squared() > 1.0 { total_force.normalize() } else { Vec2::X };
 
-    let max_speed = world.boss_inventory.get_movement_speed(160.0);
+    let max_speed = world.bosses[actor].boss_inventory.get_movement_speed(160.0);
     let desired_vel = if total_force.length_squared() > 4.0 {
         total_force.normalize_or_zero() * max_speed
     } else {
@@ -472,8 +484,8 @@ fn evaluate_perk_choice(
 }
 
 /// Адаптивный выбор из 3 карт при Level-Up босса на основе синергий и ДНК-приоритетов
-pub fn handle_boss_level_up(world: &mut World) {
-    let choices = generate_perk_choices(&world.boss_inventory);
+pub fn handle_boss_level_up(world: &mut World, actor: usize) {
+    let choices = generate_perk_choices(&world.bosses[actor].boss_inventory);
     if choices.is_empty() {
         return;
     }
@@ -486,7 +498,7 @@ pub fn handle_boss_level_up(world: &mut World) {
     for choice in &choices {
         let score = evaluate_perk_choice(
             choice,
-            &world.boss_inventory,
+            &world.bosses[actor].boss_inventory,
             model_clone.as_ref(),
         );
 
@@ -497,7 +509,7 @@ pub fn handle_boss_level_up(world: &mut World) {
     }
 
     // Применение выбранного перка
-    apply_perk_choice(world, best_choice);
+    apply_perk_choice(world, actor, best_choice);
 }
 
 pub fn generate_perk_choices(inventory: &BossInventory) -> Vec<PerkChoice> {
@@ -521,69 +533,10 @@ pub fn generate_perk_choices(inventory: &BossInventory) -> Vec<PerkChoice> {
 
     // 3. Добавление новых базовых оружий (14 видов)
     if inventory.weapons.len() < MAX_WEAPON_SLOTS {
-        let base_weapons = [
-            WeaponType::WindBlade,
-            WeaponType::FireAura,
-            WeaponType::ArcaneScepter,
-            WeaponType::HolyHammer,
-            WeaponType::IceShards,
-            WeaponType::PoisonOrbs,
-            WeaponType::ExecutionerAxe,
-            WeaponType::CelestialBow,
-            WeaponType::ThunderOrb,
-            WeaponType::BloodDaggers,
-            WeaponType::SingularityOrb,
-            WeaponType::ChainFrost,
-            WeaponType::BrimstoneRay,
-            WeaponType::MissileSwarm,
-            WeaponType::ChainLightning,
-            WeaponType::DivineBell,
-            WeaponType::SoulPhantoms,
-            WeaponType::AegisOrbiters,
-            WeaponType::FallingLuminary,
-            WeaponType::VoidRift,
-            WeaponType::SacredScriptures,
-            WeaponType::FaithBoomerang,
-            WeaponType::CursedChalice,
-            WeaponType::VampiricAura,
-            WeaponType::RunicPrism,
-            WeaponType::AbyssalBeam,
-            WeaponType::ChronoStasis,
-            WeaponType::AstralCloak,
-        ];
-        for bw in base_weapons {
+        for recipe in &crate::content::weapons::EVOLUTION_RECIPES {
+            let bw = recipe.base;
             if !inventory.has_weapon(bw) {
-                let has_pair = match bw {
-                    WeaponType::WindBlade => inventory.has_passive(PassiveType::SpeedGloves),
-                    WeaponType::FireAura => inventory.has_passive(PassiveType::GiantHeart),
-                    WeaponType::ArcaneScepter => inventory.has_passive(PassiveType::CooldownTome),
-                    WeaponType::HolyHammer => inventory.has_passive(PassiveType::LightArmor),
-                    WeaponType::IceShards => inventory.has_passive(PassiveType::FrostRing),
-                    WeaponType::PoisonOrbs => inventory.has_passive(PassiveType::CorrosiveFlask),
-                    WeaponType::ExecutionerAxe => inventory.has_passive(PassiveType::CrimsonHeartstone),
-                    WeaponType::CelestialBow => inventory.has_passive(PassiveType::EagleScope),
-                    WeaponType::ThunderOrb => inventory.has_passive(PassiveType::ChronoHourglass),
-                    WeaponType::BloodDaggers => inventory.has_passive(PassiveType::MagnetSphere),
-                    WeaponType::SingularityOrb => inventory.has_passive(PassiveType::TeslaCoil),
-                    WeaponType::ChainFrost => inventory.has_passive(PassiveType::FortuneCoin),
-                    WeaponType::BrimstoneRay => inventory.has_passive(PassiveType::PrismaticFocus),
-                    WeaponType::MissileSwarm => inventory.has_passive(PassiveType::TitanAegis),
-                    WeaponType::ChainLightning => inventory.has_passive(PassiveType::StaticCore),
-                    WeaponType::DivineBell => inventory.has_passive(PassiveType::DivinityAura),
-                    WeaponType::SoulPhantoms => inventory.has_passive(PassiveType::SoulHarvester),
-                    WeaponType::AegisOrbiters => inventory.has_passive(PassiveType::RevivalPhylactery),
-                    WeaponType::FallingLuminary => inventory.has_passive(PassiveType::Pyromaniac),
-                    WeaponType::VoidRift => inventory.has_passive(PassiveType::OccultPrism),
-                    WeaponType::SacredScriptures => inventory.has_passive(PassiveType::ChronoHourglass),
-                    WeaponType::FaithBoomerang => inventory.has_passive(PassiveType::FortuneCoin),
-                    WeaponType::CursedChalice => inventory.has_passive(PassiveType::PrismaticFocus),
-                    WeaponType::VampiricAura => inventory.has_passive(PassiveType::CrimsonHeartstone),
-                    WeaponType::RunicPrism => inventory.has_passive(PassiveType::TwinPrism),
-                    WeaponType::AbyssalBeam => inventory.has_passive(PassiveType::CooldownTome),
-                    WeaponType::ChronoStasis => inventory.has_passive(PassiveType::MoonDew),
-                    WeaponType::AstralCloak => inventory.has_passive(PassiveType::TitanAegis),
-                    _ => false,
-                };
+                let has_pair = inventory.has_passive(recipe.passive);
                 let weight = if has_pair { 180.0 } else { 45.0 };
                 available.push((PerkChoice::UpgradeWeapon(bw), weight));
             }
@@ -762,6 +715,7 @@ pub fn generate_relic_choices(inventory: &BossInventory) -> Vec<PerkChoice> {
 
 fn record_perk_announcement(
     world: &mut World,
+    actor: usize,
     pos: Vec2,
     text: String,
     color: Color,
@@ -769,26 +723,26 @@ fn record_perk_announcement(
     duration: f32,
     particles: Option<(usize, f32)>,
 ) {
-    world.boss_inventory.last_chosen_perk = Some(text.clone());
-    world.boss_inventory.perk_announcement_timer = duration;
+    world.bosses[actor].boss_inventory.last_chosen_perk = Some(text.clone());
+    world.bosses[actor].boss_inventory.perk_announcement_timer = duration;
     world.add_floating_text(pos, text, color, scale);
     if let Some((count, speed)) = particles {
         world.spawn_particles(pos, count, color, speed);
     }
 }
 
-pub fn apply_perk_choice(world: &mut World, choice: PerkChoice) {
+pub fn apply_perk_choice(world: &mut World, actor: usize, choice: PerkChoice) {
     world.push_audio(crate::audio::AudioEvent::BossLevelUp);
-    let boss_pos = world.boss_pos;
+    let boss_pos = world.bosses[actor].boss_pos;
     match choice {
         PerkChoice::EvolveWeapon { from, to } => {
-            if let Some(w) = world.boss_inventory.weapons.iter_mut().find(|w| w.kind == from) {
+            if let Some(w) = world.bosses[actor].boss_inventory.weapons.iter_mut().find(|w| w.kind == from) {
                 w.kind = to;
                 w.is_evolved = true;
                 w.damage *= 1.8;
                 w.base_cooldown *= 0.7;
 
-                if !world.is_headless {
+                if world.presentation_enabled() {
                     let name = match to {
                         WeaponType::BladeSquall => "ШКВАЛ ЛЕЗВИЙ",
                         WeaponType::NetherBlaze => "ПЕКЛО ПРЕИСПОДНЕЙ",
@@ -814,6 +768,7 @@ pub fn apply_perk_choice(world: &mut World, choice: PerkChoice) {
                     };
                     record_perk_announcement(
                         world,
+                        actor,
                         boss_pos,
                         format!("ЭВОЛЮЦИЯ: {}!", name),
                         GOLD,
@@ -825,15 +780,16 @@ pub fn apply_perk_choice(world: &mut World, choice: PerkChoice) {
             }
         }
         PerkChoice::UpgradeWeapon(kind) => {
-            if let Some(w) = world.boss_inventory.weapons.iter_mut().find(|w| w.kind == kind) {
+            if let Some(w) = world.bosses[actor].boss_inventory.weapons.iter_mut().find(|w| w.kind == kind) {
                 w.level += 1;
                 w.damage += 8.0;
                 w.base_cooldown = (w.base_cooldown * 0.94).max(0.3);
                 let new_level = w.level;
 
-                if !world.is_headless {
+                if world.presentation_enabled() {
                     record_perk_announcement(
                         world,
+                        actor,
                         boss_pos,
                         format!("ОРУЖИЕ +1: {:?} (Lvl {})", kind, new_level),
                         SKYBLUE,
@@ -842,7 +798,7 @@ pub fn apply_perk_choice(world: &mut World, choice: PerkChoice) {
                         None,
                     );
                 }
-            } else if world.boss_inventory.weapons.len() < MAX_WEAPON_SLOTS {
+            } else if world.bosses[actor].boss_inventory.weapons.len() < MAX_WEAPON_SLOTS {
                 let base_cd = match kind {
                     WeaponType::FireAura => 0.8,
                     WeaponType::ArcaneScepter => 0.7,
@@ -885,7 +841,7 @@ pub fn apply_perk_choice(world: &mut World, choice: PerkChoice) {
                     WeaponType::VoidRift => 48.0,
                     _ => 25.0,
                 };
-                world.boss_inventory.weapons.push(crate::ecs::components::inventory::WeaponSlot {
+                world.bosses[actor].boss_inventory.weapons.push(crate::ecs::components::inventory::WeaponSlot {
                     kind,
                     level: 1,
                     cooldown_timer: 0.0,
@@ -895,9 +851,10 @@ pub fn apply_perk_choice(world: &mut World, choice: PerkChoice) {
                     limit_break_level: 0,
                     bonus_projectiles: 0,
                 });
-                if !world.is_headless {
+                if world.presentation_enabled() {
                     record_perk_announcement(
                         world,
+                        actor,
                         boss_pos,
                         format!("НОВОЕ ОРУЖИЕ: {:?}", kind),
                         GREEN,
@@ -909,10 +866,10 @@ pub fn apply_perk_choice(world: &mut World, choice: PerkChoice) {
             }
         }
         PerkChoice::UpgradePassive(kind) => {
-            if let Some(p) = world.boss_inventory.passives.iter_mut().find(|p| p.kind == kind) {
+            if let Some(p) = world.bosses[actor].boss_inventory.passives.iter_mut().find(|p| p.kind == kind) {
                 p.level += 1;
-            } else if world.boss_inventory.passives.len() < MAX_PASSIVE_SLOTS {
-                world.boss_inventory.passives.push(crate::ecs::components::inventory::PassiveSlot {
+            } else if world.bosses[actor].boss_inventory.passives.len() < MAX_PASSIVE_SLOTS {
+                world.bosses[actor].boss_inventory.passives.push(crate::ecs::components::inventory::PassiveSlot {
                     kind,
                     level: 1,
                 });
@@ -921,64 +878,65 @@ pub fn apply_perk_choice(world: &mut World, choice: PerkChoice) {
             // Применяем эффекты пассивки к характеристикам
             match kind {
                 PassiveType::GiantHeart => {
-                    world.boss_health.max += 250.0;
-                    world.boss_health.heal(250.0);
+                    world.bosses[actor].boss_health.max += 250.0;
+                    world.bosses[actor].boss_health.heal(250.0);
                 }
                 PassiveType::LightArmor => {
-                    world.boss_resistances.flat_armor += 4.0;
-                    world.boss_resistances.physical_res = (world.boss_resistances.physical_res + 0.06).min(0.60);
+                    world.bosses[actor].boss_resistances.flat_armor += 4.0;
+                    world.bosses[actor].boss_resistances.physical_res = (world.bosses[actor].boss_resistances.physical_res + 0.06).min(0.60);
                 }
                 PassiveType::CrimsonHeartstone => {
-                    world.boss_health.max += 150.0;
-                    world.boss_health.heal(150.0);
+                    world.bosses[actor].boss_health.max += 150.0;
+                    world.bosses[actor].boss_health.heal(150.0);
                 }
                 PassiveType::TitanAegis => {
-                    world.boss_resistances.flat_armor += 3.0;
-                    world.boss_resistances.physical_res = (world.boss_resistances.physical_res + 0.04).min(0.70);
+                    world.bosses[actor].boss_resistances.flat_armor += 3.0;
+                    world.bosses[actor].boss_resistances.physical_res = (world.bosses[actor].boss_resistances.physical_res + 0.04).min(0.70);
                 }
                 PassiveType::BlessedHeart => {
-                    world.boss_health.max += 150.0;
-                    world.boss_health.heal(150.0);
+                    world.bosses[actor].boss_health.max += 150.0;
+                    world.bosses[actor].boss_health.heal(150.0);
                 }
                 PassiveType::SolarRelic => {
-                    world.boss_resistances.fire_res = (world.boss_resistances.fire_res + 0.15).min(0.85);
-                    world.boss_resistances.holy_res = (world.boss_resistances.holy_res + 0.15).min(0.85);
+                    world.bosses[actor].boss_resistances.fire_res = (world.bosses[actor].boss_resistances.fire_res + 0.15).min(0.85);
+                    world.bosses[actor].boss_resistances.holy_res = (world.bosses[actor].boss_resistances.holy_res + 0.15).min(0.85);
                 }
                 PassiveType::RevivalPhylactery => {
-                    world.boss_resistances.flat_armor += 5.0;
+                    world.bosses[actor].boss_resistances.flat_armor += 5.0;
                 }
                 PassiveType::SporeMushroom => {
-                    world.boss_health.max += 30.0;
-                    world.boss_health.heal(50.0);
+                    world.bosses[actor].boss_health.max += 30.0;
+                    world.bosses[actor].boss_health.heal(50.0);
                 }
                 PassiveType::TwinPrism => {
-                    for w in &mut world.boss_inventory.weapons {
+                    for w in &mut world.bosses[actor].boss_inventory.weapons {
                         w.bonus_projectiles += 1;
                     }
                 }
                 PassiveType::MoonDew => {
-                    world.boss_resistances.poison_res = (world.boss_resistances.poison_res + 0.12).min(0.85);
-                    world.boss_resistances.ice_res = (world.boss_resistances.ice_res + 0.12).min(0.85);
-                    world.boss_health.heal(60.0);
+                    world.bosses[actor].boss_resistances.poison_res = (world.bosses[actor].boss_resistances.poison_res + 0.12).min(0.85);
+                    world.bosses[actor].boss_resistances.ice_res = (world.bosses[actor].boss_resistances.ice_res + 0.12).min(0.85);
+                    world.bosses[actor].boss_health.heal(60.0);
                 }
                 PassiveType::TitanBloodArmor => {
-                    world.boss_resistances.flat_armor += 3.0;
-                    world.boss_resistances.physical_res = (world.boss_resistances.physical_res + 0.05).min(0.75);
+                    world.bosses[actor].boss_resistances.flat_armor += 3.0;
+                    world.bosses[actor].boss_resistances.physical_res = (world.bosses[actor].boss_resistances.physical_res + 0.05).min(0.75);
                 }
                 PassiveType::GoldenSeal => {
-                    world.boss_inventory.magnet_radius += 35.0;
-                    world.boss_health.max += 100.0;
-                    world.boss_health.heal(100.0);
+                    world.bosses[actor].boss_inventory.magnet_radius += 35.0;
+                    world.bosses[actor].boss_health.max += 100.0;
+                    world.bosses[actor].boss_health.heal(100.0);
                 }
                 PassiveType::AbyssalCurseStone => {
-                    world.boss_inventory.xp_to_next_level = (world.boss_inventory.xp_to_next_level * 0.90).max(20.0);
+                    world.bosses[actor].boss_inventory.xp_to_next_level = (world.bosses[actor].boss_inventory.xp_to_next_level * 0.90).max(20.0);
                 }
                 _ => {}
             }
 
-            if !world.is_headless {
+            if world.presentation_enabled() {
                 record_perk_announcement(
                     world,
+                    actor,
                     boss_pos,
                     format!("ПАССИВКА: {:?}", kind),
                     VIOLET,
@@ -989,12 +947,13 @@ pub fn apply_perk_choice(world: &mut World, choice: PerkChoice) {
             }
         }
         PerkChoice::LimitBreakDamage { weapon_idx, name } => {
-            if let Some(w) = world.boss_inventory.weapons.get_mut(weapon_idx) {
+            if let Some(w) = world.bosses[actor].boss_inventory.weapons.get_mut(weapon_idx) {
                 w.limit_break_level += 1;
                 w.damage *= 1.12;
-                if !world.is_headless {
+                if world.presentation_enabled() {
                     record_perk_announcement(
                         world,
+                        actor,
                         boss_pos,
                         format!("ВОЗВЫШЕНИЕ: {} (+12% Урона)", name),
                         GOLD,
@@ -1006,12 +965,13 @@ pub fn apply_perk_choice(world: &mut World, choice: PerkChoice) {
             }
         }
         PerkChoice::LimitBreakCooldown { weapon_idx, name } => {
-            if let Some(w) = world.boss_inventory.weapons.get_mut(weapon_idx) {
+            if let Some(w) = world.bosses[actor].boss_inventory.weapons.get_mut(weapon_idx) {
                 w.limit_break_level += 1;
                 w.base_cooldown = (w.base_cooldown * 0.94).max(0.12);
-                if !world.is_headless {
+                if world.presentation_enabled() {
                     record_perk_announcement(
                         world,
+                        actor,
                         boss_pos,
                         format!("ВОЗВЫШЕНИЕ: {} (-6% КД)", name),
                         SKYBLUE,
@@ -1023,12 +983,13 @@ pub fn apply_perk_choice(world: &mut World, choice: PerkChoice) {
             }
         }
         PerkChoice::LimitBreakProjectiles { weapon_idx, name } => {
-            if let Some(w) = world.boss_inventory.weapons.get_mut(weapon_idx) {
+            if let Some(w) = world.bosses[actor].boss_inventory.weapons.get_mut(weapon_idx) {
                 w.limit_break_level += 1;
                 w.bonus_projectiles += 1;
-                if !world.is_headless {
+                if world.presentation_enabled() {
                     record_perk_announcement(
                         world,
+                        actor,
                         boss_pos,
                         format!("ВОЗВЫШЕНИЕ: {} (+1 Снаряд)", name),
                         ORANGE,
@@ -1040,11 +1001,13 @@ pub fn apply_perk_choice(world: &mut World, choice: PerkChoice) {
             }
         }
         PerkChoice::LimitBreakTitanVigor => {
-            world.boss_health.max += 160.0;
-            world.boss_health.heal(world.boss_health.max * 0.25);
-            if !world.is_headless {
+            let health = &mut world.bosses[actor].boss_health;
+            health.max += 160.0;
+            health.heal(health.max * 0.25);
+            if world.presentation_enabled() {
                 record_perk_announcement(
                     world,
+                    actor,
                     boss_pos,
                     "ВОЗВЫШЕНИЕ: Закалка Титана (+160 HP, Лечение)".to_string(),
                     GREEN,
@@ -1055,12 +1018,13 @@ pub fn apply_perk_choice(world: &mut World, choice: PerkChoice) {
             }
         }
         PerkChoice::LimitBreakAdaptiveArmor => {
-            world.boss_resistances.flat_armor += 2.0;
-            world.boss_resistances.physical_res = (world.boss_resistances.physical_res + 0.03).min(0.75);
-            world.boss_resistances.fire_res = (world.boss_resistances.fire_res + 0.03).min(0.75);
-            if !world.is_headless {
+            world.bosses[actor].boss_resistances.flat_armor += 2.0;
+            world.bosses[actor].boss_resistances.physical_res = (world.bosses[actor].boss_resistances.physical_res + 0.03).min(0.75);
+            world.bosses[actor].boss_resistances.fire_res = (world.bosses[actor].boss_resistances.fire_res + 0.03).min(0.75);
+            if world.presentation_enabled() {
                 record_perk_announcement(
                     world,
+                    actor,
                     boss_pos,
                     "ВОЗВЫШЕНИЕ: Адаптивная Броня (+2 Брони, +3% Резисты)".to_string(),
                     PURPLE,
@@ -1071,10 +1035,11 @@ pub fn apply_perk_choice(world: &mut World, choice: PerkChoice) {
             }
         }
         PerkChoice::LimitBreakPredatorSpeed => {
-            world.boss_inventory.bonus_move_speed_multiplier += 0.08;
-            if !world.is_headless {
+            world.bosses[actor].boss_inventory.bonus_move_speed_multiplier += 0.08;
+            if world.presentation_enabled() {
                 record_perk_announcement(
                     world,
+                    actor,
                     boss_pos,
                     "ВОЗВЫШЕНИЕ: Скорость Хищника (+8% Скорости бега)".to_string(),
                     YELLOW,
@@ -1094,8 +1059,8 @@ mod tests {
     #[test]
     fn test_mobs_pursue_boss_via_direct_shortest_path() {
         let mut world = World::new();
-        world.boss_pos = Vec2::new(10000.0, 8000.0);
-        world.boss_vel = Vec2::new(150.0, -100.0); // босс активно бежит
+        world.bosses[0].boss_pos = Vec2::new(10000.0, 8000.0);
+        world.bosses[0].boss_vel = Vec2::new(150.0, -100.0); // босс активно бежит
 
         // Спавним мобов разных тиров в разных направлениях
         crate::content::mobs::spawn_single_mob_at_pos(&mut world, 1, Vec2::new(10500.0, 8000.0)); // Tier 1: справа
@@ -1106,7 +1071,7 @@ mod tests {
         crate::ecs::systems::movement::update_movement(&mut world, 0.05);
 
         for mob in &world.mobs {
-            let direct_to_boss = (world.boss_pos - mob.pos).normalize();
+            let direct_to_boss = (world.bosses[0].boss_pos - mob.pos).normalize();
             let mob_heading = mob.vel.normalize_or_zero();
             let cosine = mob_heading.dot(direct_to_boss);
             assert!(
@@ -1124,11 +1089,11 @@ mod tests {
         let mut world = World::new();
         world.boss_model = crate::ai::load_trained_boss_model();
 
-        let initial_pos = world.boss_pos;
-        update_boss_ai(&mut world, 0.05);
+        let initial_pos = world.bosses[0].boss_pos;
+        update_boss_ai(&mut world, 0, 0.05);
 
         // Босс под управлением модели FL обновляет свое состояние и скорость в соответствии с политикой
-        assert!(world.boss_policy_has_cached_action);
-        assert_ne!(world.boss_pos, initial_pos);
+        assert!(world.bosses[0].boss_policy_has_cached_action);
+        assert_ne!(world.bosses[0].boss_pos, initial_pos);
     }
 }

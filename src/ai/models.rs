@@ -1,9 +1,25 @@
 use serde::{Deserialize, Serialize};
 use crate::ecs::components::inventory::{PassiveType, WeaponType};
 
-/// Версия формата фитнеса/архитектуры. Старые модели нельзя сравнивать с новыми:
-/// их fitness измерялся другой формулой, поэтому при загрузке он инвалидируется.
+/// Версия сериализуемого формата модели.
 pub const MODEL_FORMAT_VERSION: u32 = 11;
+/// Версия правил, по которым рассчитан fitness.
+pub const FITNESS_RULES_VERSION: u32 = 12;
+
+pub(super) fn invalidate_stale_fitness(fitness: &mut f32, version: u32) {
+    if version != FITNESS_RULES_VERSION || !fitness.is_finite() {
+        *fitness = f32::NEG_INFINITY;
+    }
+}
+
+fn deserialize_fitness<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<f32, D::Error> {
+    // JSON represents the unscored sentinel as null, including for a retained incumbent.
+    if deserializer.is_human_readable() {
+        Option::<f32>::deserialize(deserializer).map(|score| score.unwrap_or(f32::NEG_INFINITY))
+    } else {
+        f32::deserialize(deserializer)
+    }
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BossModel {
@@ -13,6 +29,7 @@ pub struct BossModel {
     #[serde(default)]
     pub fitness_version: u32,
     pub generation: u32,
+    #[serde(deserialize_with = "deserialize_fitness")]
     pub fitness: f32,
     pub avg_survival_time: f32,
     pub total_synapses: usize,
@@ -129,6 +146,13 @@ pub fn default_squad_weights() -> Vec<f32> {
     ]
 }
 
+impl BossModel {
+    pub(crate) const DEFAULT_MOB_REPULSION: f32 = 440.0;
+    pub(crate) const DEFAULT_GEM_ATTRACTION: f32 = 220.0;
+    pub(crate) const DEFAULT_DASH_DANGER: usize = 13;
+    pub(crate) const DEFAULT_RETREAT_HP: f32 = 0.32;
+}
+
 impl Default for BossModel {
     fn default() -> Self {
         let net = crate::ai::neural_net::NeuralNet::new();
@@ -136,19 +160,19 @@ impl Default for BossModel {
         Self {
             version: "v4.0-coevolution".to_string(),
             model_version: MODEL_FORMAT_VERSION,
-            fitness_version: MODEL_FORMAT_VERSION,
+            fitness_version: FITNESS_RULES_VERSION,
             generation: 0,
             fitness: f32::NEG_INFINITY,
             avg_survival_time: 0.0,
             total_synapses: synapses,
             neural_net: Some(net),
-            mob_repulsion_weight: 440.0,
-            gem_attraction_weight: 220.0,
+            mob_repulsion_weight: Self::DEFAULT_MOB_REPULSION,
+            gem_attraction_weight: Self::DEFAULT_GEM_ATTRACTION,
             altar_siege_aggression: 280.0,
             sniper_hunt_aggression: 320.0,
             wall_repel_weight: 560.0,
-            dash_danger_threshold: 13,
-            retreat_hp_threshold: 0.32,
+            dash_danger_threshold: Self::DEFAULT_DASH_DANGER,
+            retreat_hp_threshold: Self::DEFAULT_RETREAT_HP,
             sniper_engage_min_count: 2,
             weapon_priorities: default_weapon_priorities(),
             passive_priorities: default_passive_priorities(),
@@ -166,6 +190,7 @@ pub struct DirectorModel {
     #[serde(default)]
     pub fitness_version: u32,
     pub generation: u32,
+    #[serde(deserialize_with = "deserialize_fitness")]
     pub fitness: f32,
     pub avg_boss_kill_time: f32,
 
@@ -191,7 +216,7 @@ impl Default for DirectorModel {
         Self {
             version: "v4.0-coevolution".to_string(),
             model_version: MODEL_FORMAT_VERSION,
-            fitness_version: MODEL_FORMAT_VERSION,
+            fitness_version: FITNESS_RULES_VERSION,
             generation: 0,
             fitness: f32::NEG_INFINITY,
             avg_boss_kill_time: 0.0,

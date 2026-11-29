@@ -1,6 +1,7 @@
 use macroquad::prelude::*;
 use crate::audio::{AudioEvent, AudioManager};
 use crate::render::font::GameFonts;
+use crate::render::main_menu::MainMenu;
 use crate::render::textures::GameTextures;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,7 +50,7 @@ pub fn draw_pause_settings(
     fonts: &GameFonts,
     textures: &GameTextures,
     audio: &mut AudioManager,
-    settings: &mut crate::render::main_menu::PlayerSettings,
+    menu: &mut MainMenu,
 ) -> SettingsAction {
     let screen_w = screen_width();
     let screen_h = screen_height();
@@ -394,15 +395,11 @@ pub fn draw_pause_settings(
     let ctrl_hover = mx >= x + 18.0 && mx <= x + 18.0 + ctrl_btn_w && my >= ctrl_y && my <= ctrl_y + ctrl_btn_h;
     draw_rectangle(x + 18.0, ctrl_y, ctrl_btn_w, ctrl_btn_h, if ctrl_hover { Color::new(0.24, 0.18, 0.32, 1.0) } else { Color::new(0.10, 0.11, 0.18, 0.96) });
     draw_rectangle_lines(x + 18.0, ctrl_y, ctrl_btn_w, ctrl_btn_h, 1.2, if ctrl_hover { GOLD } else { Color::new(0.4, 0.45, 0.6, 0.8) });
-    let ctrl_label = format!("РЕЖИМ УПРАВЛЕНИЯ БОССОМ: {}  [Клик / F2]", settings.control_scheme.name_ru());
+    let ctrl_label = format!("РЕЖИМ УПРАВЛЕНИЯ БОССОМ: {}  [Клик / F2]", menu.settings.control_scheme.name_ru());
     let clw = fonts.measure_heading(&ctrl_label, 11.0).width;
     fonts.draw_heading(&ctrl_label, x + 18.0 + (ctrl_btn_w - clw) / 2.0, ctrl_y + 20.0, 11.0, if ctrl_hover { GOLD } else { WHITE });
     if is_clicked && ctrl_hover {
-        settings.control_scheme = match settings.control_scheme {
-            crate::render::main_menu::BossControlScheme::DirectKeyboard => crate::render::main_menu::BossControlScheme::MouseRts,
-            crate::render::main_menu::BossControlScheme::MouseRts => crate::render::main_menu::BossControlScheme::DirectKeyboard,
-        };
-        settings.save();
+        menu.toggle_control_scheme();
         audio.handle_event(AudioEvent::UiClick);
     }
 

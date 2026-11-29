@@ -1,5 +1,18 @@
 use crate::ecs::components::inventory::PassiveType;
 
+// Supply the rate and static UI copy from the same percentage without formatting on render.
+macro_rules! occult_prism_bonus {
+    ($percent:literal) => {
+        pub const OCCULT_PRISM_HEAL_RATIO: f32 = $percent as f32 / 100.0;
+        pub const OCCULT_PRISM_DESCRIPTION: &str = concat!(
+            "Лечит на ", stringify!($percent), "% HP, снятых прямым попаданием снаряда по мобу.",
+        );
+    };
+}
+
+occult_prism_bonus!(6);
+pub const OCCULT_PRISM_PROGRESSION: &str = "Доля лечения одинакова на всех уровнях.";
+
 pub struct PassiveDefinition {
     pub kind: PassiveType,
     pub name: &'static str,
@@ -147,7 +160,7 @@ pub fn get_passive_def(kind: PassiveType) -> PassiveDefinition {
         PassiveType::OccultPrism => PassiveDefinition {
             kind,
             name: "Оккультная Призма",
-            description: "6% вампиризма от любого урона заклинаний. Эволюция Коллапса Сверхновой.",
+            description: OCCULT_PRISM_DESCRIPTION,
         },
         PassiveType::SolarRelic => PassiveDefinition {
             kind,

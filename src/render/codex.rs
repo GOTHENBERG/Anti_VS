@@ -1,5 +1,6 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use macroquad::prelude::*;
+use crate::content::passives::{OCCULT_PRISM_DESCRIPTION, OCCULT_PRISM_PROGRESSION};
 use crate::ecs::components::inventory::{PassiveType, WeaponType};
 use crate::render::font::GameFonts;
 use crate::render::item_dossier::ItemInspectionTarget;
@@ -941,8 +942,8 @@ fn draw_tab_passives(x: f32, y: f32, w: f32, h: f32, fonts: &GameFonts, textures
         (
             PassiveType::OccultPrism,
             "15. Оккультная Призма",
-            "+25% снижение отката всех способностей, 6% вампиризм от заклинаний.",
-            "ЛЕГЕНДАРНАЯ РЕЛИКВИЯ: Безграничная магическая мощь.",
+            OCCULT_PRISM_DESCRIPTION,
+            OCCULT_PRISM_PROGRESSION,
             textures.icon_occult_prism.as_ref().or(textures.icon_jewel.as_ref()),
             VIOLET,
         ),

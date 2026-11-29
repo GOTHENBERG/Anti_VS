@@ -1,14 +1,19 @@
 use macroquad::prelude::*;
 use crate::ecs::components::inventory::WeaponType;
-use crate::ecs::world::World;
+use crate::ecs::world::{BossPlayerState, MatchView, MoveClickEffect, RenderFrame};
 use crate::render::font::GameFonts;
 use crate::render::sprites::{
-    draw_blood_altar, draw_boss, draw_environment, draw_mob_sprite, draw_obelisk,
+    draw_blood_altar, draw_boss, draw_environment, draw_mob_details, draw_mob_sprite, draw_obelisk,
     draw_projectile_sprite, draw_wall,
 };
 use crate::render::textures::GameTextures;
 
-pub fn render_world(world: &World, fonts: &GameFonts, textures: &GameTextures, cam_pos: Vec2, cam_zoom: f32) {
+const ALTAR_TIER_LABELS: [&str; 16] = [
+    "T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12", "T13", "T14", "T15", "T16",
+];
+
+pub fn render_world(frame: &RenderFrame<'_>, fonts: &GameFonts, textures: &GameTextures, cam_pos: Vec2, cam_zoom: f32) {
+    let world = &frame.state;
     let time = get_time() as f32;
 
     // Расчет границ видимой области экрана (Viewport Frustum Culling)
@@ -41,7 +46,7 @@ pub fn render_world(world: &World, fonts: &GameFonts, textures: &GameTextures, c
     );
 
     // 2. Кислотные лужи (Poison Pools) — мягкий полупрозрачный токсичный туман
-    for pool in &world.acid_pools {
+    for pool in world.acid_pools {
         if !in_view(pool.pos, pool.radius) {
             continue;
         }
@@ -82,11 +87,11 @@ pub fn render_world(world: &World, fonts: &GameFonts, textures: &GameTextures, c
     }
 
     // 2.1 Инфернальные маркеры движения мыши (RTS Click Indicator) и очередь пути
-    draw_move_click_effects(world);
+    draw_move_click_effects(&world.bosses[0], frame.effects.move_click_effects);
 
     // 3. Разрушаемые структуры (Алтари Крови, Стены, Обелиски)
     let pestilence_lvl = world.directors.first().map_or(0, |d| d.grade_pestilence);
-    for structure in &world.structures {
+    for structure in world.structures {
         let view_pad = if structure.structure_type == crate::content::structures::STRUCTURE_OBELISK { 220.0 } else { 180.0 };
         if !in_view(structure.pos, view_pad) {
             continue;
@@ -154,7 +159,7 @@ pub fn render_world(world: &World, fonts: &GameFonts, textures: &GameTextures, c
                 let altar_tier = crate::content::structures::altar_tier_from_structure_type(structure.structure_type).unwrap_or(1);
                 draw_blood_altar(structure.pos, structure.health.current, structure.health.max, altar_tier, time, textures);
                 fonts.draw_heading(
-                    &format!("T{}", altar_tier),
+                    ALTAR_TIER_LABELS[usize::from(altar_tier - 1)],
                     structure.pos.x - 10.0,
                     structure.pos.y - 54.0,
                     11.0,
@@ -172,7 +177,7 @@ pub fn render_world(world: &World, fonts: &GameFonts, textures: &GameTextures, c
     }
 
     // 4. Кристаллы душ (Soul Gems & Magnet Orbs)
-    for gem in &world.gems {
+    for gem in world.gems {
         if !in_view(gem.pos, 35.0) {
             continue;
         }
@@ -244,22 +249,26 @@ pub fn render_world(world: &World, fonts: &GameFonts, textures: &GameTextures, c
         }
     }
 
-    // 5. Отрисовка мобов со спрайтами и джазовым танцем
-    for mob in &world.mobs {
-        if !in_view(mob.pos, mob.radius + 15.0) {
-            continue;
-        }
-        draw_mob_sprite(mob, time, textures, world.boss_pos);
+    // Спрайты и тени используют один атлас. Цветные примитивы рисуются после него,
+    // чтобы каждый моб не создавал отдельные буферы для двух состояний текстуры.
+    let visible_mobs = world.mobs.iter().filter(|mob| in_view(mob.pos, mob.radius + 15.0));
+    for mob in visible_mobs.clone() {
+        draw_mob_sprite(mob, time, textures, world.bosses[0].boss_pos);
+    }
+
+    let status_sides = if zoom_clamped < 0.5 { 6 } else { 12 };
+    for mob in visible_mobs {
+        draw_mob_details(mob, time, textures, world.bosses[0].boss_pos, zoom_clamped);
 
         // Наложение статусных эффектов (заморозка, горение, яд)
         if mob.status.is_frozen() {
-            draw_circle(mob.pos.x, mob.pos.y, mob.radius + 3.0, Color::new(0.5, 0.85, 1.0, 0.4));
-            draw_circle_lines(mob.pos.x, mob.pos.y, mob.radius + 3.0, 1.5, WHITE);
+            draw_poly(mob.pos.x, mob.pos.y, status_sides, mob.radius + 3.0, 0.0, Color::new(0.5, 0.85, 1.0, 0.4));
+            draw_poly_lines(mob.pos.x, mob.pos.y, status_sides, mob.radius + 3.0, 0.0, 1.5, WHITE);
         } else if mob.status.burn_timer > 0.0 {
             let flame_pulse = (time * 15.0 + (mob.id as f32)).sin() * 2.0;
-            draw_circle_lines(mob.pos.x, mob.pos.y, mob.radius + flame_pulse, 1.5, ORANGE);
+            draw_poly_lines(mob.pos.x, mob.pos.y, status_sides, mob.radius + flame_pulse, 0.0, 1.5, ORANGE);
         } else if mob.status.poison_timer > 0.0 {
-            draw_circle_lines(mob.pos.x, mob.pos.y, mob.radius + 1.0, 1.5, LIME);
+            draw_poly_lines(mob.pos.x, mob.pos.y, status_sides, mob.radius + 1.0, 0.0, 1.5, LIME);
         }
 
         // Если это Герой (Тир 17/18) — рисуем полосу здоровья босса, обратный отсчёт до ярости или режим ярости
@@ -275,20 +284,22 @@ pub fn render_world(world: &World, fonts: &GameFonts, textures: &GameTextures, c
             draw_rectangle_lines(bar_x, bar_y, bar_w, bar_h, 1.5, GOLD);
 
             // Обратный отсчёт до ярости / Режим ярости
+            let countdown;
             let (enrage_str, enrage_col) = if mob.hero_enrage_timer > 0.0 {
-                (format!("ярость через {:.0}", mob.hero_enrage_timer.ceil()), GOLD)
+                countdown = format!("ярость через {:.0}", mob.hero_enrage_timer.ceil());
+                (countdown.as_str(), GOLD)
             } else {
                 let p = (time * 10.0).sin() * 5.0;
                 draw_circle_lines(mob.pos.x, mob.pos.y, mob.radius + 6.0 + p, 2.5, Color::new(1.0, 0.15, 0.15, 0.95));
-                ("ЯРОСТЬ!".to_string(), RED)
+                ("ЯРОСТЬ!", RED)
             };
-            let etw = fonts.measure_heading(&enrage_str, 11.0).width;
-            fonts.draw_heading(&enrage_str, mob.pos.x - etw / 2.0, bar_y - 5.0, 11.0, enrage_col);
+            let etw = fonts.measure_heading(enrage_str, 11.0).width;
+            fonts.draw_heading(enrage_str, mob.pos.x - etw / 2.0, bar_y - 5.0, 11.0, enrage_col);
         }
     }
 
     // 6. Отрисовка снарядов (с обновленными эффектами для босса и мобов)
-    for proj in &world.projectiles {
+    for proj in world.projectiles {
         if !in_view(proj.pos, proj.radius + 15.0) {
             continue;
         }
@@ -296,7 +307,7 @@ pub fn render_world(world: &World, fonts: &GameFonts, textures: &GameTextures, c
     }
 
     // 7. Луч Смерти (Death Ray)
-    if let Some((start, end, timer)) = world.death_ray_active {
+    if let Some((start, end, timer)) = world.bosses[0].death_ray_active {
         let alpha = (timer / 0.35).clamp(0.0, 1.0);
         let ray_color = Color::new(0.4, 0.8, 1.0, alpha);
         let core_color = Color::new(1.0, 1.0, 1.0, alpha);
@@ -306,7 +317,7 @@ pub fn render_world(world: &World, fonts: &GameFonts, textures: &GameTextures, c
     }
 
     // 7.1 Дуги цепных молний (TeslaCoil, StaticCore, UkuleleResonance, ChainLightning, StormGodWrath)
-    for &(start, end, timer) in &world.lightning_arcs {
+    for &(start, end, timer) in frame.effects.lightning_arcs {
         let alpha = (timer / 0.22).clamp(0.0, 1.0);
         draw_line(start.x, start.y, end.x, end.y, 4.5, Color::new(0.3, 0.8, 1.0, alpha * 0.75));
         draw_line(start.x, start.y, end.x, end.y, 2.0, Color::new(1.0, 1.0, 1.0, alpha));
@@ -319,11 +330,11 @@ pub fn render_world(world: &World, fonts: &GameFonts, textures: &GameTextures, c
     draw_soul_link(world, time);
 
     // 8. Отрисовка Босса (Соло-героя)
-    let bx = world.boss_pos.x;
-    let by = world.boss_pos.y;
+    let bx = world.bosses[0].boss_pos.x;
+    let by = world.bosses[0].boss_pos.y;
 
     // Аура медитации (если отдыхает и восстанавливается)
-    if world.boss_still_time >= 1.2 {
+    if world.bosses[0].boss_still_time >= 1.2 {
         let pulse = (time * 5.0).sin() * 6.0;
         draw_circle_lines(bx, by, 45.0 + pulse, 3.5, Color::new(0.2, 1.0, 0.4, 0.95));
         draw_circle_lines(bx, by, 65.0 + pulse * 1.5, 2.0, Color::new(0.3, 1.0, 0.5, 0.6));
@@ -331,8 +342,8 @@ pub fn render_world(world: &World, fonts: &GameFonts, textures: &GameTextures, c
     }
 
     // Аура Спорового Мицелия (Исцеляющие грибы и командная аура под ногами босса при остановке)
-    let mush_lvl = world.boss_inventory.get_passive_level(crate::ecs::components::inventory::PassiveType::SporeMushroom);
-    if world.boss_mushroom_still_time >= 0.4 && mush_lvl > 0 {
+    let mush_lvl = world.bosses[0].boss_inventory.get_passive_level(crate::ecs::components::inventory::PassiveType::SporeMushroom);
+    if world.bosses[0].boss_mushroom_still_time >= 0.4 && mush_lvl > 0 {
         let aura_radius = 160.0 + (mush_lvl as f32) * 50.0;
         let pulse = (time * 4.0).sin() * 5.0;
         let ring_radius = aura_radius + pulse;
@@ -358,8 +369,8 @@ pub fn render_world(world: &World, fonts: &GameFonts, textures: &GameTextures, c
     }
 
     // Способность: Огненная Аура / Пекло Преисподней (Fire Aura & Nether Blaze)
-    let has_fire_aura = world.boss_inventory.has_weapon(WeaponType::FireAura);
-    let has_nether_blaze = world.boss_inventory.has_weapon(WeaponType::NetherBlaze);
+    let has_fire_aura = world.bosses[0].boss_inventory.has_weapon(WeaponType::FireAura);
+    let has_nether_blaze = world.bosses[0].boss_inventory.has_weapon(WeaponType::NetherBlaze);
     if has_fire_aura || has_nether_blaze {
         let aura_radius = if has_nether_blaze { 150.0 } else { 110.0 };
         let flame_count = if has_nether_blaze { 12 } else { 8 };
@@ -382,7 +393,7 @@ pub fn render_world(world: &World, fonts: &GameFonts, textures: &GameTextures, c
     }
 
     // Способность: Ледниковая Буря (Blizzard Storm)
-    if world.boss_inventory.has_weapon(WeaponType::BlizzardStorm) {
+    if world.bosses[0].boss_inventory.has_weapon(WeaponType::BlizzardStorm) {
         let blizzard_radius = 160.0;
         let pulse = (time * 4.0).sin() * 5.0;
         draw_circle(bx, by, blizzard_radius + pulse, Color::new(0.2, 0.65, 1.0, 0.12));
@@ -398,8 +409,8 @@ pub fn render_world(world: &World, fonts: &GameFonts, textures: &GameTextures, c
     }
 
     // Эволюция: Шквал Лезвий (BladeSquall) — вращающийся вихрь клинков
-    if world.boss_inventory.has_weapon(WeaponType::BladeSquall) {
-        let blade_count = (8 + world.boss_inventory.get_twin_prism_projectiles()).min(16) as usize;
+    if world.bosses[0].boss_inventory.has_weapon(WeaponType::BladeSquall) {
+        let blade_count = (8 + world.bosses[0].boss_inventory.get_twin_prism_projectiles()).min(16) as usize;
         let radius = 78.0;
         for i in 0..blade_count {
             let angle = (time * 5.5) + (i as f32) * std::f32::consts::TAU / (blade_count as f32);
@@ -428,9 +439,9 @@ pub fn render_world(world: &World, fonts: &GameFonts, textures: &GameTextures, c
     }
 
     // Святой Молот (HolyHammer) — вращающиеся освященные молоты
-    if world.boss_inventory.has_weapon(WeaponType::HolyHammer) {
-        let extra_proj = world.boss_inventory.get_weapon(WeaponType::HolyHammer).map(|w| w.bonus_projectiles as usize).unwrap_or(0);
-        let hammer_count = (2 + extra_proj + world.boss_inventory.get_twin_prism_projectiles()).clamp(2, 6);
+    if world.bosses[0].boss_inventory.has_weapon(WeaponType::HolyHammer) {
+        let extra_proj = world.bosses[0].boss_inventory.get_weapon(WeaponType::HolyHammer).map(|w| w.bonus_projectiles as usize).unwrap_or(0);
+        let hammer_count = (2 + extra_proj + world.bosses[0].boss_inventory.get_twin_prism_projectiles()).clamp(2, 6);
         let radius = 86.0;
         for i in 0..hammer_count {
             let angle = (time * 3.8) + (i as f32) * std::f32::consts::TAU / (hammer_count as f32);
@@ -459,8 +470,8 @@ pub fn render_world(world: &World, fonts: &GameFonts, textures: &GameTextures, c
     }
 
     // Эволюция: Бастион Света (LightBastion) — вращающиеся священные щиты
-    if world.boss_inventory.has_weapon(WeaponType::LightBastion) {
-        let shield_count = (3 + world.boss_inventory.get_twin_prism_projectiles()).min(6) as usize;
+    if world.bosses[0].boss_inventory.has_weapon(WeaponType::LightBastion) {
+        let shield_count = (3 + world.bosses[0].boss_inventory.get_twin_prism_projectiles()).min(6) as usize;
         let radius = 98.0;
         for i in 0..shield_count {
             let angle = (time * 3.5) + (i as f32) * std::f32::consts::TAU / (shield_count as f32);
@@ -489,8 +500,8 @@ pub fn render_world(world: &World, fonts: &GameFonts, textures: &GameTextures, c
     }
 
     // Орбитальные Бастионы (AegisOrbiters) — защитные кристаллы-барьеры
-    if world.boss_inventory.has_weapon(WeaponType::AegisOrbiters) {
-        let bastion_count = (3 + world.boss_inventory.get_twin_prism_projectiles()).clamp(3, 7) as usize;
+    if world.bosses[0].boss_inventory.has_weapon(WeaponType::AegisOrbiters) {
+        let bastion_count = (3 + world.bosses[0].boss_inventory.get_twin_prism_projectiles()).clamp(3, 7) as usize;
         let radius = 106.0;
         for i in 0..bastion_count {
             let angle = (-time * 2.8) + (i as f32) * std::f32::consts::TAU / (bastion_count as f32);
@@ -517,8 +528,8 @@ pub fn render_world(world: &World, fonts: &GameFonts, textures: &GameTextures, c
     }
 
     // Эволюция: Несокрушимая Крепость (InvincibleBastion) — сверхпрочное силовое поле и крепости
-    if world.boss_inventory.has_weapon(WeaponType::InvincibleBastion) {
-        let bastion_count = (4 + world.boss_inventory.get_twin_prism_projectiles()).clamp(4, 8) as usize;
+    if world.bosses[0].boss_inventory.has_weapon(WeaponType::InvincibleBastion) {
+        let bastion_count = (4 + world.bosses[0].boss_inventory.get_twin_prism_projectiles()).clamp(4, 8) as usize;
         let radius = 125.0;
         let pulse = (time * 4.0).sin() * 3.0;
 
@@ -551,10 +562,10 @@ pub fn render_world(world: &World, fonts: &GameFonts, textures: &GameTextures, c
     }
 
     // Орбитальный Гримуар / Инфернальная Литургия: вращающиеся книги/скрижали
-    let has_scriptures = world.boss_inventory.has_weapon(WeaponType::SacredScriptures);
-    let has_liturgy = world.boss_inventory.has_weapon(WeaponType::InfernalLiturgy);
+    let has_scriptures = world.bosses[0].boss_inventory.has_weapon(WeaponType::SacredScriptures);
+    let has_liturgy = world.bosses[0].boss_inventory.has_weapon(WeaponType::InfernalLiturgy);
     if has_scriptures || has_liturgy {
-        let book_count = (if has_liturgy { 4 } else { 2 }) + world.boss_inventory.get_twin_prism_projectiles() as usize;
+        let book_count = (if has_liturgy { 4 } else { 2 }) + world.bosses[0].boss_inventory.get_twin_prism_projectiles() as usize;
         let radius = if has_liturgy { 114.0 } else { 90.0 };
         let book_col = if has_liturgy { ORANGE } else { GOLD };
         let speed = if has_liturgy { 5.0 } else { 4.2 };
@@ -582,9 +593,9 @@ pub fn render_world(world: &World, fonts: &GameFonts, textures: &GameTextures, c
     }
 
     // Защитный барьер Астрального Савана / Савана Кровавого Императора
-    if world.boss_inventory.astral_cloak_charges > 0 {
-        let charges = world.boss_inventory.astral_cloak_charges;
-        let is_shroud = world.boss_inventory.has_weapon(WeaponType::BloodEmperorShroud);
+    if world.bosses[0].boss_inventory.astral_cloak_charges > 0 {
+        let charges = world.bosses[0].boss_inventory.astral_cloak_charges;
+        let is_shroud = world.bosses[0].boss_inventory.has_weapon(WeaponType::BloodEmperorShroud);
         let ring_col = if is_shroud {
             Color::new(0.9, 0.15, 0.25, 0.75 + (time * 4.0).sin() * 0.2)
         } else {
@@ -596,28 +607,28 @@ pub fn render_world(world: &World, fonts: &GameFonts, textures: &GameTextures, c
     }
 
     // Тело и экипировка Босса
-    if world.boss_health.is_alive() {
+    if world.bosses[0].boss_health.is_alive() {
         draw_boss(
-            world.boss_pos,
-            world.boss_vel,
-            world.boss_facing,
-            world.boss_invulnerable_timer > 0.0,
-            world.boss_skin,
+            world.bosses[0].boss_pos,
+            world.bosses[0].boss_vel,
+            world.bosses[0].boss_facing,
+            world.bosses[0].boss_invulnerable_timer > 0.0,
+            world.bosses[0].boss_skin,
             time,
             textures,
         );
-        draw_boss_name(&world.boss_name, world.boss_pos, fonts, Color::new(0.95, 0.88, 0.68, 0.96));
+        draw_boss_name(&world.bosses[0].boss_name, world.bosses[0].boss_pos, fonts, Color::new(0.95, 0.88, 0.68, 0.96));
     } else {
         draw_downed_boss(
-            world.boss_pos,
-            world.boss_revive_progress,
-            &world.boss_name,
+            world.bosses[0].boss_pos,
+            world.bosses[0].revive_progress,
+            &world.bosses[0].boss_name,
             textures,
             fonts,
         );
     }
 
-    for player in &world.coop_bosses {
+    for player in world.bosses.others() {
         if !in_view(player.boss_pos, 72.0) {
             continue;
         }
@@ -647,7 +658,7 @@ pub fn render_world(world: &World, fonts: &GameFonts, textures: &GameTextures, c
     }
 
     // 9. Отрисовка частиц
-    for p in &world.particles {
+    for p in frame.effects.particles {
         if !in_view(p.pos, p.radius + 5.0) {
             continue;
         }
@@ -705,11 +716,11 @@ fn draw_downed_boss(pos: Vec2, revive_progress: f32, name: &str, textures: &Game
     fonts.draw_heading(&format!("ВОСКРЕШЕНИЕ {:.1}с", remaining), pos.x - 50.0, pos.y + 63.0, 10.0, SKYBLUE);
 }
 
-fn draw_move_click_effects(world: &World) {
+fn draw_move_click_effects(boss: &BossPlayerState, effects: &[MoveClickEffect]) {
     // 1. Отрисовка очереди маршрута (Shift-waypoint path)
-    if !world.boss_waypoint_queue.is_empty() {
-        let mut prev = world.boss_pos;
-        for &wp in &world.boss_waypoint_queue {
+    if !boss.waypoints.is_empty() {
+        let mut prev = boss.boss_pos;
+        for &wp in &boss.waypoints {
             draw_line(prev.x, prev.y, wp.x, wp.y, 2.0, Color::new(0.92, 0.28, 0.16, 0.45));
             draw_circle(wp.x, wp.y, 4.0, Color::new(1.0, 0.60, 0.18, 0.75));
             draw_circle_lines(wp.x, wp.y, 6.5, 1.2, Color::new(0.92, 0.22, 0.12, 0.85));
@@ -718,7 +729,7 @@ fn draw_move_click_effects(world: &World) {
     }
 
     // 2. Анимированный расплывающийся инфернальный кружок на месте клика (ПКМ RTS)
-    for eff in &world.move_click_effects {
+    for eff in effects {
         let dur = eff.duration.max(0.001);
         let progress = (1.0 - (eff.timer / dur)).clamp(0.0, 1.0); // 0.0 -> 1.0
         let fade = (eff.timer / dur).clamp(0.0, 1.0);
@@ -754,71 +765,51 @@ fn draw_move_click_effects(world: &World) {
 
 /// Отрисовка связующей Энергетической цепи (Soul Link) между живыми боссами.
 /// Кольцевая топология, электрические струны, бегущие плазменные импульсы и нити воссоединения.
-fn draw_soul_link(world: &World, time: f32) {
-    let mut alive_bosses = Vec::new();
-    if world.boss_health.is_alive() {
-        alive_bosses.push(world.boss_pos);
-    }
-    for coop in &world.coop_bosses {
-        if coop.boss_health.is_alive() {
-            alive_bosses.push(coop.boss_pos);
+fn draw_soul_link(world: &MatchView<'_>, time: f32) {
+    let ring = crate::ecs::systems::coop::SoulLinkRing::from_bosses(world.bosses);
+    for (a_slot, b_slot) in ring.edges() {
+        let a = world.bosses[a_slot].boss_pos;
+        let b = world.bosses[b_slot].boss_pos;
+        let diff = b - a;
+        let dist = diff.length();
+        if dist <= 0.01 { continue; }
+        let dir = diff / dist;
+        let normal = Vec2::new(-dir.y, dir.x);
+        let t_boost = world.soul_link_tension.clamp(0.0, 1.5);
+        let aura_w = 8.0 + t_boost * 4.0;
+        let wave_amp = 4.5 * (1.0 - t_boost * 0.4).max(0.25);
+
+        // 1. Мягкое широкое свечение (Аура Души усиливается от натяжения XPBD)
+        draw_line(a.x, a.y, b.x, b.y, aura_w, Color::new(0.15 + t_boost * 0.25, 0.70, 0.95, 0.28 + t_boost * 0.14));
+
+        // 2. Энергетический луч
+        draw_line(a.x, a.y, b.x, b.y, 3.5 + t_boost, Color::new(0.35 + t_boost * 0.3, 0.90, 1.0, 0.75));
+
+        // 3. Белый плазменный сердечник
+        draw_line(a.x, a.y, b.x, b.y, 1.5, Color::new(0.95, 1.0, 1.0, 0.95));
+
+        // 4. Волновые электрические колебания вдоль цепи (натянутая струна вибрирует с меньшей амплитудой)
+        let segments = (dist / 28.0).ceil() as usize;
+        for s in 0..segments {
+            let t1 = (s as f32) / (segments as f32);
+            let t2 = ((s + 1) as f32) / (segments as f32);
+            let p1 = a + diff * t1;
+            let p2 = a + diff * t2;
+            let wave1 = (time * 16.0 + t1 * 18.0).sin() * wave_amp;
+            let wave2 = (time * 16.0 + t2 * 18.0).sin() * wave_amp;
+            let wp1 = p1 + normal * wave1;
+            let wp2 = p2 + normal * wave2;
+            draw_line(wp1.x, wp1.y, wp2.x, wp2.y, 1.5, Color::new(0.6, 1.0, 0.85, 0.8));
         }
-    }
 
-    let n = alive_bosses.len();
-    if n >= 2 {
-        let mut links = Vec::new();
-        if n == 2 {
-            links.push((alive_bosses[0], alive_bosses[1]));
-        } else {
-            for i in 0..n {
-                let next = (i + 1) % n;
-                links.push((alive_bosses[i], alive_bosses[next]));
-            }
-        }
-
-        for (a, b) in links {
-            let diff = b - a;
-            let dist = diff.length();
-            if dist <= 0.01 { continue; }
-            let dir = diff / dist;
-            let normal = Vec2::new(-dir.y, dir.x);
-            let t_boost = world.soul_link_tension.clamp(0.0, 1.5);
-            let aura_w = 8.0 + t_boost * 4.0;
-            let wave_amp = 4.5 * (1.0 - t_boost * 0.4).max(0.25);
-
-            // 1. Мягкое широкое свечение (Аура Души усиливается от натяжения XPBD)
-            draw_line(a.x, a.y, b.x, b.y, aura_w, Color::new(0.15 + t_boost * 0.25, 0.70, 0.95, 0.28 + t_boost * 0.14));
-
-            // 2. Энергетический луч
-            draw_line(a.x, a.y, b.x, b.y, 3.5 + t_boost, Color::new(0.35 + t_boost * 0.3, 0.90, 1.0, 0.75));
-
-            // 3. Белый плазменный сердечник
-            draw_line(a.x, a.y, b.x, b.y, 1.5, Color::new(0.95, 1.0, 1.0, 0.95));
-
-            // 4. Волновые электрические колебания вдоль цепи (натянутая струна вибрирует с меньшей амплитудой)
-            let segments = (dist / 28.0).ceil() as usize;
-            for s in 0..segments {
-                let t1 = (s as f32) / (segments as f32);
-                let t2 = ((s + 1) as f32) / (segments as f32);
-                let p1 = a + diff * t1;
-                let p2 = a + diff * t2;
-                let wave1 = (time * 16.0 + t1 * 18.0).sin() * wave_amp;
-                let wave2 = (time * 16.0 + t2 * 18.0).sin() * wave_amp;
-                let wp1 = p1 + normal * wave1;
-                let wp2 = p2 + normal * wave2;
-                draw_line(wp1.x, wp1.y, wp2.x, wp2.y, 1.5, Color::new(0.6, 1.0, 0.85, 0.8));
-            }
-
-            // 5. Бегущие плазменные импульсы / руны по цепи
-            let pulse_count = 3;
-            for k in 0..pulse_count {
-                let t = (time * 0.45 + (k as f32) / (pulse_count as f32)) % 1.0;
-                let pulse_pos = a + diff * t;
-                let p_glow = (time * 8.0 + k as f32).sin() * 1.5;
-                draw_circle(pulse_pos.x, pulse_pos.y, 4.0 + p_glow, Color::new(0.9, 1.0, 1.0, 0.9));
-                draw_circle_lines(pulse_pos.x, pulse_pos.y, 7.0 + p_glow, 1.2, Color::new(0.2, 0.9, 1.0, 0.8));
-            }
+        // 5. Бегущие плазменные импульсы / руны по цепи
+        let pulse_count = 3;
+        for k in 0..pulse_count {
+            let t = (time * 0.45 + (k as f32) / (pulse_count as f32)) % 1.0;
+            let pulse_pos = a + diff * t;
+            let p_glow = (time * 8.0 + k as f32).sin() * 1.5;
+            draw_circle(pulse_pos.x, pulse_pos.y, 4.0 + p_glow, Color::new(0.9, 1.0, 1.0, 0.9));
+            draw_circle_lines(pulse_pos.x, pulse_pos.y, 7.0 + p_glow, 1.2, Color::new(0.2, 0.9, 1.0, 0.8));
         }
     }
 
@@ -826,7 +817,8 @@ fn draw_soul_link(world: &World, time: f32) {
     let check_revive = |pos: Vec2, rev_prog: f32| {
         if rev_prog > 0.0 {
             let prog = (rev_prog / crate::ecs::systems::coop::REVIVE_SECONDS).clamp(0.0, 1.0);
-            for &bp in &alive_bosses {
+            for &slot in ring.boss_slots() {
+                let bp = world.bosses[slot].boss_pos;
                 let diff = pos - bp;
                 let d = diff.length();
                 if d <= 1200.0 {
@@ -839,10 +831,10 @@ fn draw_soul_link(world: &World, time: f32) {
         }
     };
 
-    if !world.boss_health.is_alive() {
-        check_revive(world.boss_pos, world.boss_revive_progress);
+    if !world.bosses[0].boss_health.is_alive() {
+        check_revive(world.bosses[0].boss_pos, world.bosses[0].revive_progress);
     }
-    for coop in &world.coop_bosses {
+    for coop in world.bosses.others() {
         if !coop.boss_health.is_alive() {
             check_revive(coop.boss_pos, coop.revive_progress);
         }
@@ -850,8 +842,8 @@ fn draw_soul_link(world: &World, time: f32) {
 }
 
 /// Отрисовка чёрных дыр: предупреждение (1с красный круг и руна) и активный вращающийся космический вихрь
-fn draw_black_holes(world: &World, time: f32, fonts: &GameFonts) {
-    for bh in &world.black_holes {
+fn draw_black_holes(world: &MatchView<'_>, time: f32, fonts: &GameFonts) {
+    for bh in world.black_holes {
         let cp = bh.center_pos;
         if !bh.is_active {
             // 1с красное предупреждение

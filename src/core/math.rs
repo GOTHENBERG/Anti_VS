@@ -203,7 +203,16 @@ pub fn sample_weighted_without_replacement<T: Clone>(items: &[(T, f32)], k: usiz
         return Vec::new();
     }
 
-    let mut top: Vec<(f32, usize)> = Vec::with_capacity(k);
+    // Perk offers have up to three choices. Keep their rank buffer on the stack.
+    let mut stack_scores = [(0.0f32, 0); 3];
+    let mut heap_scores;
+    let top = if k <= stack_scores.len() {
+        &mut stack_scores[..k]
+    } else {
+        heap_scores = vec![(0.0, 0); k.min(items.len())];
+        heap_scores.as_mut_slice()
+    };
+    let mut filled = 0;
     for (idx, (_, weight)) in items.iter().enumerate() {
         if *weight <= 0.0 || !weight.is_finite() {
             continue;
@@ -211,9 +220,10 @@ pub fn sample_weighted_without_replacement<T: Clone>(items: &[(T, f32)], k: usiz
         let u = crate::core::rand::gen_range(1e-7f32, 1.0f32);
         let key = -u.ln() / *weight;
 
-        if top.len() < k {
-            top.push((key, idx));
-            if top.len() == k {
+        if filled < k {
+            top[filled] = (key, idx);
+            filled += 1;
+            if filled == k {
                 top.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
             }
         } else if key < top[k - 1].0 {
@@ -226,16 +236,70 @@ pub fn sample_weighted_without_replacement<T: Clone>(items: &[(T, f32)], k: usiz
         }
     }
 
-    if top.len() < k {
-        top.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    let selected = &mut top[..filled];
+    if filled < k {
+        selected.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
     }
 
-    top.into_iter().map(|(_, idx)| items[idx].0.clone()).collect()
+    selected.iter().map(|&(_, idx)| items[idx].0.clone()).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn heap_weighted_prefix<T: Clone>(items: &[(T, f32)], k: usize) -> Vec<T> {
+        if k == 0 || items.is_empty() {
+            return Vec::new();
+        }
+
+        let mut top: Vec<(f32, usize)> = Vec::with_capacity(k);
+        for (index, (_, weight)) in items.iter().enumerate() {
+            if *weight <= 0.0 || !weight.is_finite() {
+                continue;
+            }
+            let key = -crate::core::rand::gen_range(1e-7f32, 1.0).ln() / *weight;
+            if top.len() < k {
+                top.push((key, index));
+                if top.len() == k {
+                    top.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+                }
+            } else if key < top[k - 1].0 {
+                top[k - 1] = (key, index);
+                let mut position = k - 1;
+                while position > 0 && top[position].0 < top[position - 1].0 {
+                    top.swap(position, position - 1);
+                    position -= 1;
+                }
+            }
+        }
+        if top.len() < k {
+            top.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        }
+        top.into_iter().map(|(_, index)| items[index].0.clone()).collect()
+    }
+
+    #[test]
+    fn weighted_selection_preserves_heap_order_and_rng() {
+        use crate::core::{rand, random::{Pcg32, with_game_rng}};
+
+        let choices: Vec<_> = [1.0, 40.0, 180.0, 500.0, 40.0, 500.0, 0.0, f32::NAN,
+            f32::INFINITY, f32::MIN_POSITIVE / 128.0, f32::MIN_POSITIVE / 128.0, -1.0]
+            .into_iter().enumerate().collect();
+        for seed in 0..512 {
+            for k in [0, 1, 2, 3, 4, choices.len() + 1] {
+                for items in [&choices[..], &choices[..2], &[]] {
+                    let (expected, _) = with_game_rng(Pcg32::new(seed), || {
+                        (heap_weighted_prefix(items, k), rand::u32(0..u32::MAX))
+                    });
+                    let (actual, _) = with_game_rng(Pcg32::new(seed), || {
+                        (sample_weighted_without_replacement(items, k), rand::u32(0..u32::MAX))
+                    });
+                    assert_eq!(actual, expected, "seed={seed} k={k} n={}", items.len());
+                }
+            }
+        }
+    }
 
     #[test]
     fn test_calculate_lead_perpendicular_matches_analytical() {

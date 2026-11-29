@@ -1,28 +1,17 @@
 use macroquad::prelude::*;
+#[cfg(feature = "allocation-profile")]
+use crate::bench::audit_timing::{Section, scope};
 use crate::core::rand;
 use crate::ai::models::{BossModel, DirectorModel};
-use crate::ai::neural_net::{
-    DirectorActionContext,
-    INPUT_SIZE, OUT_DASH, OUT_DASH_X, OUT_DASH_Y, OUT_MOVE_MAG, OUT_MOVE_X, OUT_MOVE_Y, OUT_REST,
-};
+use crate::ai::neural_net::{DirectorActionContext, DirectorDecision};
 use crate::content::mobs::{get_squad_config, spawn_squad_in_sector};
 use crate::content::structures::{
     can_place_blood_altar, spawn_blood_altar, BLOOD_ALTAR_COST,
 };
 use crate::core::{MAP_HEIGHT, MAP_WIDTH};
-use crate::ecs::systems::director::update_director;
+use crate::core::time::{FIXED_SIM_DT, MatchRules};
+use crate::ecs::systems::tick::{self, step_match};
 use crate::ecs::world::World;
-
-/// Решение Босса, закэшированное между «мыслями»; по умолчанию обучение решает на каждом 20-Гц тике.
-/// Частоту можно понизить параметром --think-ms, не меняя частоту физики.
-#[derive(Clone, Copy, Debug)]
-struct BossAction {
-    move_dir: Vec2,
-    move_mag: f32,
-    dash: bool,
-    dash_dir: Vec2,
-    rest: bool,
-}
 
 #[derive(Clone, Debug)]
 pub struct MatchResult {
@@ -61,15 +50,13 @@ pub fn run_headless_simulation(
     boss_model: &BossModel,
     director_model: &DirectorModel,
     seed: u64,
-    max_duration_seconds: f32,
-    boss_decision_interval: f32,
+    rules: MatchRules,
 ) -> MatchResult {
     run_headless_simulation_with_boss_count(
         boss_model,
         director_model,
         seed,
-        max_duration_seconds,
-        boss_decision_interval,
+        rules,
         1,
     )
 }
@@ -78,16 +65,14 @@ pub fn run_headless_simulation_with_boss_count(
     boss_model: &BossModel,
     director_model: &DirectorModel,
     seed: u64,
-    max_duration_seconds: f32,
-    boss_decision_interval: f32,
+    rules: MatchRules,
     boss_count: usize,
 ) -> MatchResult {
     run_headless_simulation_with_frame_recorder(
         boss_model,
         director_model,
         seed,
-        max_duration_seconds,
-        boss_decision_interval,
+        rules,
         boss_count,
         |_| {},
     )
@@ -97,17 +82,16 @@ pub fn run_headless_simulation_collecting_frames(
     boss_model: &BossModel,
     director_model: &DirectorModel,
     seed: u64,
-    max_duration_seconds: f32,
-    boss_decision_interval: f32,
+    rules: MatchRules,
     boss_count: usize,
 ) -> (MatchResult, Vec<Vec<[usize; 2]>>) {
-    let mut frames = Vec::with_capacity((max_duration_seconds / 0.05) as usize);
+    let initial_capacity = rules.cap_ticks().min(MatchRules::default().cap_ticks()) as usize;
+    let mut frames = Vec::with_capacity(initial_capacity);
     let result = run_headless_simulation_with_frame_recorder(
         boss_model,
         director_model,
         seed,
-        max_duration_seconds,
-        boss_decision_interval,
+        rules,
         boss_count,
         |world| {
             let mut active = world
@@ -117,8 +101,8 @@ pub fn run_headless_simulation_collecting_frames(
                 .map(|(cx, cy)| [cx, cy])
                 .collect::<Vec<[usize; 2]>>();
             let cell_size = crate::core::spatial_grid::CELL_SIZE;
-            let bx = ((world.boss_pos.x + cell_size * 2.0) / cell_size) as usize;
-            let by = ((world.boss_pos.y + cell_size * 2.0) / cell_size) as usize;
+            let bx = ((world.bosses[0].boss_pos.x + cell_size * 2.0) / cell_size) as usize;
+            let by = ((world.bosses[0].boss_pos.y + cell_size * 2.0) / cell_size) as usize;
             if !active.contains(&[bx, by]) {
                 active.push([bx, by]);
             }
@@ -132,28 +116,60 @@ pub fn run_headless_simulation_with_frame_recorder<F>(
     boss_model: &BossModel,
     director_model: &DirectorModel,
     seed: u64,
-    max_duration_seconds: f32,
-    boss_decision_interval: f32,
+    rules: MatchRules,
     boss_count: usize,
-    mut on_frame: F,
+    on_frame: F,
 ) -> MatchResult
 where
     F: FnMut(&World),
 {
-    rand::seed(seed);
+    run_headless_simulation_inner(boss_model, director_model, seed, rules, boss_count, |_| {}, on_frame)
+}
 
-    const TICK_DT: f32 = crate::core::time::FIXED_SIM_DT; // 20 тиков на каждую виртуальную секунду
-    const DIRECTOR_PERIOD_TICKS: u32 = crate::core::time::DIRECTOR_PERIOD_TICKS; // 8 * 0.05 = 0.40 сек
+#[cfg(feature = "sensor-ablation")]
+pub(crate) fn run_headless_simulation_with_audit_setup(
+    boss_model: &BossModel,
+    director_model: &DirectorModel,
+    seed: u64,
+    rules: MatchRules,
+    boss_count: usize,
+    setup: impl FnOnce(&mut World),
+) -> MatchResult {
+    run_headless_simulation_inner(
+        boss_model,
+        director_model,
+        seed,
+        rules,
+        boss_count,
+        |world| {
+            world.run_authoritative(setup);
+            world.rebuild_spatial_grid();
+        },
+        |_| {},
+    )
+}
 
-    let mut world = World::new();
-    world.is_headless = true;
-    world.match_duration_secs = max_duration_seconds.max(TICK_DT);
-    world.boss_model = Some(boss_model.clone());
-    let boss_count = boss_count.clamp(1, 8);
+fn run_headless_simulation_inner(
+    boss_model: &BossModel,
+    director_model: &DirectorModel,
+    seed: u64,
+    rules: MatchRules,
+    boss_count: usize,
+    setup: impl FnOnce(&mut World),
+    mut on_frame: impl FnMut(&World),
+) -> MatchResult {
+    let mut world = World::seeded(seed, true);
+    world.match_rules = rules;
+    world.boss_model = Some({
+        #[cfg(feature = "allocation-profile")]
+        let _timing = scope(Section::PolicyClone);
+        boss_model.clone()
+    });
+    let boss_count = boss_count.clamp(1, crate::ecs::world::MAX_BOSSES);
     if boss_count > 1 {
         let angle = 0.0f32;
         let offset = Vec2::new(angle.cos(), angle.sin()) * 140.0;
-        world.boss_pos = Vec2::new(MAP_WIDTH * 0.5, MAP_HEIGHT * 0.5) + offset;
+        world.bosses[0].boss_pos = Vec2::new(MAP_WIDTH * 0.5, MAP_HEIGHT * 0.5) + offset;
     }
     for player_index in 1..boss_count {
         let angle = player_index as f32 * std::f32::consts::TAU / boss_count as f32;
@@ -166,12 +182,7 @@ where
         );
     }
 
-    let dt = TICK_DT;
-    let max_ticks = (max_duration_seconds.max(TICK_DT) / TICK_DT).round().max(1.0) as u32;
-    let boss_think_period_ticks = ((boss_decision_interval.max(TICK_DT)) / TICK_DT)
-        .round()
-        .max(1.0) as u32;
-    let mut sim_time = 0.0f32;
+    let dt = FIXED_SIM_DT;
     let mut altars_built = 1;
     let mut total_altar_uptime_seconds = 0.0f32;
     let mut total_meditation_time = 0.0f32;
@@ -182,91 +193,21 @@ where
     // Начальный алтарь
     spawn_blood_altar(&mut world, Vec2::new(MAP_WIDTH * 0.5 - 280.0, MAP_HEIGHT * 0.5));
     crate::content::structures::spawn_corner_obelisks(&mut world);
+    setup(&mut world);
 
-    let mut cached_action: Option<BossAction> = None;
-    let mut boss_think_ticks: u32 = boss_think_period_ticks;
-    let mut coop_cached_actions = vec![None; world.coop_bosses.len()];
-    let mut coop_think_ticks = vec![boss_think_period_ticks; world.coop_bosses.len()];
-
-    for tick in 0..max_ticks {
-        if !world.any_boss_alive() {
-            break;
-        }
-        sim_time = (tick + 1) as f32 * dt;
-
-        // 1. Тактические решения Директора (ровно каждые 8 тиков = 0.40 сек, начиная с тика 0)
-        if tick % DIRECTOR_PERIOD_TICKS == 0 {
+    while !tick::match_finished(&world) {
+        let outcome = step_match(&mut world, None, |world| {
             run_director_decision(
-                &mut world,
-                sim_time,
+                world,
+                world.game_time,
                 director_model,
                 &mut altars_built,
                 &mut mobs_spawned_by_tier,
             );
-        }
-
-        // 2. Системные обновления мира
-        update_director(&mut world, dt);
-
-        if world.boss_dash_cooldown > 0.0 {
-            world.boss_dash_cooldown = (world.boss_dash_cooldown - dt).max(0.0);
-        }
-        if world.boss_invulnerable_timer > 0.0 {
-            world.boss_invulnerable_timer = (world.boss_invulnerable_timer - dt).max(0.0);
-        }
-        world.boss_inventory.update_damage_decay(dt);
-
-        // 3. Мышление Босса и применение закэшированного действия
-        if cached_action.is_none() || boss_think_ticks >= boss_think_period_ticks {
-            boss_think_ticks = 0;
-            cached_action = Some(think_boss(&world, boss_model));
-        }
-        boss_think_ticks += 1;
-        let action = cached_action.unwrap_or(BossAction {
-            move_dir: Vec2::ZERO,
-            move_mag: 0.0,
-            dash: false,
-            dash_dir: Vec2::X,
-            rest: false,
-        });
-        let (walk_dist, dashed) = if world.boss_health.is_alive() {
-            apply_boss_action(&mut world, action, dt)
-        } else {
-            (0.0, false)
-        };
-        total_distance_walked += walk_dist;
-        if dashed {
-            total_dashes += 1;
-        }
-
-        for index in 0..world.coop_bosses.len() {
-            if !world.coop_bosses[index].boss_health.is_alive() { continue; }
-            world.swap_coop_boss_context(index);
-            if coop_cached_actions[index].is_none() || coop_think_ticks[index] >= boss_think_period_ticks {
-                coop_think_ticks[index] = 0;
-                coop_cached_actions[index] = Some(think_boss(&world, boss_model));
-            }
-            coop_think_ticks[index] += 1;
-            let coop_action = coop_cached_actions[index].unwrap_or(BossAction {
-                move_dir: Vec2::ZERO,
-                move_mag: 0.0,
-                dash: false,
-                dash_dir: Vec2::X,
-                rest: false,
-            });
-            let (walk_dist, dashed) = apply_boss_action(&mut world, coop_action, dt);
-            world.swap_coop_boss_context(index);
-            total_distance_walked += walk_dist;
-            if dashed { total_dashes += 1; }
-        }
-
-        crate::ecs::systems::coop::tick_coop_boss_timers(&mut world, dt);
-        crate::ecs::systems::coop::update_all_boss_effects(&mut world, dt);
-        if world.boss_still_time >= 1.2 {
-            total_meditation_time += dt;
-        }
-        total_meditation_time += world.coop_bosses.iter().filter(|p| p.boss_still_time >= 1.2).count() as f32 * dt;
-        crate::ecs::systems::coop::update_post_effects_tick(&mut world, dt);
+        }).expect("headless match is not paused");
+        total_distance_walked += outcome.distance_walked;
+        total_dashes += outcome.dashes;
+        total_meditation_time += outcome.meditating_bosses as f32 * dt;
         on_frame(&world);
 
         // Учитываем только алтари: стены и обелиски не должны раздувать награду за uptime.
@@ -280,11 +221,11 @@ where
     }
 
     let boss_won = world.any_boss_alive();
-    let living_bosses = (if world.boss_health.is_alive() { 1 } else { 0 })
-        + world.coop_bosses.iter().filter(|player| player.boss_health.is_alive()).count();
+    let living_bosses = (if world.bosses[0].boss_health.is_alive() { 1 } else { 0 })
+        + world.bosses.others().iter().filter(|player| player.boss_health.is_alive()).count();
     let total_bosses = world.boss_player_count();
-    let total_levels = world.boss_inventory.level as usize
-        + world.coop_bosses.iter().map(|player| player.boss_inventory.level as usize).sum::<usize>();
+    let total_levels = world.bosses[0].boss_inventory.level as usize
+        + world.bosses.others().iter().map(|player| player.boss_inventory.level as usize).sum::<usize>();
     let final_level = (total_levels / world.boss_player_count()) as u32;
     let dmg_to_boss = world.total_damage_dealt_to_boss;
     let (director_grades, points_spent, points_unspent) = world
@@ -298,14 +239,14 @@ where
             )
         })
         .unwrap_or(((0, 0, 0), 0.0, 0.0));
-    let final_weapons = world.boss_inventory.weapons.iter().map(|w| (w.kind, w.level)).collect();
-    let final_passives = world.boss_inventory.passives.iter().map(|p| (p.kind, p.level)).collect();
+    let final_weapons = world.bosses[0].boss_inventory.weapons.iter().map(|w| (w.kind, w.level)).collect();
+    let final_passives = world.bosses[0].boss_inventory.passives.iter().map(|p| (p.kind, p.level)).collect();
     MatchResult {
-        survival_time: sim_time,
+        survival_time: world.game_time,
         boss_level: final_level,
         boss_won,
         damage_dealt_to_boss: dmg_to_boss,
-        boss_max_health: world.boss_health.max + world.coop_bosses.iter().map(|player| player.boss_health.max).sum::<f32>(),
+        boss_max_health: world.bosses[0].boss_health.max + world.bosses.others().iter().map(|player| player.boss_health.max).sum::<f32>(),
         altars_built,
         altars_destroyed: world.boss_altars_destroyed_total,
         obelisks_deactivated: world.boss_obelisks_deactivated_total,
@@ -317,102 +258,13 @@ where
         total_meditation_time,
         distance_walked: total_distance_walked,
         boss_dashes: total_dashes,
-        boss_damage_stats: world.boss_inventory.damage_stats.clone(),
+        boss_damage_stats: world.bosses[0].boss_inventory.damage_stats.clone(),
         final_weapons,
         final_passives,
         living_bosses,
         total_bosses,
-        match_cap: max_duration_seconds,
+        match_cap: rules.cap_seconds(),
         seed,
-    }
-}
-
-/// Прямой проход сети Босса с новой семантикой 7 выходов.
-fn think_boss(world: &World, model: &BossModel) -> BossAction {
-    if let Some(ref net) = model.neural_net {
-        let obs: [f32; INPUT_SIZE] = crate::ai::sensors::extract_boss_observations(world);
-        let out = net.forward(&obs);
-
-        let intent = Vec2::new(out[OUT_MOVE_X], out[OUT_MOVE_Y]);
-        let len_sq = intent.length_squared();
-        let move_dir = if len_sq > 0.0025 { intent / len_sq.sqrt() } else { Vec2::ZERO };
-        let rest = out[OUT_REST] > 0.5;
-        let move_mag = if rest { 0.0 } else { out[OUT_MOVE_MAG].clamp(0.0, 1.0) };
-
-        let dash_raw = Vec2::new(out[OUT_DASH_X], out[OUT_DASH_Y]);
-        let dash_dir = if dash_raw.length_squared() > 0.04 {
-            dash_raw.normalize()
-        } else if move_dir.length_squared() > 0.5 {
-            move_dir
-        } else {
-            Vec2::X
-        };
-
-        BossAction {
-            move_dir,
-            move_mag,
-            dash: out[OUT_DASH] > 0.5,
-            dash_dir,
-            rest,
-        }
-    } else {
-        // Fallback: простая эвристика выживания для моделей без нейросети.
-        let boss_pos = world.boss_pos;
-        let mut dir = Vec2::ZERO;
-        let mut buf: Vec<usize> = Vec::with_capacity(64);
-        world.spatial_grid.query_nearby_into(boss_pos, 220.0, &mut buf);
-        for idx in buf.iter().copied() {
-            if let Some(mob) = world.mobs.get(idx) {
-                if !mob.health.is_alive() {
-                    continue;
-                }
-                let diff = boss_pos - mob.pos;
-                let dist = diff.length().max(1.0);
-                if dist < 220.0 {
-                    dir += diff / dist * (1.0 - dist / 220.0) * 3.0;
-                }
-            }
-        }
-        let center = Vec2::new(MAP_WIDTH * 0.5, MAP_HEIGHT * 0.5);
-        let to_center = center - boss_pos;
-        if to_center.length_squared() > 1.0 {
-            dir += to_center.normalize() * 0.4;
-        }
-        let move_dir = if dir.length_squared() > 0.01 { dir.normalize() } else { Vec2::ZERO };
-        BossAction {
-            move_dir,
-            move_mag: 1.0,
-            dash: false,
-            dash_dir: move_dir,
-            rest: false,
-        }
-    }
-}
-
-/// Применяет действие Босса к миру. Полностью совпадает с рантаймом boss_ai.rs.
-fn apply_boss_action(world: &mut World, action: BossAction, dt: f32) -> (f32, bool) {
-    let map_w = MAP_WIDTH;
-    let map_h = MAP_HEIGHT;
-
-    if action.dash && world.boss_dash_cooldown <= 0.0 {
-        crate::ecs::systems::boss_ai::resolve_boss_dash(world, action.dash_dir);
-        (0.0, true)
-    } else {
-        let desired_vel = if action.rest {
-            Vec2::ZERO
-        } else {
-            action.move_dir
-                * world.boss_inventory.get_movement_speed(160.0)
-                * action.move_mag.clamp(0.0, 1.0)
-        };
-
-        let prev_pos = world.boss_pos;
-        world.boss_vel = desired_vel;
-        world.boss_pos += desired_vel * dt;
-        world.boss_pos.x = world.boss_pos.x.clamp(35.0, map_w - 35.0);
-        world.boss_pos.y = world.boss_pos.y.clamp(35.0, map_h - 35.0);
-
-        (prev_pos.distance(world.boss_pos), false)
     }
 }
 
@@ -430,102 +282,111 @@ fn run_director_decision(
         let ctx = build_director_context(world);
         let decision = net.forward(&obs, &ctx);
 
-        // 1. Постройка Алтаря Крови: использует выбранную нейросетью позицию слота (altar_target_pos)
-        if decision.should_build_altar {
-            let target_pos = decision.altar_target_pos;
-            if can_place_blood_altar(world, target_pos) {
-                let altar_tier = decision.altar_tier;
-                let altar_cost = crate::content::structures::altar_cost(altar_tier);
-                let altar_cd = crate::content::structures::altar_cooldown(altar_tier);
-                let spent = world
+        apply_neural_director_decision(world, decision, altars_built, mobs_spawned_by_tier);
+    } else {
+        run_director_fallback(world, model, altars_built, mobs_spawned_by_tier);
+    }
+}
+
+fn apply_neural_director_decision(
+    world: &mut World,
+    decision: DirectorDecision,
+    altars_built: &mut usize,
+    mobs_spawned_by_tier: &mut [usize; 16],
+) {
+    // 1. Постройка Алтаря Крови: использует выбранную нейросетью позицию слота (altar_target_pos)
+    if decision.should_build_altar {
+        let target_pos = decision.altar_target_pos;
+        if can_place_blood_altar(world, target_pos) {
+            let altar_tier = decision.altar_tier;
+            let altar_cost = crate::content::structures::altar_cost(altar_tier);
+            let altar_cd = crate::content::structures::altar_cooldown(altar_tier);
+            let spent = world
+                .directors
+                .first_mut()
+                .map(|d| {
+                    if d.altar_cooldown_for_tier(altar_tier) <= 0.0 && d.spend_points(altar_cost) {
+                        d.set_altar_cooldown_for_tier(altar_tier, altar_cd);
+                        true
+                    } else {
+                        false
+                    }
+                })
+                .unwrap_or(false);
+
+            if spent && crate::content::structures::try_spawn_tier_altar(world, target_pos, altar_tier) {
+                *altars_built += 1;
+            }
+        }
+    }
+
+    // 2. Единая экономическая голова
+    match decision.target_action {
+        0 => {}
+        1..=16 => {
+            let tier = decision.target_action as u8;
+            let config = get_squad_config(tier);
+            let can_spawn = world.directors.first().map_or(false, |d| {
+                d.total_points_spent >= config.unlock_spent_threshold
+                    && d.points >= config.cost
+                    && d.squad_cooldowns[(tier - 1) as usize] <= 0.0
+            });
+            if can_spawn {
+                let paid = world
                     .directors
                     .first_mut()
                     .map(|d| {
-                        if d.altar_cooldown_for_tier(altar_tier) <= 0.0 && d.spend_points(altar_cost) {
-                            d.set_altar_cooldown_for_tier(altar_tier, altar_cd);
+                        if d.spend_points(config.cost) {
+                            d.time_since_last_spawn = 0.0;
+                            d.squad_cooldowns[(tier - 1) as usize] = config.cooldown;
                             true
                         } else {
                             false
                         }
                     })
                     .unwrap_or(false);
-
-                if spent && crate::content::structures::try_spawn_tier_altar(world, target_pos, altar_tier) {
-                    *altars_built += 1;
+                if paid {
+                    spawn_squad_in_sector(world, tier, decision.spawn_sector);
+                    mobs_spawned_by_tier[(tier - 1) as usize] += config.count * world.living_boss_count();
                 }
             }
         }
-
-        // 2. Единая экономическая голова
-        match decision.target_action {
-            0 => {}
-            1..=16 => {
-                let tier = decision.target_action as u8;
-                let config = get_squad_config(tier);
-                let can_spawn = world.directors.first().map_or(false, |d| {
-                    d.total_points_spent >= config.unlock_spent_threshold
-                        && d.points >= config.cost
-                        && d.squad_cooldowns[(tier - 1) as usize] <= 0.0
-                });
-                if can_spawn {
-                    let paid = world
-                        .directors
-                        .first_mut()
-                        .map(|d| {
-                            if d.spend_points(config.cost) {
-                                d.time_since_last_spawn = 0.0;
-                                d.squad_cooldowns[(tier - 1) as usize] = config.cooldown;
-                                true
-                            } else {
-                                false
-                            }
-                        })
-                        .unwrap_or(false);
-                    if paid {
-                        spawn_squad_in_sector(world, tier, decision.spawn_sector);
-                        mobs_spawned_by_tier[(tier - 1) as usize] += config.count * world.living_boss_count();
+        17 => {
+            if let Some(director) = world.directors.first_mut() {
+                if director.grade_fury < crate::ecs::world::MAX_DIRECTOR_GRADE {
+                    let cost = 100.0 * (director.grade_fury as f32 + 1.0);
+                    if director.spend_points(cost) {
+                        director.grade_fury += 1;
                     }
                 }
             }
-            17 => {
-                if let Some(director) = world.directors.first_mut() {
-                    if director.grade_fury < crate::ecs::world::MAX_DIRECTOR_GRADE {
-                        let cost = 100.0 * (director.grade_fury as f32 + 1.0);
-                        if director.spend_points(cost) {
-                            director.grade_fury += 1;
-                        }
-                    }
-                }
-            }
-            18 => {
-                let mut upgraded = false;
-                if let Some(director) = world.directors.first_mut() {
-                    if director.grade_carapace < crate::ecs::world::MAX_DIRECTOR_GRADE {
-                        let cost = 120.0 * (director.grade_carapace as f32 + 1.0);
-                        if director.spend_points(cost) {
-                            director.grade_carapace += 1;
-                            upgraded = true;
-                        }
-                    }
-                }
-                if upgraded {
-                    crate::content::structures::upgrade_structure_carapace(world, 1);
-                }
-            }
-            19 => {
-                if let Some(director) = world.directors.first_mut() {
-                    if director.grade_pestilence < crate::ecs::world::MAX_DIRECTOR_GRADE {
-                        let cost = 150.0 * (director.grade_pestilence as f32 + 1.0);
-                        if director.spend_points(cost) {
-                            director.grade_pestilence += 1;
-                        }
-                    }
-                }
-            }
-            _ => {}
         }
-    } else {
-        run_director_fallback(world, model, altars_built, mobs_spawned_by_tier);
+        18 => {
+            let mut upgraded = false;
+            if let Some(director) = world.directors.first_mut() {
+                if director.grade_carapace < crate::ecs::world::MAX_DIRECTOR_GRADE {
+                    let cost = 120.0 * (director.grade_carapace as f32 + 1.0);
+                    if director.spend_points(cost) {
+                        director.grade_carapace += 1;
+                        upgraded = true;
+                    }
+                }
+            }
+            if upgraded {
+                crate::content::structures::upgrade_structure_carapace(world, 1);
+            }
+        }
+        19 => {
+            if let Some(director) = world.directors.first_mut() {
+                if director.grade_pestilence < crate::ecs::world::MAX_DIRECTOR_GRADE {
+                    let cost = 150.0 * (director.grade_pestilence as f32 + 1.0);
+                    if director.spend_points(cost) {
+                        director.grade_pestilence += 1;
+                    }
+                }
+            }
+        }
+        _ => {}
     }
 }
 
@@ -585,7 +446,7 @@ fn run_director_fallback(
         for _ in 0..8 {
             let angle = rand::gen_range(0.0, std::f32::consts::TAU);
             let dist = rand::gen_range(350.0, 750.0);
-            let candidate = (world.boss_pos
+            let candidate = (world.bosses[0].boss_pos
                 + Vec2::new(angle.cos() * dist, angle.sin() * dist))
             .clamp(Vec2::new(60.0, 60.0), Vec2::new(MAP_WIDTH - 60.0, MAP_HEIGHT - 60.0));
             if can_place_blood_altar(world, candidate) {
@@ -697,7 +558,311 @@ fn run_director_fallback(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai::neural_net::BOSS_TRAINING_DECISION_INTERVAL;
+    use crate::ai::neural_net::DirectorBrainNet;
+    use crate::content::structures::{altar_cooldown, altar_cost, spawn_tier_altar, try_spawn_tier_altar};
+    use crate::ecs::world::MAX_DIRECTOR_GRADE;
+
+    // Positive logits select the requested action when the production mask allows it.
+    fn force_director_preference(economy_action: usize, altar_tier: Option<u8>) -> DirectorModel {
+        let mut model = DirectorModel::default();
+        let net = model.neural_net.as_mut().unwrap();
+        net.decay(1.0);
+        net.b_econ.fill(-8.0);
+        net.b_econ[0] = 0.0;
+        net.b_econ[economy_action] = 8.0;
+        net.b_altar[0] = if altar_tier.is_some() { 8.0 } else { -8.0 };
+        if let Some(tier) = altar_tier {
+            net.b_altar[3 + usize::from(tier - 1)] = 8.0;
+        }
+        model
+    }
+
+    fn forecast(world: &World, model: &DirectorModel) -> DirectorDecision {
+        model.neural_net.as_ref().unwrap().forward(
+            &crate::ai::sensors::extract_director_observations(world, world.game_time),
+            &build_director_context(world),
+        )
+    }
+
+    fn commit(world: &mut World, decision: DirectorDecision) -> (usize, [usize; 16]) {
+        let mut altars = 0;
+        let mut spawned = [0; 16];
+        world.run_authoritative(|world| {
+            apply_neural_director_decision(world, decision, &mut altars, &mut spawned);
+        });
+        (altars, spawned)
+    }
+
+    #[test]
+    fn director_mask_matches_squad_commit_at_price_unlock_and_cooldown_boundaries() {
+        for tier in 1..=16u8 {
+            let config = get_squad_config(tier);
+            let index = usize::from(tier - 1);
+            let action = usize::from(tier);
+            let model = force_director_preference(action, None);
+            let price = config.cost;
+            let unlock = config.unlock_spent_threshold;
+            for (points, spent, cooldown, expected) in [
+                (price, unlock, 0.0, true),
+                (price - 0.5, unlock, 0.0, false),
+                (price, unlock, FIXED_SIM_DT, false),
+                (price, (unlock - 1.0).max(0.0), 0.0, unlock == 0.0),
+            ] {
+                let mut world = World::seeded(53, true);
+                let d = &mut world.directors[0];
+                d.points = points;
+                d.total_points_spent = spent;
+                d.squad_cooldowns[index] = cooldown;
+                let income = d.income_rate;
+                let policy = forecast(&world, &model);
+                assert_eq!(policy.target_action, if expected { action } else { 0 }, "tier {tier}");
+                let (altars, spawned) = commit(&mut world, DirectorDecision {
+                    target_action: action, ..policy
+                });
+                let paid = if expected { price } else { 0.0 };
+                let d = &world.directors[0];
+                assert_eq!(altars, 0);
+                assert_eq!(spawned[index], if expected { config.count } else { 0 });
+                assert_eq!(world.mobs.len(), spawned[index]);
+                assert_eq!(d.points, points - paid);
+                assert_eq!(d.total_points_spent, spent + paid);
+                assert_eq!(d.income_rate, income + paid * 0.02);
+                assert_eq!(d.squad_cooldowns[index], if expected { config.cooldown } else { cooldown });
+            }
+        }
+    }
+
+    #[test]
+    fn director_mask_matches_grade_commit_at_price_and_cap_boundaries() {
+        for (index, price_per_grade) in [100.0, 120.0, 150.0].into_iter().enumerate() {
+            let action = 17 + index;
+            let model = force_director_preference(action, None);
+            for (grade, points, expected) in [
+                (0, price_per_grade, true),
+                (0, price_per_grade - 0.5, false),
+                (MAX_DIRECTOR_GRADE - 1, price_per_grade * MAX_DIRECTOR_GRADE as f32, true),
+                (MAX_DIRECTOR_GRADE, price_per_grade * (MAX_DIRECTOR_GRADE + 1) as f32, false),
+            ] {
+                let mut world = World::seeded(54, true);
+                let d = &mut world.directors[0];
+                d.points = points;
+                let grades = [&mut d.grade_fury, &mut d.grade_carapace, &mut d.grade_pestilence];
+                *grades.into_iter().nth(index).unwrap() = grade;
+                let policy = forecast(&world, &model);
+                assert_eq!(policy.target_action, if expected { action } else { 0 });
+                assert_eq!(commit(&mut world, DirectorDecision { target_action: action, ..policy }), (0, [0; 16]));
+                let d = &world.directors[0];
+                let mut expected_grades = [0; 3];
+                expected_grades[index] = grade + u32::from(expected);
+                assert_eq!([d.grade_fury, d.grade_carapace, d.grade_pestilence], expected_grades);
+                assert_eq!(d.points, if expected { 0.0 } else { points });
+            }
+        }
+    }
+
+    #[test]
+    fn director_mask_matches_altar_commit_at_price_and_cooldown_boundaries() {
+        for tier in 1..=16u8 {
+            let model = force_director_preference(0, Some(tier));
+            let cost = altar_cost(tier);
+            for (points, cooldown, expected) in [
+                (cost, 0.0, true), (cost - 0.5, 0.0, false), (cost, FIXED_SIM_DT, false),
+            ] {
+                let mut world = World::seeded(55, true);
+                let d = &mut world.directors[0];
+                d.points = points;
+                for blocked in 1..=16u8 {
+                    d.set_altar_cooldown_for_tier(blocked, 2.0);
+                }
+                d.set_altar_cooldown_for_tier(tier, cooldown);
+                let policy = forecast(&world, &model);
+                assert_eq!(policy.should_build_altar, expected, "tier {tier}");
+                if expected {
+                    assert_eq!(policy.altar_tier, tier);
+                }
+                let pos = policy.altar_target_pos;
+                let structure_count = world.structures.len();
+                let (built, _) = commit(&mut world, DirectorDecision {
+                    should_build_altar: true, altar_tier: tier, ..policy
+                });
+                let d = &world.directors[0];
+                assert_eq!(built, usize::from(expected));
+                assert_eq!(world.structures.len(), structure_count + built);
+                if expected {
+                    let structure = world.structures.last().unwrap();
+                    assert_eq!(structure.pos, pos);
+                    assert_eq!(crate::content::structures::altar_tier_from_structure_type(structure.structure_type), Some(tier));
+                }
+                assert_eq!(d.points, if expected { 0.0 } else { points });
+                assert_eq!(d.altar_cooldown_for_tier(tier), if expected { altar_cooldown(tier) } else { cooldown });
+            }
+        }
+    }
+
+    #[test]
+    fn director_mask_matches_shared_geometry_and_retargets_when_preferred_slot_is_blocked() {
+        let mut world = World::seeded(56, true);
+        world.structures.clear();
+        for slot in 0..25 {
+            let pos = DirectorBrainNet::altar_slot_position(slot);
+            assert!(build_director_context(&world).valid_altar_slots[slot]);
+            assert!(try_spawn_tier_altar(&mut world, pos, 1));
+            assert!(!build_director_context(&world).valid_altar_slots[slot]);
+            assert!(!try_spawn_tier_altar(&mut world, pos, 1));
+        }
+
+        world.directors[0].points = altar_cost(1);
+        let model = force_director_preference(0, Some(1));
+        let policy = forecast(&world, &model);
+        assert!(!policy.should_build_altar);
+        assert_eq!(policy.altar_target_pos, DirectorBrainNet::altar_slot_position(12));
+        let (built, _) = commit(&mut world, DirectorDecision { should_build_altar: true, ..policy });
+        assert_eq!(built, 0);
+        assert_eq!(world.directors[0].points, altar_cost(1));
+        let economical = forecast(&world, &force_director_preference(1, Some(1)));
+        assert!(!economical.should_build_altar);
+        assert_eq!(economical.target_action, 1, "an invalid altar cannot reserve budget");
+
+        world.structures[0].health.current = 0.0;
+        world.structures[6].health.current = 0.0;
+        let mask = build_director_context(&world).valid_altar_slots;
+        assert_eq!(mask, std::array::from_fn(|slot| slot == 0 || slot == 6));
+        let policy = forecast(&world, &model);
+        assert!(policy.should_build_altar);
+        assert_eq!(policy.altar_target_pos, DirectorBrainNet::altar_slot_position(6));
+        assert_eq!(commit(&mut world, policy).0, 1);
+    }
+
+    #[test]
+    fn director_mask_matches_post_altar_budget_for_squads_and_upgrades() {
+        let altar = altar_cost(1);
+        for action in [1, 8, 16, 17, 18, 19] {
+            let model = force_director_preference(action, Some(1));
+            let (cost, unlock) = match action {
+                1..=16 => {
+                    let config = get_squad_config(action as u8);
+                    (config.cost, config.unlock_spent_threshold)
+                }
+                upgrade => ([100.0, 120.0, 150.0][upgrade - 17], 0.0),
+            };
+            for buffer in [0.0, 0.5] {
+                let mut world = World::seeded(57, true);
+                let points = altar + cost - buffer;
+                world.directors[0].points = points;
+                world.directors[0].total_points_spent = unlock;
+                let policy = forecast(&world, &model);
+                assert!(policy.should_build_altar);
+                assert_eq!(policy.altar_tier, 1);
+                assert_eq!(policy.target_action, if buffer == 0.0 { action } else { 0 });
+                assert_eq!(commit(&mut world, DirectorDecision { target_action: action, ..policy }).0, 1);
+                let charged = if buffer == 0.0 { altar + cost } else { altar };
+                assert_eq!(world.directors[0].points, points - charged);
+                assert_eq!(world.directors[0].total_points_spent, unlock + charged);
+            }
+        }
+    }
+
+    #[test]
+    fn director_mask_audits_unlock_crossed_by_the_same_decisions_altar() {
+        for tier in 2..=16u8 {
+            let mut world = World::seeded(58, true);
+            let squad = get_squad_config(tier);
+            let d = &mut world.directors[0];
+            d.points = squad.cost + altar_cost(1);
+            d.total_points_spent = squad.unlock_spent_threshold - altar_cost(1);
+            let policy = forecast(&world, &force_director_preference(usize::from(tier), Some(1)));
+            assert!(policy.should_build_altar);
+            assert_eq!(policy.altar_tier, 1);
+            // The v12 mask uses spent before the altar. The commit uses spent after it.
+            assert_eq!(policy.target_action, 0, "tier {tier}");
+            let (built, spawned) = commit(&mut world, DirectorDecision {
+                target_action: usize::from(tier), ..policy
+            });
+            assert_eq!(built, 1);
+            assert_eq!(spawned[usize::from(tier - 1)], squad.count);
+            assert_eq!(world.directors[0].points, 0.0);
+            assert_eq!(world.directors[0].total_points_spent, squad.unlock_spent_threshold + squad.cost);
+        }
+
+        let mut world = World::seeded(58, true);
+        let squad = get_squad_config(2);
+        world.directors[0].points = squad.cost + altar_cost(1);
+        world.directors[0].total_points_spent = squad.unlock_spent_threshold - altar_cost(1);
+        let mut fallback = DirectorModel::default();
+        fallback.neural_net = None;
+        fallback.altar_build_priority = 1.0;
+        fallback.squad_spawn_weights.fill(0.0);
+        fallback.squad_spawn_weights[1] = 1.0;
+        let mut built = 0;
+        let mut spawned = [0; 16];
+        world.run_authoritative(|world| {
+            run_director_decision(world, 0.0, &fallback, &mut built, &mut spawned);
+        });
+        assert_eq!(built, 1);
+        assert_eq!(spawned, [0; 16], "the fallback also checks spent before the altar");
+        assert_eq!(world.directors[0].total_points_spent, squad.unlock_spent_threshold);
+        assert_eq!(world.directors[0].points, squad.cost);
+    }
+
+    #[test]
+    fn director_mask_audits_manual_squad_command_when_ai_disallows_it() {
+        use crate::protocol::commands::Command;
+
+        let tier = 2;
+        let squad = get_squad_config(tier);
+        let mut world = World::seeded(58, true);
+        let d = &mut world.directors[0];
+        d.points = squad.cost;
+        d.total_points_spent = 0.0;
+        d.squad_cooldowns[usize::from(tier - 1)] = FIXED_SIM_DT;
+        let director_id = d.id;
+        let model = force_director_preference(usize::from(tier), None);
+        assert_eq!(forecast(&world, &model).target_action, 0);
+
+        crate::execute_command(&mut world, Command::SpawnSquadMax { director_id, tier });
+        assert!(world.mobs.is_empty());
+        assert_eq!(world.directors[0].points, squad.cost, "bulk command checks unlock");
+
+        // The manual command charges the price. The caller UI gates the unlock.
+        crate::execute_command(&mut world, Command::SpawnSquad { director_id, tier });
+        assert_eq!(world.mobs.len(), squad.count);
+        assert_eq!(world.directors[0].points, 0.0);
+        assert_eq!(world.directors[0].squad_cooldowns[usize::from(tier - 1)], FIXED_SIM_DT);
+    }
+
+    #[test]
+    fn director_mask_sees_income_and_expired_cooldown_before_deciding() {
+        let model = force_director_preference(1, None);
+        let squad = get_squad_config(1);
+        let outcomes = [false, true].map(|runtime| {
+            let mut world = World::seeded(59, true);
+            spawn_tier_altar(&mut world, Vec2::splat(500.0), 1);
+            let d = &mut world.directors[0];
+            d.points = squad.cost - d.income_rate - 3.0;
+            d.income_timer = 2.0 - FIXED_SIM_DT;
+            d.squad_cooldowns[0] = FIXED_SIM_DT;
+            assert_eq!(forecast(&world, &model).target_action, 0);
+            let mut decisions = 0;
+            step_match(&mut world, None, |world| {
+                decisions += 1;
+                assert_eq!(world.directors[0].squad_cooldowns[0], 0.0);
+                assert_eq!(world.directors[0].points, squad.cost);
+                assert_eq!(forecast(world, &model).target_action, 1);
+                if runtime {
+                    update_director_policy(world, world.game_time, &model);
+                } else {
+                    run_director_decision(world, world.game_time, &model, &mut 0, &mut [0; 16]);
+                }
+            }).unwrap();
+            assert_eq!(decisions, 1);
+            assert_eq!(world.directors[0].points, 0.0);
+            assert_eq!(world.directors[0].squad_cooldowns[0], squad.cooldown);
+            assert_eq!(world.directors[0].total_mobs_spawned, squad.count);
+            let ids_and_positions = world.mobs.iter().map(|mob| (mob.id, mob.pos)).collect::<Vec<_>>();
+            (ids_and_positions, world.simulation_rng_preview())
+        });
+        assert_eq!(outcomes[0], outcomes[1]);
+    }
 
     #[test]
     fn deterministic_seed_reproducible() {
@@ -708,15 +873,13 @@ mod tests {
             &boss,
             &director,
             42,
-            30.0,
-            BOSS_TRAINING_DECISION_INTERVAL,
+            MatchRules::with_cap_seconds(30.0),
         );
         let b = run_headless_simulation(
             &boss,
             &director,
             42,
-            30.0,
-            BOSS_TRAINING_DECISION_INTERVAL,
+            MatchRules::with_cap_seconds(30.0),
         );
 
         assert_eq!(a.survival_time.to_bits(), b.survival_time.to_bits());
@@ -741,13 +904,13 @@ mod tests {
 
         let mut world_sim = World::new();
         world_sim.is_headless = true;
-        world_sim.boss_pos = Vec2::new(500.0, 500.0);
-        world_sim.boss_facing = Vec2::X;
+        world_sim.bosses[0].boss_pos = Vec2::new(500.0, 500.0);
+        world_sim.bosses[0].boss_facing = Vec2::X;
 
         let mut world_runtime = World::new();
         world_runtime.is_headless = true;
-        world_runtime.boss_pos = Vec2::new(500.0, 500.0);
-        world_runtime.boss_facing = Vec2::X;
+        world_runtime.bosses[0].boss_pos = Vec2::new(500.0, 500.0);
+        world_runtime.bosses[0].boss_facing = Vec2::X;
 
         let target_pos = Vec2::new(680.0, 500.0);
 
@@ -791,20 +954,13 @@ mod tests {
         });
 
         // Выполняем рывок
-        let action = BossAction {
-            move_dir: Vec2::ZERO,
-            move_mag: 0.0,
-            dash: true,
-            dash_dir: Vec2::X,
-            rest: false,
-        };
-        apply_boss_action(&mut world_sim, action, 0.05);
-        crate::ecs::systems::boss_ai::resolve_boss_dash(&mut world_runtime, Vec2::X);
+        crate::ecs::systems::boss_ai::update_player_boss(&mut world_sim, 0, 0.05, Vec2::ZERO, Vec2::X, true);
+        crate::ecs::systems::boss_ai::resolve_boss_dash(&mut world_runtime, 0, Vec2::X);
 
         // Сверяем идентичность
-        assert_eq!(world_sim.boss_pos, world_runtime.boss_pos);
-        assert_eq!(world_sim.boss_facing, world_runtime.boss_facing);
-        assert_eq!(world_sim.boss_vel, world_runtime.boss_vel);
+        assert_eq!(world_sim.bosses[0].boss_pos, world_runtime.bosses[0].boss_pos);
+        assert_eq!(world_sim.bosses[0].boss_facing, world_runtime.bosses[0].boss_facing);
+        assert_eq!(world_sim.bosses[0].boss_vel, world_runtime.bosses[0].boss_vel);
         assert_eq!(world_sim.structures[0].health.current, world_runtime.structures[0].health.current);
         assert_eq!(world_sim.structures[0].health.current, altar_initial_hp - 160.0);
         assert_eq!(world_sim.projectiles[0].lifetime, 0.0);
@@ -819,8 +975,7 @@ mod tests {
             &boss,
             &director,
             42,
-            2.0,
-            crate::ai::neural_net::BOSS_TRAINING_DECISION_INTERVAL,
+            MatchRules::with_cap_seconds(2.0),
             1,
         );
         assert!(!frames.is_empty(), "Frames should not be empty");
@@ -870,15 +1025,16 @@ mod tests {
         let (boss_a, dir_a) = build_models();
         let (boss_b, dir_b) = build_models();
 
-        let res_a = run_headless_simulation(&boss_a, &dir_a, 1337, 15.0, BOSS_TRAINING_DECISION_INTERVAL);
-        let res_b = run_headless_simulation(&boss_b, &dir_b, 1337, 15.0, BOSS_TRAINING_DECISION_INTERVAL);
+        let rules = MatchRules::with_cap_seconds(15.0);
+        let res_a = run_headless_simulation(&boss_a, &dir_a, 1337, rules);
+        let res_b = run_headless_simulation(&boss_b, &dir_b, 1337, rules);
 
         let d_a = compute_match_digest(&res_a);
         let d_b = compute_match_digest(&res_b);
         assert_eq!(d_a, d_b, "Control match digest must be deterministic");
         assert!(res_a.survival_time > 0.0 && res_a.survival_time.is_finite());
-        // Калибровочный дайджест контрольного 15-сек 20 Гц матча (обновлен после Step 3: single-pass combat, swept projectiles, exact N-tick statuses).
-        const EXPECTED_CONTROL_MATCH_DIGEST: u64 = 0xb447f0135ebcccdd;
+        // Единый порядок фаз 20 Гц и порядок контактов снаряда по времени и ID.
+        const EXPECTED_CONTROL_MATCH_DIGEST: u64 = 0x7bf230045f02bccd;
         assert_eq!(
             d_a,
             EXPECTED_CONTROL_MATCH_DIGEST,
@@ -886,6 +1042,79 @@ mod tests {
             d_a,
             EXPECTED_CONTROL_MATCH_DIGEST
         );
+    }
+
+    #[test]
+    fn match_digests_match_across_worker_counts() {
+        use rayon::prelude::*;
+
+        rand::seed(100_260);
+        let boss = BossModel::default();
+        let director = DirectorModel::default();
+        let replay = |threads| {
+            rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap().install(|| {
+                [17, 88, 201, 492].into_par_iter().map(|seed| {
+                    compute_match_digest(&run_headless_simulation_with_boss_count(
+                        &boss, &director, seed, MatchRules::with_cap_seconds(15.0), 4,
+                    ))
+                }).collect::<Vec<_>>()
+            })
+        };
+        assert_eq!(replay(1), replay(4));
+    }
+
+    // Baseline for fitness rules v12 on x64 MSVC. Per-tick f32 fingerprints are platform-specific.
+    #[cfg(all(target_os = "windows", target_env = "msvc", target_arch = "x86_64"))]
+    #[test]
+    fn coop_digest_oracle_for_fitness_v12() {
+        rand::seed(100_260);
+        let boss = BossModel::default();
+        let director = DirectorModel::default();
+        let rules = MatchRules::with_cap_seconds(45.0);
+        let scenarios = [
+            (1, 88, 0x002e1b8c6df7ecc2, 0x34846a74692580cf),
+            (1, 492, 0x4963d9e0b67c4b2a, 0xb66a8fdf5c449966),
+            (2, 88, 0x8913c3a661f6ec7c, 0x3ed399b7e804c0a0),
+            (2, 492, 0xa183b495eb88618b, 0x23a74701fb7cc719),
+            (4, 88, 0xf4150666402e5d6b, 0xf501e097f914ba00),
+            (4, 492, 0xd89373fd4e93dac9, 0x4609cfad67cdcaa5),
+            (8, 88, 0x17e798271771b56d, 0xa3bd1c054551a9e0),
+            (8, 492, 0x19450ddbcf99828b, 0x69ee7cbbb108a967),
+        ];
+
+        let mut observed = Vec::with_capacity(scenarios.len());
+        for (count, seed, _, _) in scenarios {
+            let mut trace = 0xcbf29ce484222325_u64;
+            let mut record = |word: u32| {
+                for byte in word.to_le_bytes() {
+                    trace = (trace ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+                }
+            };
+            let result = run_headless_simulation_with_frame_recorder(
+                &boss, &director, seed, rules, count, |world| {
+                    record(world.simulation_tick);
+                    record(world.simulation_rng_preview());
+                    for player in world.bosses.iter() {
+                        for word in [
+                            u32::from(player.id),
+                            player.boss_pos.x.to_bits(),
+                            player.boss_pos.y.to_bits(),
+                            player.boss_health.current.to_bits(),
+                            player.boss_invulnerable_timer.to_bits(),
+                            player.boss_dash_cooldown.to_bits(),
+                            player.boss_still_time.to_bits(),
+                            player.boss_inventory.level,
+                            player.boss_inventory.current_xp.to_bits(),
+                        ] {
+                            record(word);
+                        }
+                    }
+                },
+            );
+            assert_eq!(result.survival_time, 45.0, "{count} Bosses, seed {seed}");
+            observed.push((count, seed, compute_match_digest(&result), trace));
+        }
+        assert_eq!(observed, scenarios, "co-op matrix changed, observed: {observed:x?}");
     }
 
     #[test]
@@ -898,11 +1127,10 @@ mod tests {
             &boss,
             &director,
             7,
-            120.0,
-            BOSS_TRAINING_DECISION_INTERVAL,
+            MatchRules::with_cap_seconds(120.0),
             1,
             |world| {
-                observed_duration = Some(world.match_duration_secs);
+                observed_duration = Some(world.match_rules.cap_seconds());
                 ticks += 1;
             },
         );

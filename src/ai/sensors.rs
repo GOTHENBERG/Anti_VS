@@ -1,5 +1,7 @@
 use macroquad::prelude::*;
 use std::cell::RefCell;
+#[cfg(feature = "allocation-profile")]
+use crate::bench::audit_timing::{Section, scope};
 use crate::content::structures::{can_place_blood_altar, BLOOD_ALTAR_COST};
 use crate::ecs::components::combat::Faction;
 use crate::ecs::components::inventory::{WeaponType, PassiveType};
@@ -9,6 +11,27 @@ use crate::ai::neural_net::{BOSS_DASH_BASE_COOLDOWN_SECONDS, INPUT_SIZE};
 
 thread_local! {
     static SENSOR_GRID_BUFFER: RefCell<Vec<usize>> = RefCell::new(Vec::with_capacity(256));
+    static SENSOR_STRUCTURE_BUFFER: RefCell<SensorStructureScratch> = RefCell::new(SensorStructureScratch::default());
+}
+
+struct AltarSensorData {
+    pos: Vec2,
+    dist: f32,
+    hp_frac: f32,
+    tier: u8,
+}
+
+struct ObeliskSensorData {
+    pos: Vec2,
+    dist: f32,
+    active_hp: f32,
+    is_active: bool,
+}
+
+#[derive(Default)]
+struct SensorStructureScratch {
+    altars: Vec<AltarSensorData>,
+    obelisks: Vec<ObeliskSensorData>,
 }
 
 #[inline]
@@ -23,7 +46,7 @@ where
     })
 }
 
-const BOSS_GRID: usize = 5;
+pub(super) const BOSS_GRID: usize = 5;
 const BOSS_CELL: f32 = 100.0;
 const BOSS_HALF: f32 = 250.0;
 
@@ -39,6 +62,25 @@ fn boss_cell_of(dx: f32, dy: f32) -> Option<(usize, usize)> {
     } else {
         None
     }
+}
+
+#[inline]
+pub(super) fn visit_boss_mob_cells(
+    world: &World,
+    boss_pos: Vec2,
+    mut visit: impl FnMut(usize, usize, &crate::ecs::world::MobEntity),
+) {
+    with_grid_buffer(|buf| {
+        world.spatial_grid.query_nearby_into(boss_pos, BOSS_HALF + 8.0, buf);
+        for &idx in buf.iter() {
+            if let Some(mob) = world.mobs.get(idx)
+                && mob.health.is_alive()
+                && let Some((row, col)) = boss_cell_of(mob.pos.x - boss_pos.x, mob.pos.y - boss_pos.y)
+            {
+                visit(row, col, mob);
+            }
+        }
+    });
 }
 
 /// ============================================================================
@@ -74,10 +116,24 @@ fn boss_cell_of(dx: f32, dy: f32) -> Option<(usize, usize)> {
 /// Ключевое отличие от старой версии: типы угроз больше не смешаны в один
 /// скаляр, у снарядов есть time-to-impact, а собственные ресурсы Босса
 /// (КД рывка, медитация) видны политике явно.
-pub fn extract_boss_observations(world: &World) -> [f32; INPUT_SIZE] {
+pub fn extract_boss_observations(world: &World, actor: usize) -> [f32; INPUT_SIZE] {
+    #[cfg(feature = "allocation-profile")]
+    let _timing = scope(Section::BossSensors);
+    let obs = SENSOR_STRUCTURE_BUFFER.with_borrow_mut(|scratch| extract_boss_observations_with_scratch(world, actor, scratch));
+    #[cfg(feature = "sensor-ablation")]
+    let obs = super::sensor_ablation_features::apply_boss_variant(world, actor, obs);
+    obs
+}
+
+fn extract_boss_observations_with_scratch(
+    world: &World,
+    actor: usize,
+    scratch: &mut SensorStructureScratch,
+) -> [f32; INPUT_SIZE] {
     let mut obs = [0.0f32; INPUT_SIZE];
-    let boss_pos = world.boss_pos;
-    let max_speed = world.boss_inventory.get_movement_speed(160.0).max(1.0);
+    let boss = &world.bosses[actor];
+    let boss_pos = boss.boss_pos;
+    let max_speed = boss.boss_inventory.get_movement_speed(160.0).max(1.0);
 
     const GRID: usize = BOSS_GRID;
     const CELL: f32 = BOSS_CELL;
@@ -111,21 +167,9 @@ pub fn extract_boss_observations(world: &World) -> [f32; INPUT_SIZE] {
     }
 
     // --- 1. Ядро 5×5: мобы ---
-    with_grid_buffer(|buf| {
-        world.spatial_grid.query_nearby_into(boss_pos, HALF + 8.0, buf);
-        for &idx in buf.iter() {
-            if let Some(mob) = world.mobs.get(idx) {
-                if !mob.health.is_alive() {
-                    continue;
-                }
-                let dx = mob.pos.x - boss_pos.x;
-                let dy = mob.pos.y - boss_pos.y;
-                if let Some((r, c)) = boss_cell_of(dx, dy) {
-                    let elite = if mob.is_elite { 2.0 } else { 1.0 };
-                    mob_grid[r][c] += tier_threat(mob.tier) * elite;
-                }
-            }
-        }
+    visit_boss_mob_cells(world, boss_pos, |r, c, mob| {
+        let elite = if mob.is_elite { 2.0 } else { 1.0 };
+        mob_grid[r][c] += tier_threat(mob.tier) * elite;
     });
 
     // --- 1.1 Ядро 5×5: снаряды Директора ---
@@ -252,13 +296,13 @@ pub fn extract_boss_observations(world: &World) -> [f32; INPUT_SIZE] {
     }
 
     // --- 3. Внутреннее состояние Босса [116..124] ---
-    obs[116] = (world.boss_health.current / world.boss_health.max.max(1.0)).clamp(0.0, 1.0);
-    obs[117] = world.boss_resistances.flat_armor / (world.boss_resistances.flat_armor + 30.0);
-    obs[118] = if world.boss_dash_cooldown <= 0.0 { 1.0 } else { 0.0 };
-    obs[119] = (world.boss_dash_cooldown / BOSS_DASH_BASE_COOLDOWN_SECONDS).clamp(0.0, 1.0);
-    obs[120] = world.boss_inventory.level as f32 / (world.boss_inventory.level as f32 + 50.0);
-    let xp_next = world.boss_inventory.xp_to_next_level.max(1.0);
-    obs[121] = (world.boss_inventory.current_xp / xp_next).clamp(0.0, 1.0);
+    obs[116] = (boss.boss_health.current / boss.boss_health.max.max(1.0)).clamp(0.0, 1.0);
+    obs[117] = boss.boss_resistances.flat_armor / (boss.boss_resistances.flat_armor + 30.0);
+    obs[118] = if boss.boss_dash_cooldown <= 0.0 { 1.0 } else { 0.0 };
+    obs[119] = (boss.boss_dash_cooldown / BOSS_DASH_BASE_COOLDOWN_SECONDS).clamp(0.0, 1.0);
+    obs[120] = boss.boss_inventory.level as f32 / (boss.boss_inventory.level as f32 + 50.0);
+    let xp_next = boss.boss_inventory.xp_to_next_level.max(1.0);
+    obs[121] = (boss.boss_inventory.current_xp / xp_next).clamp(0.0, 1.0);
     // Честная оценка возможности и процесса медитации:
     let has_nearby_threat = mobs_160 > 0 || with_grid_buffer(|buf| {
         world.spatial_grid.query_nearby_into(boss_pos, 450.0, buf);
@@ -266,10 +310,10 @@ pub fn extract_boss_observations(world: &World) -> [f32; INPUT_SIZE] {
             world.mobs.get(idx).map_or(false, |m| m.health.is_alive() && m.pos.distance_squared(boss_pos) < 450.0 * 450.0)
         })
     });
-    let can_meditate = !has_nearby_threat && world.boss_damage_taken_timer <= 0.0;
-    let is_meditating = can_meditate && world.boss_still_time >= 2.0 && world.boss_vel.length_squared() < 25.0;
+    let can_meditate = !has_nearby_threat && boss.boss_damage_taken_timer <= 0.0;
+    let is_meditating = can_meditate && boss.boss_still_time >= 2.0 && boss.boss_vel.length_squared() < 25.0;
     obs[122] = if is_meditating { 1.0 } else if can_meditate { 0.5 } else { 0.0 };
-    obs[123] = (world.boss_still_time / 2.0).clamp(0.0, 1.0);
+    obs[123] = (boss.boss_still_time / 2.0).clamp(0.0, 1.0);
 
     // --- 4. Экономика Директора [124..130] ---
     if let Some(dir) = world.directors.first() {
@@ -290,7 +334,7 @@ pub fn extract_boss_observations(world: &World) -> [f32; INPUT_SIZE] {
             continue;
         }
         let relative_pos = proj.pos - boss_pos;
-        let relative_vel = proj.vel - world.boss_vel;
+        let relative_vel = proj.vel - boss.boss_vel;
         let relative_speed_sq = relative_vel.length_squared();
         if relative_speed_sq <= 1.0 {
             continue;
@@ -362,34 +406,47 @@ pub fn extract_boss_observations(world: &World) -> [f32; INPUT_SIZE] {
     }
     obs[141] = altars_under_attack;
 
-    let match_cap = world.match_duration_secs.max(60.0);
+    let match_cap = world.match_rules.cap_seconds();
     obs[142] = (world.game_time / match_cap).clamp(0.0, 1.0);
-    obs[143] = (world.boss_inventory.damage_stats.melee_recent / 200.0).clamp(0.0, 1.0);
-    obs[144] = (world.boss_inventory.damage_stats.ranged_recent / 200.0).clamp(0.0, 1.0);
+    obs[143] = (boss.boss_inventory.damage_stats.melee_recent / 200.0).clamp(0.0, 1.0);
+    obs[144] = (boss.boss_inventory.damage_stats.ranged_recent / 200.0).clamp(0.0, 1.0);
     obs[145] = if nearest_elite_dist.is_finite() {
         (nearest_elite_dist / 600.0).clamp(0.0, 1.0)
     } else {
         1.0
     };
-    obs[146] = (world.boss_inventory.damage_stats.hazard_recent / 200.0).clamp(0.0, 1.0);
-    obs[147] = (world.boss_poison_timer / 5.0).clamp(0.0, 1.0);
-    obs[148] = (world.boss_poison_dps / 200.0).clamp(0.0, 1.0);
+    obs[146] = (boss.boss_inventory.damage_stats.hazard_recent / 200.0).clamp(0.0, 1.0);
+    obs[147] = (boss.boss_poison_timer / 5.0).clamp(0.0, 1.0);
+    obs[148] = (boss.boss_poison_dps / 200.0).clamp(0.0, 1.0);
     obs[149] = if best_miss_distance.is_finite() {
         (best_miss_distance / 160.0).clamp(0.0, 1.0)
     } else {
         1.0
     };
 
-    // --- 7. Структуры: 4 ближайших Алтаря Крови [150..174] (4 × 6 = 24 входа) ---
-    // [exists, abs_x, abs_y, dist_to_boss, hp_frac, tier_norm]
-    struct AltarSensorData {
-        pos: Vec2,
-        dist: f32,
-        hp_frac: f32,
-        tier: u8,
-    }
-    let mut alive_altars = Vec::with_capacity(16);
+    let alive_altars = &mut scratch.altars;
+    let obelisk_list = &mut scratch.obelisks;
+    alive_altars.clear();
+    obelisk_list.clear();
+    let mut active_rift = None;
     for st in &world.structures {
+        if st.structure_type == crate::content::structures::STRUCTURE_OBELISK {
+            let is_active = st.is_active && st.health.is_alive();
+            let active_hp = if is_active {
+                (st.health.current / st.health.max.max(1.0)).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            obelisk_list.push(ObeliskSensorData {
+                pos: st.pos,
+                dist: st.pos.distance(boss_pos),
+                active_hp,
+                is_active,
+            });
+            if is_active && active_rift.is_none() {
+                active_rift = Some((st.pos, st.state_timer));
+            }
+        }
         if st.health.is_alive() {
             if let Some(tier) = crate::content::structures::altar_tier_from_structure_type(st.structure_type) {
                 let dist = st.pos.distance(boss_pos);
@@ -403,8 +460,11 @@ pub fn extract_boss_observations(world: &World) -> [f32; INPUT_SIZE] {
             }
         }
     }
+    // Keep the model's nearest-slot order and the traversal used for its all-altar mean.
     alive_altars.sort_unstable_by(|a, b| a.dist.partial_cmp(&b.dist).unwrap_or(std::cmp::Ordering::Equal));
+    obelisk_list.sort_unstable_by(|a, b| a.dist.partial_cmp(&b.dist).unwrap_or(std::cmp::Ordering::Equal));
 
+    // --- 7. Структуры: 4 ближайших Алтаря Крови [150..174] (4 × 6 = 24 входа) ---
     for i in 0..4 {
         let base = 150 + i * 6;
         if let Some(altar) = alive_altars.get(i) {
@@ -426,31 +486,6 @@ pub fn extract_boss_observations(world: &World) -> [f32; INPUT_SIZE] {
 
     // --- 8. Обелиски: 4 обелиска арены [174..194] (4 × 5 = 20 входов) ---
     // [exists, abs_x, abs_y, dist_to_boss, active_hp]
-    struct ObeliskSensorData {
-        pos: Vec2,
-        dist: f32,
-        active_hp: f32,
-        is_active: bool,
-    }
-    let mut obelisk_list = Vec::with_capacity(4);
-    for st in &world.structures {
-        if st.structure_type == crate::content::structures::STRUCTURE_OBELISK {
-            let active_hp = if st.is_active && st.health.is_alive() {
-                (st.health.current / st.health.max.max(1.0)).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            let dist = st.pos.distance(boss_pos);
-            obelisk_list.push(ObeliskSensorData {
-                pos: st.pos,
-                dist,
-                active_hp,
-                is_active: st.is_active && st.health.is_alive(),
-            });
-        }
-    }
-    obelisk_list.sort_unstable_by(|a, b| a.dist.partial_cmp(&b.dist).unwrap_or(std::cmp::Ordering::Equal));
-
     for j in 0..4 {
         let base = 174 + j * 5;
         if let Some(ob) = obelisk_list.get(j) {
@@ -469,17 +504,6 @@ pub fn extract_boss_observations(world: &World) -> [f32; INPUT_SIZE] {
     }
 
     // --- 9. Активный Разлом Обелиска [194..199] (5 входов) ---
-    let mut active_rift = None;
-    for st in &world.structures {
-        if st.structure_type == crate::content::structures::STRUCTURE_OBELISK
-            && st.is_active
-            && st.health.is_alive()
-        {
-            active_rift = Some((st.pos, st.state_timer));
-            break;
-        }
-    }
-
     if let Some((rift_pos, state_timer)) = active_rift {
         obs[194] = 1.0;
         obs[195] = (state_timer / 20.0).clamp(0.0, 1.0);
@@ -552,7 +576,7 @@ pub fn extract_boss_observations(world: &World) -> [f32; INPUT_SIZE] {
             };
 
             let mut min_obelisk_d = f32::MAX;
-            for ob in &obelisk_list {
+            for ob in obelisk_list.iter() {
                 min_obelisk_d = min_obelisk_d.min(ap.distance(ob.pos));
             }
             obs[base + 1] = if min_obelisk_d < f32::MAX {
@@ -570,27 +594,26 @@ pub fn extract_boss_observations(world: &World) -> [f32; INPUT_SIZE] {
     let mut ally_slots = [(0.0f32, 0.0f32, 0.0f32, -1.0f32, f32::MAX); 4];
     let mut ally_count = 0usize;
 
-    for player in world.coop_bosses.iter().filter(|player| player.id != world.active_boss_id) {
-        if ally_count < 4 {
-            let hp = (player.boss_health.current / player.boss_health.max.max(1.0)).clamp(0.0, 1.0);
-            let alive_status = if player.boss_health.is_alive() {
-                1.0
-            } else if player.revive_progress > 0.0 {
-                -1.0 + (player.revive_progress / crate::ecs::systems::coop::REVIVE_SECONDS).clamp(0.0, 1.0) * 0.9
-            } else {
-                -1.0
-            };
-            let diff = player.boss_pos - boss_pos;
-            let d_sq = diff.length_squared();
-            ally_slots[ally_count] = (
-                (diff.x / MAP_WIDTH).clamp(-1.0, 1.0),
-                (diff.y / MAP_HEIGHT).clamp(-1.0, 1.0),
-                hp,
-                alive_status,
-                d_sq,
-            );
-            ally_count += 1;
-        }
+    // The policy was trained on the first four slots from the actor's view,
+    // then sorted by distance within that subset.
+    for (slot, player) in ally_slots.iter_mut().zip(world.bosses.others_in_context(actor)) {
+        let hp = (player.boss_health.current / player.boss_health.max.max(1.0)).clamp(0.0, 1.0);
+        let alive_status = if player.boss_health.is_alive() {
+            1.0
+        } else if player.revive_progress > 0.0 {
+            -1.0 + (player.revive_progress / crate::ecs::systems::coop::REVIVE_SECONDS).clamp(0.0, 1.0) * 0.9
+        } else {
+            -1.0
+        };
+        let diff = player.boss_pos - boss_pos;
+        *slot = (
+            (diff.x / MAP_WIDTH).clamp(-1.0, 1.0),
+            (diff.y / MAP_HEIGHT).clamp(-1.0, 1.0),
+            hp,
+            alive_status,
+            diff.length_squared(),
+        );
+        ally_count += 1;
     }
     ally_slots[..ally_count].sort_unstable_by(|a, b| a.4.partial_cmp(&b.4).unwrap_or(std::cmp::Ordering::Equal));
 
@@ -605,8 +628,8 @@ pub fn extract_boss_observations(world: &World) -> [f32; INPUT_SIZE] {
     // --- 12. Глобальная арена и вектор движения [255..260] (5 входов) ---
     obs[255] = (alive_altars.len() as f32 / 12.0).clamp(0.0, 1.0);
     obs[256] = (obelisk_list.iter().filter(|o| o.is_active).count() as f32 / 4.0).clamp(0.0, 1.0);
-    obs[257] = world.boss_facing.x.clamp(-1.0, 1.0);
-    obs[258] = world.boss_facing.y.clamp(-1.0, 1.0);
+    obs[257] = boss.boss_facing.x.clamp(-1.0, 1.0);
+    obs[258] = boss.boss_facing.y.clamp(-1.0, 1.0);
 
     let mut total_pair_dist = 0.0f32;
     let mut pair_count = 0usize;
@@ -631,12 +654,336 @@ pub fn extract_boss_observations(world: &World) -> [f32; INPUT_SIZE] {
 pub const BOSS_OBS_SIZE: usize = INPUT_SIZE;
 pub const DIRECTOR_INPUT_SIZE: usize = crate::ai::neural_net::DIRECTOR_INPUT_SIZE;
 pub const TOTAL_SENSOR_SCHEMA_DIM: usize = BOSS_OBS_SIZE + DIRECTOR_INPUT_SIZE;
-pub const SENSOR_SCHEMA_VERSION: u32 = crate::ai::models::MODEL_FORMAT_VERSION;
+pub const SENSOR_SCHEMA_VERSION: u32 = 12;
 pub const DIRECTOR_ALTAR_SLOT_COUNT: usize = 25;
 
 const _: () = assert!(BOSS_OBS_SIZE == 260);
 const _: () = assert!(DIRECTOR_INPUT_SIZE == 177);
 const _: () = assert!(TOTAL_SENSOR_SCHEMA_DIM == 437);
+
+/// Expected value when an optional entity or group of entities is absent.
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum SensorMissing {
+    /// The observation still uses its ordinary formula.
+    Computed,
+    Constant(f32),
+    /// An empty team slot uses map origin as its position.
+    MapOrigin,
+}
+
+/// A numbered observation or a strided group of equal observations.
+/// Group members are numbered from zero in input array order.
+#[derive(Clone, Copy, Debug)]
+pub struct SensorFeature {
+    pub start: usize,
+    pub count: usize,
+    pub stride: usize,
+    pub key: &'static str,
+    pub encoding: &'static str,
+    pub range: Option<(f32, f32)>,
+    pub missing: SensorMissing,
+}
+
+impl SensorFeature {
+    pub fn indices(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.count).map(|member| self.start + member * self.stride)
+    }
+}
+
+const UNIT: Option<(f32, f32)> = Some((0.0, 1.0));
+const SIGNED: Option<(f32, f32)> = Some((-1.0, 1.0));
+const ZERO: SensorMissing = SensorMissing::Constant(0.0);
+const ONE: SensorMissing = SensorMissing::Constant(1.0);
+
+const fn feature(
+    start: usize,
+    key: &'static str,
+    encoding: &'static str,
+    range: Option<(f32, f32)>,
+    missing: SensorMissing,
+) -> SensorFeature {
+    feature_group([start, 1, 1], key, encoding, range, missing)
+}
+
+const fn feature_group(
+    [start, count, stride]: [usize; 3],
+    key: &'static str,
+    encoding: &'static str,
+    range: Option<(f32, f32)>,
+    missing: SensorMissing,
+) -> SensorFeature {
+    SensorFeature { start, count, stride, key, encoding, range, missing }
+}
+pub const BOSS_SENSOR_FEATURES: &[SensorFeature] = &[
+    feature_group([0, 25, 1], "mob.cell", "5x5 row-major, relative 100 px cells; tier threat doubled for elites", UNIT, ZERO),
+    feature_group([25, 25, 1], "projectile.cell", "5x5 row-major; sum of hostile projectile damage/100 clamped to 0.2..2 per projectile", UNIT, ZERO),
+    feature_group([50, 25, 1], "hazard.cell", "5x5 row-major; hostile acid DPS/20 (0.3..1.5) plus miasma DPS/25 (0.3..1.2)", UNIT, ZERO),
+    feature_group([75, 25, 1], "wall.cell", "5x5 row-major, relative 100 px cells; cell center outside map", UNIT, ZERO),
+    feature_group([100, 16, 1], "mob.outer_sector", "threat weight/6, 250..600 px, angle measured from +X", UNIT, ZERO),
+    feature(116, "hp", "health/max health", UNIT, SensorMissing::Computed),
+    feature(117, "armor", "armor/(armor+30)", None, SensorMissing::Computed),
+    feature(118, "dash_ready", "binary", UNIT, SensorMissing::Computed),
+    feature(119, "dash_cooldown", "seconds/base dash cooldown", UNIT, SensorMissing::Computed),
+    feature(120, "level", "level/(level+50)", UNIT, SensorMissing::Computed),
+    feature(121, "xp_progress", "current XP/required XP", UNIT, SensorMissing::Computed),
+    feature(122, "meditation", "0 blocked, 0.5 possible, 1 active", UNIT, SensorMissing::Computed),
+    feature(123, "stationary_time", "seconds/2", UNIT, SensorMissing::Computed),
+    feature(124, "director.points", "points/(points+1000)", UNIT, ZERO),
+    feature(125, "director.income", "rate/(rate+50)", UNIT, ZERO),
+    feature(126, "director.live_altars", "count/10", UNIT, ZERO),
+    feature(127, "director.fury", "grade/(grade+10)", UNIT, ZERO),
+    feature(128, "director.carapace", "grade/(grade+10)", UNIT, ZERO),
+    feature(129, "director.pestilence", "grade/(grade+10)", UNIT, ZERO),
+    feature(130, "projectile.urgency", "1/(1+closest approach in seconds), within 60 px plus projectile radius", UNIT, SensorMissing::Constant(1.0 / (1.0 + f32::MAX))),
+    feature(131, "projectile.lateral", "relative velocity cross relative position / max(relative distance, 20 px)", SIGNED, ZERO),
+    feature(132, "mob.near_count", "live mob count within 160 px/30", Some((0.0, 1.5)), ZERO),
+    feature(133, "mob.ranged_count", "ranged mob count within 400 px/20", Some((0.0, 1.5)), ZERO),
+    feature(134, "mob.elite_count", "elite mob count within 500 px/5", UNIT, ZERO),
+    feature(135, "magnet.present", "binary", UNIT, ZERO),
+    feature(136, "magnet.dx", "relative x/map width", SIGNED, ZERO),
+    feature(137, "magnet.dy", "relative y/map height", SIGNED, ZERO),
+    feature(138, "magnet.arrival_time", "distance/(boss speed*20 seconds)", UNIT, ONE),
+    feature(139, "gem.dx", "relative x/450 px, nearest gem within 450 px", SIGNED, ZERO),
+    feature(140, "gem.dy", "relative y/450 px, nearest gem within 450 px", SIGNED, ZERO),
+    feature(141, "altar.damaged", "binary, any living altar below 99% HP", UNIT, ZERO),
+    feature(142, "time.phase", "elapsed/match duration", UNIT, SensorMissing::Computed),
+    feature(143, "damage.melee_recent", "recently received damage/200 HP", UNIT, ZERO),
+    feature(144, "damage.ranged_recent", "recently received damage/200 HP", UNIT, ZERO),
+    feature(145, "elite.distance", "nearest elite distance/600 px", UNIT, ONE),
+    feature(146, "damage.hazard_recent", "recently received damage/200 HP", UNIT, ZERO),
+    feature(147, "poison.remaining", "seconds/5", UNIT, ZERO),
+    feature(148, "poison.rate", "DPS/200", UNIT, ZERO),
+    feature(149, "projectile.miss_distance", "closest approach distance/160 px", UNIT, ONE),
+    feature_group([150, 4, 6], "altar.present", "binary; rank by nearest", UNIT, ZERO),
+    feature_group([151, 4, 6], "altar.x", "x/map width", UNIT, ZERO),
+    feature_group([152, 4, 6], "altar.y", "y/map height", UNIT, ZERO),
+    feature_group([153, 4, 6], "altar.distance", "distance/map diagonal", UNIT, ONE),
+    feature_group([154, 4, 6], "altar.hp", "health/max health", UNIT, ZERO),
+    feature_group([155, 4, 6], "altar.tier", "tier/16", UNIT, ZERO),
+    feature_group([174, 4, 5], "obelisk.present", "binary; rank by nearest", UNIT, ZERO),
+    feature_group([175, 4, 5], "obelisk.x", "x/map width", UNIT, ZERO),
+    feature_group([176, 4, 5], "obelisk.y", "y/map height", UNIT, ZERO),
+    feature_group([177, 4, 5], "obelisk.distance", "distance/map diagonal", UNIT, ONE),
+    feature_group([178, 4, 5], "obelisk.active_hp", "health/max health for active live obelisk", UNIT, ZERO),
+    feature(194, "rift.present", "binary; first active live obelisk in storage order", UNIT, ZERO),
+    feature(195, "rift.timer", "seconds/20", UNIT, ZERO),
+    feature(196, "rift.x", "x/map width", UNIT, ZERO),
+    feature(197, "rift.y", "y/map height", UNIT, ZERO),
+    feature(198, "rift.distance", "distance/map diagonal", UNIT, ONE),
+    feature_group([199, 6, 1], "altar.pair_distance", "distance/map diagonal, upper triangle (01,02,03,12,13,23)", UNIT, ONE),
+    feature_group([205, 16, 1], "altar_to_obelisk.distance", "distance/map diagonal, altar-major 4x4", UNIT, ONE),
+    feature_group([221, 6, 1], "obelisk.pair_distance", "distance/map diagonal, upper triangle (01,02,03,12,13,23)", UNIT, ONE),
+    feature_group([227, 4, 1], "altar_to_rift.distance", "distance/map diagonal, per altar rank", UNIT, ONE),
+    feature_group([231, 4, 2], "altar_to_neighbor.distance", "distance/map diagonal to closest different altar", UNIT, ONE),
+    feature_group([232, 4, 2], "altar_to_obelisk.nearest_distance", "distance/map diagonal to closest obelisk", UNIT, ONE),
+    feature_group([239, 4, 4], "ally.dx", "relative x/map width; first four candidates sorted by distance", SIGNED, ZERO),
+    feature_group([240, 4, 4], "ally.dy", "relative y/map height", SIGNED, ZERO),
+    feature_group([241, 4, 4], "ally.hp", "health/max health", UNIT, ZERO),
+    feature_group([242, 4, 4], "ally.status", "1 alive; -1 downed or absent; fractional revival toward -0.1", SIGNED, SensorMissing::Constant(-1.0)),
+    feature(255, "arena.live_altars", "count/12", UNIT, ZERO),
+    feature(256, "arena.active_obelisks", "count/4", UNIT, ZERO),
+    feature(257, "facing.x", "clamped facing component", SIGNED, SensorMissing::Computed),
+    feature(258, "facing.y", "clamped facing component", SIGNED, SensorMissing::Computed),
+    feature(259, "arena.mean_altar_distance", "mean pairwise altar distance/map diagonal", UNIT, ONE),
+];
+
+pub const DIRECTOR_SENSOR_FEATURES: &[SensorFeature] = &[
+    feature(0, "focus.x", "x/map width", UNIT, SensorMissing::Computed),
+    feature(1, "focus.y", "y/map height", UNIT, SensorMissing::Computed),
+    feature(2, "focus.edge_distance", "nearest map edge distance/(map width/2)", UNIT, SensorMissing::Computed),
+    feature(3, "focus.vx", "x velocity/300 px/s", SIGNED, SensorMissing::Computed),
+    feature(4, "focus.vy", "y velocity/300 px/s", SIGNED, SensorMissing::Computed),
+    feature(5, "focus.speed", "speed/300 px/s", Some((0.0, 1.5)), SensorMissing::Computed),
+    feature(6, "primary.armor", "armor/(armor+30); primary even when focus moves", None, SensorMissing::Computed),
+    feature(7, "focus.max_hp", "max HP/(max HP+1500)", UNIT, SensorMissing::Computed),
+    feature(8, "focus.level", "level/(level+50)", UNIT, SensorMissing::Computed),
+    feature(9, "focus.hp", "health/max health", UNIT, ZERO),
+    feature(10, "focus.max_hp_legacy", "max HP/(max HP+1500), duplicate of slot 7", UNIT, SensorMissing::Computed),
+    feature(11, "focus.level_legacy", "level/(level+50), duplicate of slot 8", UNIT, SensorMissing::Computed),
+    feature(12, "focus.xp", "current XP/required XP", UNIT, SensorMissing::Computed),
+    feature(13, "focus.xp_required", "required XP/500", Some((0.05, 5.0)), SensorMissing::Computed),
+    feature(14, "focus.invulnerable", "binary", UNIT, ZERO),
+    feature(15, "focus.dash_ready", "binary", UNIT, ZERO),
+    feature(16, "focus.stationary", "binary for 1.2 s stillness without primary damage cooldown", UNIT, ZERO),
+    feature(17, "focus.poisoned", "binary", UNIT, ZERO),
+    feature(18, "altar.count", "living altars/10", UNIT, ZERO),
+    feature_group([19, 4, 5], "altar.present", "binary; rank by nearest to focus", UNIT, ZERO),
+    feature_group([20, 4, 5], "altar.dx", "x offset to focus/map width", SIGNED, ZERO),
+    feature_group([21, 4, 5], "altar.dy", "y offset to focus/map height", SIGNED, ZERO),
+    feature_group([22, 4, 5], "altar.distance", "distance/max(map width, map height)", UNIT, ONE),
+    feature_group([23, 4, 5], "altar.hp", "health/max health", UNIT, ZERO),
+    feature(39, "economy.points", "points/(points+1000)", UNIT, ZERO),
+    feature(40, "economy.income", "rate/(rate+50)", UNIT, ZERO),
+    feature(41, "economy.altar_cooldown", "seconds/60", UNIT, ZERO),
+    feature(42, "economy.fury", "grade/(grade+10)", UNIT, ZERO),
+    feature(43, "economy.carapace", "grade/(grade+10)", UNIT, ZERO),
+    feature(44, "economy.pestilence", "grade/(grade+10)", UNIT, ZERO),
+    feature(45, "economy.spent", "points/(points+50000)", UNIT, ZERO),
+    feature(46, "army.count", "count/(count+200), regular live tiers 1..16", UNIT, ZERO),
+    feature(47, "time.phase", "elapsed/match duration", UNIT, SensorMissing::Computed),
+    feature_group([48, 16, 1], "army.tier_count", "live count/(three squads), tiers 1..16", Some((0.0, 2.5)), ZERO),
+    feature_group([64, 16, 1], "army.cell", "4x4 row-major, relative 200 px cells, sum(1+tier/4)/8", Some((0.0, 1.5)), ZERO),
+    feature(80, "army.count_linear", "live regular mob count/500", Some((0.0, 2.0)), ZERO),
+    feature(81, "army.centroid_dx", "x offset to focus/800 px", Some((-1.5, 1.5)), ZERO),
+    feature(82, "army.centroid_dy", "y offset to focus/800 px", Some((-1.5, 1.5)), ZERO),
+    feature(83, "army.distance_stddev", "distance standard deviation/800 px", Some((0.0, 1.5)), ZERO),
+    feature(84, "army.nearest", "distance/1000 px", Some((0.0, 1.5)), SensorMissing::Constant(1.5)),
+    feature(85, "army.near_focus_fraction", "regular live mobs within 250 px/regular army count", UNIT, ZERO),
+    feature(86, "army.mean_hp", "mean HP fraction", UNIT, ZERO),
+    feature(87, "army.power", "tier-weighted HP power/300", Some((0.0, 2.0)), ZERO),
+    feature(88, "primary.weapon_levels", "summed levels/40", Some((0.0, 2.0)), ZERO),
+    feature(89, "primary.weapon_count", "count/8", Some((0.0, 1.5)), ZERO),
+    feature(90, "primary.evolved_count", "count/8", UNIT, ZERO),
+    feature_group([91, 5, 1], "primary.top_weapon_level", "ranked levels/8 from first eight weapon slots", Some((0.0, 1.5)), ZERO),
+    feature(96, "primary.mean_weapon_level", "mean level/8", Some((0.0, 1.5)), ZERO),
+    feature(97, "primary.fire_weapon_levels", "summed levels/20", Some((0.0, 1.5)), ZERO),
+    feature(98, "primary.ice_weapon_levels", "summed levels/20", Some((0.0, 1.5)), ZERO),
+    feature(99, "primary.poison_weapon_levels", "summed levels/20", Some((0.0, 1.5)), ZERO),
+    feature(100, "primary.holy_weapon_levels", "summed levels/20", Some((0.0, 1.5)), ZERO),
+    feature(101, "primary.physical_weapon_levels", "summed levels/20", Some((0.0, 1.5)), ZERO),
+    feature(102, "primary.true_weapon_levels", "summed levels/20", Some((0.0, 1.5)), ZERO),
+    feature(103, "primary.archetype_coverage", "represented archetypes/6", UNIT, ZERO),
+    feature(104, "primary.passive_count", "count/8", Some((0.0, 1.5)), ZERO),
+    feature(105, "primary.passive_levels", "summed levels/20", Some((0.0, 2.0)), ZERO),
+    feature(106, "primary.defense_levels", "summed levels/12", Some((0.0, 2.0)), ZERO),
+    feature(107, "primary.offense_levels", "summed levels/16", Some((0.0, 2.0)), ZERO),
+    feature(108, "primary.utility_levels", "summed levels/12", Some((0.0, 2.0)), ZERO),
+    feature(109, "primary.max_passive_level", "level/5", Some((0.0, 1.5)), ZERO),
+    feature(110, "primary.mean_passive_level", "mean level/5", Some((0.0, 1.5)), ZERO),
+    feature(111, "primary.evolution_pairs", "pair count/8", UNIT, ZERO),
+    feature(112, "budget.affordable_tiers", "count/16; unlock, price and cooldown", UNIT, ZERO),
+    feature(113, "budget.best_affordable_tier", "tier/16", UNIT, ZERO),
+    feature(114, "primary.meditating", "binary for no damage cooldown and 2s stillness", UNIT, ZERO),
+    feature(115, "arena.active_obelisk_count", "active live obelisks/4", None, ZERO),
+    feature(116, "economy.wall_ready", "binary; defaults to ready if no Director", UNIT, ONE),
+    feature(117, "primary.recent_damage", "recent damage/500 HP", UNIT, ZERO),
+    feature(118, "army.ranged_fraction", "count/regular army count", UNIT, ZERO),
+    feature(119, "army.near_altar_fraction", "within 250 px of nearest altar/regular army count", UNIT, ZERO),
+    feature(120, "altar.damaged_fraction", "damaged living altars/living altars", UNIT, ZERO),
+    feature(121, "economy.base_altar_ready", "binary for base altar cooldown and cost", UNIT, ZERO),
+    feature(122, "economy.time_since_spawn", "seconds/10; defaults to ten seconds if no Director", UNIT, ONE),
+    feature(123, "budget.next_unlock", "spending toward first locked tier; 1 if all unlocked", UNIT, SensorMissing::Computed),
+    feature(124, "economy.total_grades", "sum of grades/60", UNIT, ZERO),
+    feature(125, "primary.damage_received", "cumulative damage/(cumulative damage+5000)", UNIT, ZERO),
+    feature(126, "primary.poison_rate", "DPS/(DPS+50)", UNIT, ZERO),
+    feature(127, "economy.income_progress", "seconds/2", UNIT, ZERO),
+    feature(128, "pressure.nearby_candidates", "live broad-phase candidates (including heroes) for 250 px query/100", UNIT, ZERO),
+    feature(129, "target.nearest_altar", "distance/map diagonal", UNIT, ONE),
+    feature(130, "target.map_center", "distance/map diagonal", UNIT, SensorMissing::Computed),
+    feature(131, "economy.spent_linear", "points/100000", UNIT, ZERO),
+    feature_group([132, 6, 1], "primary.archetype_present", "binary by archetype index", UNIT, ZERO),
+    feature(138, "altar.valid_slot_fraction", "count/25", UNIT, ZERO),
+    feature(139, "coop.team_size", "player count/8", UNIT, SensorMissing::Computed),
+    feature(140, "coop.living_fraction", "living players/player count", UNIT, ZERO),
+    feature(141, "coop.mean_hp", "mean health fraction of living players", UNIT, ZERO),
+    feature(142, "coop.lowest_hp", "minimum health fraction of living players", UNIT, ZERO),
+    feature(143, "coop.centroid_dx", "x offset of living centroid to focus/map width", SIGNED, ZERO),
+    feature(144, "coop.centroid_dy", "y offset of living centroid to focus/map height", SIGNED, ZERO),
+    feature_group([145, 8, 4], "coop.player.dx", "x offset to focus/map width; primary then stored coop slots", SIGNED, SensorMissing::MapOrigin),
+    feature_group([146, 8, 4], "coop.player.dy", "y offset to focus/map height", SIGNED, SensorMissing::MapOrigin),
+    feature_group([147, 8, 4], "coop.player.hp", "health/max health", UNIT, ZERO),
+    feature_group([148, 8, 4], "coop.player.alive", "binary", UNIT, ZERO),
+];
+
+/// Expand the strided registry in the exact order consumed by both networks.
+pub fn sensor_schema_json() -> serde_json::Value {
+    use crate::core::time::{BossDecisionInterval, MatchRules, SIM_TICKS_PER_SECOND};
+    use serde_json::json;
+
+    #[derive(serde::Serialize)]
+    struct Saturation {
+        kind: &'static str,
+        lower: Option<f32>,
+        upper: Option<f32>,
+    }
+
+    #[derive(serde::Serialize)]
+    struct Slot {
+        index: usize,
+        key: &'static str,
+        member: usize,
+        encoding: &'static str,
+        range: Option<(f32, f32)>,
+        missing: SensorMissing,
+        saturation: Saturation,
+    }
+
+    fn slots(features: &[SensorFeature], boss: bool) -> Vec<Slot> {
+        let mut output = Vec::new();
+        for feature in features {
+            let clamped = if boss {
+                matches!(feature.start,
+                    0 | 25 | 50 | 100 | 116 | 119 | 121 | 123 | 126 | 130..=134 | 136..=140
+                    | 142..=149 | 151..=155 | 175..=178 | 195..=232 | 239..=241 | 255..=259
+                )
+            } else {
+                matches!(feature.start,
+                    0..=5 | 9 | 12..=13 | 18 | 20..=23 | 41 | 46..=113 | 117..=120
+                    | 122..=124 | 127..=128 | 130..=131 | 138..=140 | 143..=147
+                )
+            };
+            let (lower, upper) = match feature.range {
+                Some((lo, hi)) => (Some(lo), Some(hi)),
+                None if !boss && feature.start == 115 => (Some(0.0), None),
+                None => (None, None),
+            };
+            for (member, index) in feature.indices().enumerate() {
+                output.push(Slot {
+                    index,
+                    key: feature.key,
+                    member,
+                    encoding: feature.encoding,
+                    range: feature.range,
+                    missing: feature.missing,
+                    saturation: Saturation {
+                        kind: if clamped { "clamp" } else { "semantic" },
+                        lower,
+                        upper,
+                    },
+                });
+            }
+        }
+        output.sort_unstable_by_key(|slot| slot.index);
+        output
+    }
+
+    let tick_ms = 1_000 / SIM_TICKS_PER_SECOND;
+    let supported_boss_intervals: Vec<_> = (1..=BossDecisionInterval::DEFAULT.ticks())
+        .map(|ticks| json!({
+            "ticks": ticks,
+            "ms": ticks * tick_ms,
+            "hz": f64::from(SIM_TICKS_PER_SECOND) / f64::from(ticks),
+        }))
+        .collect();
+    json!({
+        "version": SENSOR_SCHEMA_VERSION,
+        "total": TOTAL_SENSOR_SCHEMA_DIM,
+        "cadence": {
+            "simulation_ticks_per_second": SIM_TICKS_PER_SECOND,
+            "simulation_tick_ms": tick_ms,
+            "boss": {
+                "default_interval_ticks": BossDecisionInterval::DEFAULT.ticks(),
+                "default_interval_ms": BossDecisionInterval::DEFAULT.millis(),
+                "default_hz": f64::from(SIM_TICKS_PER_SECOND) / f64::from(BossDecisionInterval::DEFAULT.ticks()),
+                "training_cli": "--think-ms",
+                "rounding": "clamp to supported range, then round the converted seconds to the nearest whole tick",
+                "supported_intervals": supported_boss_intervals,
+                "sampled": "living neural AI only, before movement after updating that Boss's timers, first uncached decision then at the configured interval of eligible ticks",
+            },
+            "director": {
+                "first_decision_tick": 1,
+                "interval_ticks": MatchRules::DIRECTOR_DECISION_TICKS,
+                "interval_ms": MatchRules::DIRECTOR_DECISION_TICKS * tick_ms,
+                "hz": f64::from(SIM_TICKS_PER_SECOND) / f64::from(MatchRules::DIRECTOR_DECISION_TICKS),
+                "sampled": "AI only, after the Director's timers and income and before Boss decisions",
+            },
+        },
+        "saturation_note": "Endpoint occupancy in observed f32 values. An endpoint can come from clipping, a natural boundary, or a missing-value default.",
+        "boss": slots(BOSS_SENSOR_FEATURES, true),
+        "director": slots(DIRECTOR_SENSOR_FEATURES, false),
+    })
+}
 
 /// Детерминированный 64-битный FNV-1a digest полной схемы из 437 сенсоров
 /// (версия схемы + 260 входов Босса + 177 входов Директора).
@@ -795,26 +1142,31 @@ pub fn passive_type_to_index(p: PassiveType) -> usize {
 /// [112..132] тактические признаки: доступность действий, давление, цели
 /// [132..138] присутствие шести семантических архетипов оружия/пассивок
 /// [138]       доля свободных слотов для Алтарей Крови
+/// [139..145] сводка по живым игрокам коопа
+/// [145..177] позиции, здоровье и состояние восьми слотов игроков
 pub fn extract_director_observations(world: &World, sim_time: f32) -> [f32; DIRECTOR_INPUT_SIZE] {
+    #[cfg(feature = "allocation-profile")]
+    let _timing = scope(Section::DirectorSensors);
     let mut obs = [0.0f32; DIRECTOR_INPUT_SIZE];
+    let primary = &world.bosses[0];
 
     // Динамический выбор главного живого босса-фокуса для позиционирования и армии.
     // Если Босс №1 пал, Директор переключает внимание на живого соратника, а не сканирует труп.
-    let (boss_pos, boss_vel, boss_hp_frac, boss_max_hp, boss_level, boss_cur_xp, boss_next_xp, boss_invuln, boss_dash, boss_still, boss_poison) = if world.boss_health.is_alive() {
+    let (boss_pos, boss_vel, boss_hp_frac, boss_max_hp, boss_level, boss_cur_xp, boss_next_xp, boss_invuln, boss_dash, boss_still, boss_poison) = if primary.boss_health.is_alive() {
         (
-            world.boss_pos,
-            world.boss_vel,
-            (world.boss_health.current / world.boss_health.max.max(1.0)).clamp(0.0, 1.0),
-            world.boss_health.max,
-            world.boss_inventory.level,
-            world.boss_inventory.current_xp,
-            world.boss_inventory.xp_to_next_level.max(1.0),
-            if world.boss_invulnerable_timer > 0.0 { 1.0 } else { 0.0 },
-            if world.boss_dash_cooldown <= 0.0 { 1.0 } else { 0.0 },
-            if world.boss_still_time >= 1.2 { 1.0 } else { 0.0 },
-            if world.boss_poison_timer > 0.0 { 1.0 } else { 0.0 },
+            primary.boss_pos,
+            primary.boss_vel,
+            (primary.boss_health.current / primary.boss_health.max.max(1.0)).clamp(0.0, 1.0),
+            primary.boss_health.max,
+            primary.boss_inventory.level,
+            primary.boss_inventory.current_xp,
+            primary.boss_inventory.xp_to_next_level.max(1.0),
+            if primary.boss_invulnerable_timer > 0.0 { 1.0 } else { 0.0 },
+            if primary.boss_dash_cooldown <= 0.0 { 1.0 } else { 0.0 },
+            if primary.boss_still_time >= 1.2 { 1.0 } else { 0.0 },
+            if primary.boss_poison_timer > 0.0 { 1.0 } else { 0.0 },
         )
-    } else if let Some(alive_player) = world.coop_bosses.iter().find(|p| p.boss_health.is_alive()) {
+    } else if let Some(alive_player) = world.bosses.others().iter().find(|p| p.boss_health.is_alive()) {
         (
             alive_player.boss_pos,
             alive_player.boss_vel,
@@ -830,13 +1182,13 @@ pub fn extract_director_observations(world: &World, sim_time: f32) -> [f32; DIRE
         )
     } else {
         (
-            world.boss_pos,
-            world.boss_vel,
+            primary.boss_pos,
+            primary.boss_vel,
             0.0,
-            world.boss_health.max,
-            world.boss_inventory.level,
-            world.boss_inventory.current_xp,
-            world.boss_inventory.xp_to_next_level.max(1.0),
+            primary.boss_health.max,
+            primary.boss_inventory.level,
+            primary.boss_inventory.current_xp,
+            primary.boss_inventory.xp_to_next_level.max(1.0),
             0.0,
             0.0,
             0.0,
@@ -852,7 +1204,7 @@ pub fn extract_director_observations(world: &World, sim_time: f32) -> [f32; DIRE
     obs[3] = (boss_vel.x / 300.0).clamp(-1.0, 1.0);
     obs[4] = (boss_vel.y / 300.0).clamp(-1.0, 1.0);
     obs[5] = (boss_vel.length() / 300.0).clamp(0.0, 1.5);
-    obs[6] = world.boss_resistances.flat_armor / (world.boss_resistances.flat_armor + 30.0);
+    obs[6] = primary.boss_resistances.flat_armor / (primary.boss_resistances.flat_armor + 30.0);
     obs[7] = boss_max_hp / (boss_max_hp + 1500.0);
     obs[8] = boss_level as f32 / (boss_level as f32 + 50.0);
 
@@ -864,7 +1216,7 @@ pub fn extract_director_observations(world: &World, sim_time: f32) -> [f32; DIRE
     obs[13] = (boss_next_xp / 500.0).clamp(0.05, 5.0);
     obs[14] = boss_invuln;
     obs[15] = boss_dash;
-    obs[16] = if boss_still >= 1.0 && world.boss_damage_taken_timer <= 0.0 { 1.0 } else { 0.0 };
+    obs[16] = if boss_still >= 1.0 && primary.boss_damage_taken_timer <= 0.0 { 1.0 } else { 0.0 };
     obs[17] = boss_poison;
 
     // 3. [18..39] Алтари: 4 ближайших (строго алтари, без стен и обелисков)
@@ -1000,7 +1352,7 @@ pub fn extract_director_observations(world: &World, sim_time: f32) -> [f32; DIRE
     }
 
     obs[46] = (total_mobs as f32 / (total_mobs as f32 + 200.0)).clamp(0.0, 1.0);
-    let match_cap = world.match_duration_secs.max(60.0);
+    let match_cap = world.match_rules.cap_seconds();
     obs[47] = (sim_time / match_cap).clamp(0.0, 1.0);
 
     for i in 0..16 {
@@ -1044,7 +1396,7 @@ pub fn extract_director_observations(world: &World, sim_time: f32) -> [f32; DIRE
     let mut true_levels = 0.0f32;
     let mut archetype_counts = [0usize; 6];
 
-    for w in &world.boss_inventory.weapons {
+    for w in &primary.boss_inventory.weapons {
         weapon_count += 1;
         total_weapon_levels += w.level as f32;
         if w.is_evolved {
@@ -1068,7 +1420,7 @@ pub fn extract_director_observations(world: &World, sim_time: f32) -> [f32; DIRE
             archetype_counts[archetype] += 1;
         }
     }
-    for p in &world.boss_inventory.passives {
+    for p in &primary.boss_inventory.passives {
         for &archetype in crate::ai::models::passive_archetypes(p.kind) {
             archetype_counts[archetype] += 1;
         }
@@ -1113,7 +1465,7 @@ pub fn extract_director_observations(world: &World, sim_time: f32) -> [f32; DIRE
     let mut util_levels = 0.0f32;
     let mut evolution_pairs = 0usize;
 
-    for p in &world.boss_inventory.passives {
+    for p in &primary.boss_inventory.passives {
         passive_count += 1;
         let lvl = p.level as f32;
         passive_total += lvl;
@@ -1140,13 +1492,13 @@ pub fn extract_director_observations(world: &World, sim_time: f32) -> [f32; DIRE
             _ => util_levels += lvl,
         }
     }
-    for weapon in &world.boss_inventory.weapons {
+    for weapon in &primary.boss_inventory.weapons {
         if let Some(needed_passive) =
             crate::ecs::components::inventory::BossInventory::get_evolution_passive_for_weapon(
                 weapon.kind,
             )
         {
-            if world.boss_inventory.passives.iter().any(|p| p.kind == needed_passive) {
+            if primary.boss_inventory.passives.iter().any(|p| p.kind == needed_passive) {
                 evolution_pairs += 1;
             }
         }
@@ -1207,14 +1559,14 @@ pub fn extract_director_observations(world: &World, sim_time: f32) -> [f32; DIRE
         1.0
     };
     let boss_to_center = boss_pos.distance(Vec2::new(MAP_WIDTH * 0.5, MAP_HEIGHT * 0.5)) / map_diag;
-    let recent_damage = world.boss_inventory.damage_stats.melee_recent
-        + world.boss_inventory.damage_stats.ranged_recent
-        + world.boss_inventory.damage_stats.hazard_recent;
+    let recent_damage = primary.boss_inventory.damage_stats.melee_recent
+        + primary.boss_inventory.damage_stats.ranged_recent
+        + primary.boss_inventory.damage_stats.hazard_recent;
 
     obs[112] = (affordable_count as f32 / 16.0).clamp(0.0, 1.0);
     obs[113] = (best_affordable_tier as f32 / 16.0).clamp(0.0, 1.0);
     // 114: признак медитации Босса (цель для прерывания)
-    obs[114] = if world.boss_still_time >= 2.0 && world.boss_damage_taken_timer <= 0.0 { 1.0 } else { 0.0 };
+    obs[114] = if primary.boss_still_time >= 2.0 && primary.boss_damage_taken_timer <= 0.0 { 1.0 } else { 0.0 };
     // 115: число активных обелисков
     obs[115] = world.structures.iter().filter(|s| s.structure_type == crate::content::structures::STRUCTURE_OBELISK && s.is_active && s.health.is_alive()).count() as f32 / 4.0;
     // 116: готовность стены Директора
@@ -1233,12 +1585,12 @@ pub fn extract_director_observations(world: &World, sim_time: f32) -> [f32; DIRE
     obs[123] = next_unlock_progress;
     obs[124] = ((grade_fury + grade_carapace + grade_pestilence) as f32 / 60.0).clamp(0.0, 1.0);
     // 125: накопленный урон по боссу за раунд
-    let total_boss_dmg = world.boss_inventory.damage_stats.melee_total
-        + world.boss_inventory.damage_stats.ranged_total
-        + world.boss_inventory.damage_stats.hazard_total;
+    let total_boss_dmg = primary.boss_inventory.damage_stats.melee_total
+        + primary.boss_inventory.damage_stats.ranged_total
+        + primary.boss_inventory.damage_stats.hazard_total;
     obs[125] = total_boss_dmg / (total_boss_dmg + 5000.0);
     // 126: DPS яда по боссу
-    obs[126] = world.boss_poison_dps / (world.boss_poison_dps + 50.0);
+    obs[126] = primary.boss_poison_dps / (primary.boss_poison_dps + 50.0);
     // Таймер до следующего тика начисления дохода душ (раз в 2.0 секунды)
     obs[127] = (world.directors.first().map_or(0.0, |d| d.income_timer / 2.0)).clamp(0.0, 1.0);
     obs[128] = (mobs_within_250 as f32 / 100.0).clamp(0.0, 1.0);
@@ -1254,14 +1606,7 @@ pub fn extract_director_observations(world: &World, sim_time: f32) -> [f32; DIRE
     let mut lowest_hp = 1.0f32;
     let mut living_players = 0usize;
     let mut centroid = Vec2::ZERO;
-    if world.boss_health.is_alive() {
-        let hp = (world.boss_health.current / world.boss_health.max.max(1.0)).clamp(0.0, 1.0);
-        total_hp += hp;
-        lowest_hp = lowest_hp.min(hp);
-        living_players += 1;
-        centroid += world.boss_pos;
-    }
-    for player in world.coop_bosses.iter().filter(|player| player.boss_health.is_alive()) {
+    for player in world.bosses.iter().filter(|player| player.boss_health.is_alive()) {
         let hp = (player.boss_health.current / player.boss_health.max.max(1.0)).clamp(0.0, 1.0);
         total_hp += hp;
         lowest_hp = lowest_hp.min(hp);
@@ -1278,21 +1623,11 @@ pub fn extract_director_observations(world: &World, sim_time: f32) -> [f32; DIRE
 
     // Индивидуальные позиции/состояния команды на стеке без динамических аллокаций
     let mut team: [(Vec2, f32, bool); 8] = [(Vec2::ZERO, 0.0, false); 8];
-    let mut team_count = 0usize;
-    team[team_count] = (
-        world.boss_pos,
-        (world.boss_health.current / world.boss_health.max.max(1.0)).clamp(0.0, 1.0),
-        world.boss_health.is_alive(),
-    );
-    team_count += 1;
-    for player in &world.coop_bosses {
-        if team_count < 8 {
-            let hp = (player.boss_health.current / player.boss_health.max.max(1.0)).clamp(0.0, 1.0);
-            team[team_count] = (player.boss_pos, hp, player.boss_health.is_alive());
-            team_count += 1;
-        }
+    for (slot, player) in team.iter_mut().zip(world.bosses.iter()) {
+        let hp = (player.boss_health.current / player.boss_health.max.max(1.0)).clamp(0.0, 1.0);
+        *slot = (player.boss_pos, hp, player.boss_health.is_alive());
     }
-    for (slot, (pos, hp, alive)) in team.iter().take(8).enumerate() {
+    for (slot, (pos, hp, alive)) in team.iter().enumerate() {
         let base = 145 + slot * 4;
         obs[base] = ((pos.x - boss_pos.x) / MAP_WIDTH).clamp(-1.0, 1.0);
         obs[base + 1] = ((pos.y - boss_pos.y) / MAP_HEIGHT).clamp(-1.0, 1.0);
@@ -1300,6 +1635,8 @@ pub fn extract_director_observations(world: &World, sim_time: f32) -> [f32; DIRE
         obs[base + 3] = if *alive { 1.0 } else { 0.0 };
     }
 
+    #[cfg(feature = "sensor-ablation")]
+    let obs = super::sensor_ablation_features::apply_director_variant(world, obs);
     obs
 }
 
@@ -1307,12 +1644,167 @@ pub fn extract_director_observations(world: &World, sim_time: f32) -> [f32; DIRE
 mod tests {
     use super::*;
     use crate::ecs::components::combat::Health;
-    use crate::ecs::world::StructureEntity;
+    use crate::ecs::world::{MobEntity, StructureEntity};
+
+    fn check_features(features: &[SensorFeature], observations: &[f32]) {
+        let mut seen = vec![false; observations.len()];
+        let mut seen_keys = std::collections::HashSet::new();
+        for feature in features {
+            assert!(seen_keys.insert(feature.key), "duplicate key {}", feature.key);
+            assert!(feature.count > 0 && feature.stride > 0 && !feature.encoding.is_empty());
+            for index in feature.indices() {
+                assert!(!seen[index], "duplicate index {index}");
+                seen[index] = true;
+                let observed = observations[index];
+                assert!(observed.is_finite(), "{}[{index}] = {observed}", feature.key);
+                if let Some((min, max)) = feature.range {
+                    assert!((min..=max).contains(&observed), "{}[{index}] = {observed} outside {min}..={max}", feature.key);
+                    if let SensorMissing::Constant(value) = feature.missing {
+                        assert!((min..=max).contains(&value), "{} missing value", feature.key);
+                    }
+                }
+            }
+        }
+        assert!(seen.into_iter().all(|present| present), "schema omitted an input");
+    }
+
+    #[test]
+    fn schema_covers_every_input_in_empty_worlds_at_map_edges() {
+        let mut world = World::new();
+        world.structures.clear();
+        world.directors.clear();
+        for pos in [Vec2::ZERO, Vec2::new(MAP_WIDTH, MAP_HEIGHT)] {
+            world.bosses[0].boss_pos = pos;
+            let boss = extract_boss_observations(&world, 0);
+            let director = extract_director_observations(&world, 0.0);
+            check_features(BOSS_SENSOR_FEATURES, &boss);
+            check_features(DIRECTOR_SENSOR_FEATURES, &director);
+            assert_eq!(boss[138], 1.0, "missing magnet travel time");
+            assert_eq!(boss[153], 1.0, "missing altar distance");
+            assert_eq!(boss[242], -1.0, "missing ally status");
+            assert_eq!(director[129], 1.0, "missing target altar");
+            assert_eq!(director[149], -director[0], "missing coop slot x relative to focus");
+            assert_eq!(director[150], -director[1], "missing coop slot y relative to focus");
+        }
+    }
+
+    #[test]
+    fn exported_schema_preserves_observation_order() {
+        let schema = sensor_schema_json();
+        assert_eq!(schema["version"], SENSOR_SCHEMA_VERSION);
+        assert_eq!(schema["total"], TOTAL_SENSOR_SCHEMA_DIM);
+        assert_eq!(schema["cadence"]["simulation_ticks_per_second"], crate::core::time::SIM_TICKS_PER_SECOND);
+        assert_eq!(schema["cadence"]["boss"]["default_interval_ms"], 200);
+        assert_eq!(schema["cadence"]["boss"]["default_hz"], 5.0);
+        assert_eq!(schema["cadence"]["director"]["interval_ticks"], crate::core::time::MatchRules::DIRECTOR_DECISION_TICKS);
+        assert_eq!(schema["cadence"]["director"]["hz"], 2.5);
+        assert_eq!(
+            schema["cadence"]["boss"]["supported_intervals"].as_array().unwrap().iter()
+                .map(|interval| interval["ms"].as_u64().unwrap()).collect::<Vec<_>>(),
+            [50, 100, 150, 200],
+        );
+        for (role, dimension) in [("boss", BOSS_OBS_SIZE), ("director", DIRECTOR_INPUT_SIZE)] {
+            let slots = schema[role].as_array().unwrap();
+            assert_eq!(slots.len(), dimension);
+            for (index, slot) in slots.iter().enumerate() {
+                assert_eq!(slot["index"], index);
+            }
+        }
+        assert_eq!(schema["boss"][242]["missing"]["value"], -1.0);
+        assert_eq!(schema["director"][149]["missing"]["kind"], "map_origin");
+        assert_eq!(schema["boss"][132]["saturation"]["upper"], 1.5);
+        assert_eq!(schema["boss"][132]["saturation"]["kind"], "clamp");
+        assert_eq!(schema["boss"][118]["saturation"]["kind"], "semantic");
+        assert!(schema["director"][6]["saturation"]["upper"].is_null());
+    }
+
+    #[test]
+    fn schema_stays_finite_in_dense_crowd_and_full_coop() {
+        let mut world = World::new();
+        world.bosses[0].boss_pos = Vec2::new(1000.0, 1000.0);
+        for id in 2..=8u8 {
+            world.add_coop_boss(id, world.bosses[0].boss_pos + Vec2::new(f32::from(id) * 50.0, 0.0), "ally", 0);
+        }
+        for id in 1..=128 {
+            world.mobs.push(MobEntity::new_test(id, world.bosses[0].boss_pos, 1));
+        }
+        for tier in [17, 18] {
+            world.mobs.push(MobEntity::new_test(900 + usize::from(tier), world.bosses[0].boss_pos, tier));
+        }
+        world.rebuild_spatial_grid();
+        let boss = extract_boss_observations(&world, 0);
+        let director = extract_director_observations(&world, 0.0);
+        check_features(BOSS_SENSOR_FEATURES, &boss);
+        check_features(DIRECTOR_SENSOR_FEATURES, &director);
+        assert_eq!(boss[12], 1.0, "same-cell threat saturates");
+        assert_eq!(boss[132], 1.5, "nearby mob count saturates");
+        assert_eq!(director[46], 128.0 / 328.0, "army count excludes hero tiers");
+        assert_eq!(director[139], 1.0, "full team size");
+        assert_eq!(director[176], 1.0, "eighth team slot populated");
+
+        world.bosses[0].boss_health.current = 0.0;
+        let director = extract_director_observations(&world, 0.0);
+        check_features(DIRECTOR_SENSOR_FEATURES, &director);
+        assert_eq!(director[0], world.bosses[1].boss_pos.x / MAP_WIDTH);
+        assert_eq!(director[140], 7.0 / 8.0);
+        assert_eq!(director[148], 0.0, "primary slot is downed");
+        assert_eq!(director[152], 1.0, "first coop slot remains alive");
+
+        world.mobs.retain(|mob| matches!(mob.tier, 17 | 18));
+        world.rebuild_spatial_grid();
+        let director = extract_director_observations(&world, 0.0);
+        assert_eq!(director[46], 0.0, "heroes are excluded from regular army counts");
+        assert_eq!(director[128], 0.02, "heroes are still proximity pressure");
+    }
+
+    #[test]
+    fn coop_boss_observes_its_own_state_and_preserves_ally_slots() {
+        let mut world = World::new();
+        let actor_pos = Vec2::new(2000.0, 2000.0);
+        world.bosses[0].boss_pos = actor_pos - Vec2::new(130.0, 0.0);
+        for (id, dx) in [(2, 120.0), (3, -90.0), (4, 0.0), (5, 160.0), (6, 20.0), (7, -30.0), (8, 80.0)] {
+            assert!(world.add_coop_boss(id, actor_pos + Vec2::new(dx, 0.0), "ally", 0));
+        }
+        let actor = world.bosses.index_of(4).unwrap();
+        world.bosses[actor].boss_health.current = 300.0;
+        world.bosses[actor].boss_facing = Vec2::Y;
+
+        let obs = extract_boss_observations(&world, actor);
+        assert_eq!(obs[116], 0.25);
+        assert_eq!([obs[257], obs[258]], [0.0, 1.0]);
+        // The primary occupies the actor's former ally slot. Players 6–8 are
+        // excluded from the four-slot subset even at a shorter distance.
+        let expected = [-90.0, 120.0, -130.0, 160.0].map(|dx| dx / MAP_WIDTH);
+        assert_eq!([obs[239], obs[243], obs[247], obs[251]], expected);
+        assert_eq!(world.bosses[0].id, 1);
+    }
+
+    #[test]
+    fn boss_structure_summary_uses_entities_outside_the_nearest_four() {
+        let mut world = World::new();
+        world.bosses[0].boss_pos = Vec2::new(1000.0, 1000.0);
+        world.structures.clear();
+        for dx in [101.0, 100.0, 30.0, 20.0, 10.0] {
+            let pos = world.bosses[0].boss_pos + Vec2::new(dx, 0.0);
+            crate::content::structures::spawn_blood_altar(&mut world, pos);
+            world.structures.last_mut().unwrap().pos = pos;
+        }
+        let obs = extract_boss_observations(&world, 0);
+        assert_eq!(obs[169], 1100.0 / MAP_WIDTH, "fourth nearest altar");
+        assert_eq!(obs[237], 1.0 / MAP_DIAGONAL, "nearest neighbor is fifth altar");
+        assert_eq!(obs[255], 5.0 / 12.0, "all living altars");
+        assert_eq!(obs[259], (524.0 / 10.0) / MAP_DIAGONAL, "all ten altar pairs");
+
+        world.structures.clear();
+        let obs = extract_boss_observations(&world, 0);
+        assert_eq!(obs[150], 0.0, "scratch does not retain removed altars");
+        assert_eq!(obs[259], 1.0, "missing mean altar distance");
+    }
 
     #[test]
     fn test_boss_altar_and_obelisk_sensors_and_inter_distances() {
         let mut world = World::new();
-        world.boss_pos = Vec2::new(1000.0, 1000.0);
+        world.bosses[0].boss_pos = Vec2::new(1000.0, 1000.0);
         world.structures.clear();
 
         // Ставим Алтарь Крови на (1300, 1400)
@@ -1351,7 +1843,7 @@ mod tests {
             state_timer: 15.0, // Активный разлом, 15с до прорыва
         });
 
-        let obs = extract_boss_observations(&world);
+        let obs = extract_boss_observations(&world, 0);
 
         // 1. Ближайший алтарь [150..156]:
         assert_eq!(obs[150], 1.0, "Алтарь должен быть обнаружен");
@@ -1360,7 +1852,7 @@ mod tests {
         assert!((obs[151] - expected_altar_x).abs() < 1e-5, "Точный X алтаря");
         assert!((obs[152] - expected_altar_y).abs() < 1e-5, "Точный Y алтаря");
 
-        let boss_to_altar_dist = altar_pos.distance(world.boss_pos); // sqrt(300^2 + 400^2) = 500
+        let boss_to_altar_dist = altar_pos.distance(world.bosses[0].boss_pos); // sqrt(300^2 + 400^2) = 500
         let expected_dist_norm = (boss_to_altar_dist / MAP_DIAGONAL).clamp(0.0, 1.0);
         assert!((obs[153] - expected_dist_norm).abs() < 1e-4, "Расстояние от босса до алтаря");
 
@@ -1368,7 +1860,7 @@ mod tests {
         assert_eq!(obs[174], 1.0, "Обелиск должен присутствовать");
         assert!((obs[175] - obelisk_pos.x / MAP_WIDTH).abs() < 1e-5, "Точный X обелиска");
         assert!((obs[176] - obelisk_pos.y / MAP_HEIGHT).abs() < 1e-5, "Точный Y обелиска");
-        let expected_obelisk_dist = obelisk_pos.distance(world.boss_pos); // sqrt(600^2 + 800^2) = 1000
+        let expected_obelisk_dist = obelisk_pos.distance(world.bosses[0].boss_pos); // sqrt(600^2 + 800^2) = 1000
         assert!((obs[177] - expected_obelisk_dist / MAP_DIAGONAL).abs() < 1e-4, "Расстояние босс-обелиск");
 
         // 3. Активный разлом [194..199]:
@@ -1440,6 +1932,16 @@ mod tests {
     }
 
     #[test]
+    fn short_match_uses_its_own_phase() {
+        let mut world = World::new();
+        world.match_rules = crate::core::time::MatchRules::with_cap_seconds(30.0);
+        world.simulation_tick = 300;
+        world.game_time = 15.0;
+        assert_eq!(extract_boss_observations(&world, 0)[142], 0.5);
+        assert_eq!(extract_director_observations(&world, world.game_time)[47], 0.5);
+    }
+
+    #[test]
     fn test_sensor_schema_437_contract_and_digest() {
         use crate::ecs::components::combat::DamageType;
         use crate::ecs::components::inventory::{PassiveSlot, WeaponSlot};
@@ -1452,12 +1954,12 @@ mod tests {
         let build_fixture = || {
             let mut world = World::new();
             world.is_headless = true;
-            world.boss_pos = Vec2::new(2400.0, 1800.0);
-            world.boss_vel = Vec2::new(90.0, -40.0);
-            world.boss_facing = Vec2::new(1.0, -0.5).normalize();
+            world.bosses[0].boss_pos = Vec2::new(2400.0, 1800.0);
+            world.bosses[0].boss_vel = Vec2::new(90.0, -40.0);
+            world.bosses[0].boss_facing = Vec2::new(1.0, -0.5).normalize();
             world.game_time = 123.5;
-            world.match_duration_secs = 300.0;
-            world.boss_inventory.weapons.push(WeaponSlot {
+            world.match_rules = crate::core::time::MatchRules::with_cap_seconds(300.0);
+            world.bosses[0].boss_inventory.weapons.push(WeaponSlot {
                 kind: WeaponType::ArcaneScepter,
                 level: 4,
                 cooldown_timer: 0.2,
@@ -1467,7 +1969,7 @@ mod tests {
                 limit_break_level: 0,
                 bonus_projectiles: 0,
             });
-            world.boss_inventory.passives.push(PassiveSlot {
+            world.bosses[0].boss_inventory.passives.push(PassiveSlot {
                 kind: PassiveType::OccultPrism,
                 level: 2,
             });
@@ -1545,9 +2047,9 @@ mod tests {
         let world_a = build_fixture();
         let world_b = build_fixture();
 
-        let boss_obs_a = extract_boss_observations(&world_a);
+        let boss_obs_a = extract_boss_observations(&world_a, 0);
         let dir_obs_a = extract_director_observations(&world_a, 123.5);
-        let boss_obs_b = extract_boss_observations(&world_b);
+        let boss_obs_b = extract_boss_observations(&world_b, 0);
         let dir_obs_b = extract_director_observations(&world_b, 123.5);
 
         assert_eq!(boss_obs_a.len() + dir_obs_a.len(), TOTAL_SENSOR_SCHEMA_DIM);
@@ -1558,7 +2060,8 @@ mod tests {
         let digest_a = compute_sensor_schema_437_digest(&boss_obs_a, &dir_obs_a);
         let digest_b = compute_sensor_schema_437_digest(&boss_obs_b, &dir_obs_b);
         assert_eq!(digest_a, digest_b, "437-sensor digest must be deterministic");
-        const EXPECTED_SENSOR_437_DIGEST: u64 = 0xea1b839b7c1d9bd6;
+        // Includes the independent observation semantics version in addition to the 437 values.
+        const EXPECTED_SENSOR_437_DIGEST: u64 = 0x316b3a1e8510d9d1;
         assert_eq!(
             digest_a,
             EXPECTED_SENSOR_437_DIGEST,

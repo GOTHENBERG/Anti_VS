@@ -1,0 +1,2 @@
+# Generation manifests hash the serialized policy bytes.
+models/**/*.json text eol=lf

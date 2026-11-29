@@ -1,7 +1,9 @@
 use macroquad::prelude::*;
+#[cfg(feature = "allocation-profile")]
+use crate::bench::audit_timing::{Section, scope};
 use crate::core::rand;
 use crate::ecs::components::combat::{Health, Resistances, StatusEffects};
-use crate::ecs::world::{MobEntity, World};
+use crate::ecs::world::{MAX_BOSSES, MobEntity, PRIMARY_BOSS_ID, World};
 
 pub struct SquadConfig {
     pub tier: u8,
@@ -247,61 +249,35 @@ pub fn spawn_squad_perimeter(world: &mut World, tier: u8) {
 }
 
 pub fn spawn_squad_at_dist(world: &mut World, tier: u8, ring_radius: f32) {
+    #[cfg(feature = "allocation-profile")]
+    let _timing = scope(Section::Spawn);
     let base_angle = rand::gen_range(0.0, std::f32::consts::TAU);
-    if tier >= 17 {
-        // Спавним строго одного героя вне зависимости от числа боссов
-        let target_pos = if world.boss_health.is_alive() {
-            world.boss_pos
-        } else if let Some(p) = world.coop_bosses.iter().find(|p| p.boss_health.is_alive()) {
-            p.boss_pos
-        } else {
-            world.boss_pos
-        };
-        spawn_squad_arc_at(world, tier, 1, target_pos, ring_radius, base_angle, std::f32::consts::TAU);
-        if let Some(director) = world.directors.first_mut() {
-            director.total_mobs_spawned += 1;
-        }
-        return;
-    }
-
-    let target_positions = boss_target_positions(world);
-    let target_count = target_positions.len();
-    for (target_id, target_pos) in target_positions {
-        spawn_squad_arc_at(world, tier, target_id, target_pos, ring_radius, base_angle, std::f32::consts::TAU);
-    }
-    if let Some(director) = world.directors.first_mut() {
-        director.total_mobs_spawned += get_squad_config(tier).count * target_count;
-    }
+    spawn_squad_around_bosses(world, tier, ring_radius, base_angle, std::f32::consts::TAU);
 }
 
 /// Спавн отряда в одном из 8 секторов вокруг Босса (0..7).
 /// Даёт Директору управление направлением атаки: окружение, отсечение путей, загон в угол.
 pub fn spawn_squad_in_sector(world: &mut World, tier: u8, sector: usize) {
+    #[cfg(feature = "allocation-profile")]
+    let _timing = scope(Section::Spawn);
     let sector_idx = sector % 8;
     let center_angle = (sector_idx as f32) * std::f32::consts::TAU / 8.0
         + rand::gen_range(-0.12, 0.12);
-    if tier >= 17 {
-        let target_pos = if world.boss_health.is_alive() {
-            world.boss_pos
-        } else if let Some(p) = world.coop_bosses.iter().find(|p| p.boss_health.is_alive()) {
-            p.boss_pos
-        } else {
-            world.boss_pos
-        };
-        spawn_squad_arc_at(world, tier, 1, target_pos, 820.0, center_angle, std::f32::consts::TAU / 8.0);
-        if let Some(director) = world.directors.first_mut() {
-            director.total_mobs_spawned += 1;
-        }
-        return;
-    }
+    spawn_squad_around_bosses(world, tier, 820.0, center_angle, std::f32::consts::TAU / 8.0);
+}
 
-    let target_positions = boss_target_positions(world);
-    let target_count = target_positions.len();
-    for (target_id, target_pos) in target_positions {
-        spawn_squad_arc_at(world, tier, target_id, target_pos, 820.0, center_angle, std::f32::consts::TAU / 8.0);
+fn spawn_squad_around_bosses(world: &mut World, tier: u8, ring_radius: f32, center_angle: f32, arc_width: f32) {
+    let mut target_storage = [(PRIMARY_BOSS_ID, Vec2::ZERO); MAX_BOSSES];
+    let living = boss_target_positions(world, &mut target_storage);
+    // Heroes spawn once and keep slot 1 for the existing target fallback logic.
+    let hero_spawn = [(PRIMARY_BOSS_ID, living.first().map_or(world.bosses[0].boss_pos, |&(_, pos)| pos))];
+    let targets = if tier >= 17 { &hero_spawn[..] } else { living };
+    let count = get_squad_config(tier).count * targets.len();
+    for &target in targets {
+        spawn_squad_arc_at(world, tier, target, ring_radius, center_angle, arc_width, living);
     }
     if let Some(director) = world.directors.first_mut() {
-        director.total_mobs_spawned += get_squad_config(tier).count * target_count;
+        director.total_mobs_spawned += count;
     }
 }
 
@@ -309,8 +285,8 @@ pub const MIN_BOSS_MOB_SPAWN_DIST: f32 = 420.0;
 
 /// Проверяет и корректирует координаты спавна моба так, чтобы он гарантированно не
 /// появился внутри хитбокса или в непосредственной опасной зоне (< 420 px) от ЛЮБОГО живого босса.
-pub fn find_safe_mob_spawn_pos(
-    world: &World,
+fn find_safe_mob_spawn_pos(
+    live_boss_positions: &[(u8, Vec2)],
     raw_pos: Vec2,
     target_boss_pos: Vec2,
     min_boss_distance: f32,
@@ -324,16 +300,6 @@ pub fn find_safe_mob_spawn_pos(
         raw_pos.y.clamp(margin, map_h - margin),
     );
 
-    let mut live_boss_positions = Vec::with_capacity(world.coop_bosses.len() + 1);
-    if world.boss_health.is_alive() {
-        live_boss_positions.push(world.boss_pos);
-    }
-    for player in &world.coop_bosses {
-        if player.boss_health.is_alive() {
-            live_boss_positions.push(player.boss_pos);
-        }
-    }
-
     if live_boss_positions.is_empty() {
         return pos;
     }
@@ -342,7 +308,7 @@ pub fn find_safe_mob_spawn_pos(
 
     for _ in 0..4 {
         let mut conflict_found = false;
-        for &boss_p in &live_boss_positions {
+        for &(_, boss_p) in live_boss_positions {
             let diff = pos - boss_p;
             let dist_sq = diff.length_squared();
             if dist_sq < min_dist_sq {
@@ -401,13 +367,24 @@ pub fn find_safe_mob_spawn_pos(
 fn spawn_squad_arc_at(
     world: &mut World,
     tier: u8,
-    target_boss_id: u8,
-    boss_pos: Vec2,
+    (target_boss_id, boss_pos): (u8, Vec2),
     ring_radius: f32,
     center_angle: f32,
     arc_width: f32,
+    living: &[(u8, Vec2)],
 ) {
     let config = get_squad_config(tier);
+    let stats = get_mob_base_stats(tier);
+    let is_hero = tier >= 17;
+    let coop_hp_mult = 1.0 + (living.len().saturating_sub(1) as f32) * 0.33;
+    let hero_mult = if is_hero { 1.0 + (world.boss_player_count() as f32) * 1.0 } else { 1.0 };
+    let (fury_lvl, carapace_lvl) = world.directors.first()
+        .map_or((0, 0), |d| (d.grade_fury, d.grade_carapace));
+    let flat_armor = stats.flat_armor + carapace_lvl as f32 * 2.5;
+    let phys_res = (stats.phys_res + (carapace_lvl as f32 * 0.05)).min(0.70);
+    let base_hp = stats.base_hp * coop_hp_mult * hero_mult;
+    let base_speed = stats.base_spd * (1.0 + (fury_lvl as f32 * 0.06));
+    let base_damage = stats.base_dmg * (1.0 + (fury_lvl as f32 * 0.12));
 
     for i in 0..config.count {
         let id = world.alloc_id();
@@ -419,39 +396,11 @@ fn spawn_squad_arc_at(
         let raw_spawn_pos = boss_pos + offset;
 
         // Гарантируем, что моб не появится в опасной близости от ЛЮБОГО живого босса
-        let spawn_pos = find_safe_mob_spawn_pos(world, raw_spawn_pos, boss_pos, MIN_BOSS_MOB_SPAWN_DIST);
-
-        let stats = get_mob_base_stats(tier);
-        let base_hp = stats.base_hp;
-        let base_spd = stats.base_spd;
-        let base_dmg = stats.base_dmg;
-        let base_rad = stats.base_rad;
-        let mut flat_armor = stats.flat_armor;
-        let mut phys_res = stats.phys_res;
-        let ice_res = stats.ice_res;
-        let fire_res = stats.fire_res;
-        let is_undead = stats.is_undead;
-        let knockback_immune = stats.knockback_immune;
-
-        let is_hero = tier >= 17;
-        let living_bosses = world.living_boss_count();
-        let coop_hp_mult = 1.0 + (living_bosses.saturating_sub(1) as f32) * 0.33;
-        let total_bosses = world.boss_player_count();
-        let hero_mult = if is_hero { 1.0 + (total_bosses as f32) * 1.0 } else { 1.0 };
-        let mut hp = base_hp * coop_hp_mult * hero_mult;
-        let mut radius = base_rad;
-
-        // Применяем улучшения Директора (Mob Grades)
-        let (fury_lvl, carapace_lvl) = if let Some(d) = world.directors.first() {
-            (d.grade_fury, d.grade_carapace)
-        } else {
-            (0, 0)
-        };
-
-        let mut speed = base_spd * (1.0 + (fury_lvl as f32 * 0.06));
-        let mut damage = base_dmg * (1.0 + (fury_lvl as f32 * 0.12));
-        flat_armor += carapace_lvl as f32 * 2.5;
-        phys_res = (phys_res + (carapace_lvl as f32 * 0.05)).min(0.70);
+        let spawn_pos = find_safe_mob_spawn_pos(living, raw_spawn_pos, boss_pos, MIN_BOSS_MOB_SPAWN_DIST);
+        let mut hp = base_hp;
+        let mut radius = stats.base_rad;
+        let mut speed = base_speed;
+        let mut damage = base_damage;
 
         // 12% шанс мутации в Элитного Чемпиона (Золотая аура, усиленные статы)
         let is_elite = !is_hero && rand::gen_range(0.0, 1.0) < 0.12;
@@ -472,18 +421,18 @@ fn spawn_squad_arc_at(
             resistances: Resistances {
                 flat_armor,
                 physical_res: phys_res,
-                fire_res,
-                ice_res,
+                fire_res: stats.fire_res,
+                ice_res: stats.ice_res,
                 poison_res: if tier == 4 || tier == 7 || is_hero { 0.5 } else { 0.0 },
-                holy_res: if is_undead { -0.25 } else { 0.0 },
+                holy_res: if stats.is_undead { -0.25 } else { 0.0 },
             },
             status: StatusEffects::default(),
             damage,
             tier,
             radius,
-            is_undead,
+            is_undead: stats.is_undead,
             is_elite,
-            knockback_immune: knockback_immune || is_hero,
+            knockback_immune: stats.knockback_immune || is_hero,
             knockback_vel: Vec2::ZERO,
             attack_timer: 0.0,
             is_hero,
@@ -498,23 +447,20 @@ fn spawn_squad_arc_at(
 
 }
 
-fn boss_target_positions(world: &World) -> Vec<(u8, Vec2)> {
-    let mut positions = Vec::with_capacity(world.coop_bosses.len() + 1);
-    if world.boss_health.is_alive() {
-        positions.push((1, world.boss_pos));
+fn boss_target_positions<'a>(world: &World, positions: &'a mut [(u8, Vec2); MAX_BOSSES]) -> &'a [(u8, Vec2)] {
+    let mut count = 0;
+    for (slot, boss) in world.bosses.iter().enumerate().filter(|(_, boss)| boss.boss_health.is_alive()) {
+        let id = if slot == 0 { PRIMARY_BOSS_ID } else { boss.id };
+        positions[count] = (id, boss.boss_pos);
+        count += 1;
     }
-    positions.extend(
-        world
-            .coop_bosses
-            .iter()
-            .filter(|player| player.boss_health.is_alive())
-            .map(|player| (player.id, player.boss_pos)),
-    );
-    positions
+    &positions[..count]
 }
 
 /// Точечный спавн одного юнита в указанных координатах с возможностью форсировать статус элиты
 pub fn spawn_single_mob_at_pos_with_elite(world: &mut World, tier: u8, pos: Vec2, force_elite: bool) {
+    #[cfg(feature = "allocation-profile")]
+    let _timing = scope(Section::Spawn);
     let map_w = crate::core::MAP_WIDTH;
     let map_h = crate::core::MAP_HEIGHT;
     let clamped_pos = Vec2::new(
@@ -616,20 +562,22 @@ mod tests {
     fn test_spawn_avoids_nearby_bosses() {
         let mut world = World::new();
         // Босс 1 в точке (1000, 1000)
-        world.boss_pos = Vec2::new(1000.0, 1000.0);
-        world.boss_health.current = 1000.0;
+        world.bosses[0].boss_pos = Vec2::new(1000.0, 1000.0);
+        world.bosses[0].boss_health.current = 1000.0;
 
         // Босс 2 в точке (1820, 1000) - ровно на расстоянии радиуса кольца спавна (820 px)!
         world.add_coop_boss(2, Vec2::new(1820.0, 1000.0), "Boss2".to_string(), 0);
 
         // Сырая точка спавна от Босса 1 строго по оси X в сторону Босса 2: (1000 + 820, 1000) = (1820, 1000)
         let raw_point = Vec2::new(1820.0, 1000.0);
-        assert_eq!(raw_point.distance(world.coop_bosses[0].boss_pos), 0.0);
+        assert_eq!(raw_point.distance(world.bosses[1].boss_pos), 0.0);
 
         // Безопасный спавн должен вытолкнуть моба минимум на 420 px от Босса 2
-        let safe_pos = find_safe_mob_spawn_pos(&world, raw_point, world.boss_pos, MIN_BOSS_MOB_SPAWN_DIST);
-        let dist_to_boss2 = safe_pos.distance(world.coop_bosses[0].boss_pos);
-        let dist_to_boss1 = safe_pos.distance(world.boss_pos);
+        let mut targets = [(PRIMARY_BOSS_ID, Vec2::ZERO); MAX_BOSSES];
+        let living = boss_target_positions(&world, &mut targets);
+        let safe_pos = find_safe_mob_spawn_pos(living, raw_point, world.bosses[0].boss_pos, MIN_BOSS_MOB_SPAWN_DIST);
+        let dist_to_boss2 = safe_pos.distance(world.bosses[1].boss_pos);
+        let dist_to_boss1 = safe_pos.distance(world.bosses[0].boss_pos);
 
         assert!(dist_to_boss2 >= MIN_BOSS_MOB_SPAWN_DIST - 1.0, "Моб слишком близко к Боссу 2: dist={}", dist_to_boss2);
         assert!(dist_to_boss1 >= MIN_BOSS_MOB_SPAWN_DIST - 1.0, "Моб слишком близко к Боссу 1: dist={}", dist_to_boss1);

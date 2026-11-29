@@ -255,20 +255,19 @@ impl SpatialGrid {
     pub fn get_cell_coords(&self, pos: Vec2) -> Option<(usize, usize)> {
         let ox = pos.x + self.offset;
         let oy = pos.y + self.offset;
-        if ox < 0.0 || oy < 0.0 {
-            return None;
+        if ox >= 0.0 && oy >= 0.0 {
+            let cx = (ox * self.inv_cell_size) as usize;
+            let cy = (oy * self.inv_cell_size) as usize;
+            if cx < self.cols && cy < self.rows {
+                return Some((cx, cy));
+            }
         }
-        let cx = (ox * self.inv_cell_size) as usize;
-        let cy = (oy * self.inv_cell_size) as usize;
-        if cx < self.cols && cy < self.rows {
-            Some((cx, cy))
-        } else {
-            None
-        }
+        None
     }
 
+    // The callers validate raw inputs. An expanded bound may legitimately overflow to ±infinity.
     #[inline(always)]
-    fn query_cell_bounds(&self, min_pos: Vec2, max_pos: Vec2) -> Option<(usize, usize, usize, usize)> {
+    fn clipped_cell_bounds(&self, min_pos: Vec2, max_pos: Vec2) -> Option<(usize, usize, usize, usize)> {
         if self.entities.is_empty() || self.cols == 0 || self.rows == 0 {
             return None;
         }
@@ -287,42 +286,49 @@ impl SpatialGrid {
         Some((min_cx, max_cx, min_cy, max_cy))
     }
 
+    #[inline]
+    fn nearby_cell_bounds(&self, pos: Vec2, radius: f32) -> Option<(usize, usize, usize, usize)> {
+        if !pos.is_finite() || !radius.is_finite() || radius < 0.0 {
+            return None;
+        }
+        let pad = Vec2::splat(radius);
+        self.clipped_cell_bounds(pos - pad, pos + pad)
+    }
+
     /// Перестраивает весь индекс напрямую из среза сущностей без повторных проверок границ.
-    pub fn rebuild_from_slice<T>(&mut self, items: &[T], mut pos_of: impl FnMut(&T) -> Vec2) {
+    pub fn rebuild_from_slice<T>(&mut self, items: &[T], pos_of: impl Fn(&T) -> Vec2) {
         self.clear();
         if items.is_empty() {
             return;
         }
         match self.backend {
             SpatialGridBackend::HashedLinked | SpatialGridBackend::DenseLinked => {
-                self.entities.reserve(items.len().saturating_sub(self.entities.capacity()));
-                self.next.reserve(items.len().saturating_sub(self.next.capacity()));
-                for (idx, item) in items.iter().enumerate() {
-                    self.insert_linked(idx, pos_of(item));
+                self.entities.reserve(items.len());
+                self.next.reserve(items.len());
+                if self.backend == SpatialGridBackend::DenseLinked {
+                    // CSR emits ascending slice indices within each cell. Keep the same
+                    // accumulation order in the exact backends by prepending in reverse.
+                    for (idx, item) in items.iter().enumerate().rev() {
+                        self.insert_linked(idx, pos_of(item));
+                    }
+                } else {
+                    for (idx, item) in items.iter().enumerate() {
+                        self.insert_linked(idx, pos_of(item));
+                    }
                 }
             }
             SpatialGridBackend::DenseCsr => {
-                self.csr_cell_cache.reserve(items.len().saturating_sub(self.csr_cell_cache.capacity()));
+                self.csr_cell_cache.reserve(items.len());
                 let cols = self.cols;
-                let rows = self.rows;
-                let offset = self.offset;
-                let inv_h = self.inv_cell_size;
 
                 for item in items {
-                    let pos = pos_of(item);
-                    let ox = pos.x + offset;
-                    let oy = pos.y + offset;
-                    if ox >= 0.0 && oy >= 0.0 {
-                        let cx = (ox * inv_h) as usize;
-                        let cy = (oy * inv_h) as usize;
-                        if cx < cols && cy < rows {
-                            let ci = cy * cols + cx;
-                            self.csr_counts[ci] += 1;
-                            self.csr_cell_cache.push(ci as u32);
-                            continue;
-                        }
+                    if let Some((cx, cy)) = self.get_cell_coords(pos_of(item)) {
+                        let ci = cy * cols + cx;
+                        self.csr_counts[ci] += 1;
+                        self.csr_cell_cache.push(ci as u32);
+                    } else {
+                        self.csr_cell_cache.push(u32::MAX);
                     }
-                    self.csr_cell_cache.push(u32::MAX);
                 }
 
                 let mut total = 0u32;
@@ -359,9 +365,21 @@ impl SpatialGrid {
         dst
     }
 
-    /// Прямой пересчёт из готового слайса позиций (например `world.mob_positions_scratch`).
+    /// Прямой пересчёт из готового слайса позиций.
     pub fn rebuild_from_positions(&mut self, positions: &[Vec2]) {
         self.rebuild_from_slice(positions, |&p| p);
+    }
+
+    /// Proves that every slice slot is still indexed in its current cell.
+    /// Only the batch CSR build records slot-to-cell assignments.
+    pub(crate) fn covers_slice<T>(&self, items: &[T], pos_of: impl Fn(&T) -> Vec2) -> bool {
+        self.backend == SpatialGridBackend::DenseCsr
+            && self.entities.len() == items.len()
+            && self.csr_cell_cache.len() == items.len()
+            && items.iter().zip(&self.csr_cell_cache).all(|(item, &cell)| {
+                self.get_cell_coords(pos_of(item))
+                    .is_some_and(|(cx, cy)| cy * self.cols + cx == cell as usize)
+            })
     }
 
     #[inline(always)]
@@ -404,6 +422,7 @@ impl SpatialGrid {
             return;
         }
         if let Some((cx, cy)) = self.get_cell_coords(pos) {
+            self.csr_cell_cache.clear();
             let ci = (cy * self.cols + cx) as u32;
             self.csr_counts[ci as usize] += 1;
             self.csr_pending.push((ci, entity_idx));
@@ -580,12 +599,41 @@ impl SpatialGrid {
     /// Запрос всех сущностей в радиусе с переиспользованием внешнего буфера (0 аллокаций в куче).
     #[inline]
     pub fn query_nearby_into(&self, pos: Vec2, radius: f32, out: &mut Vec<usize>) {
+        #[cfg(feature = "allocation-profile")]
+        let _timing = crate::bench::audit_timing::scope(crate::bench::audit_timing::Section::GridQuery);
         out.clear();
-        let pad = Vec2::splat(radius.max(0.0));
-        let Some((min_cx, max_cx, min_cy, max_cy)) = self.query_cell_bounds(pos - pad, pos + pad) else {
-            return;
-        };
+        if let Some(bounds) = self.nearby_cell_bounds(pos, radius) {
+            self.extend_nearby_in_bounds(bounds, out);
+        }
+    }
 
+    /// Stops at the first accepted broad-phase candidate in the query bounds.
+    pub(crate) fn any_nearby(&self, pos: Vec2, radius: f32, mut accepts: impl FnMut(usize) -> bool) -> bool {
+        #[cfg(feature = "allocation-profile")]
+        let _timing = crate::bench::audit_timing::scope(crate::bench::audit_timing::Section::GridQuery);
+        let Some((min_cx, max_cx, min_cy, max_cy)) = self.nearby_cell_bounds(pos, radius) else {
+            return false;
+        };
+        for cy in min_cy..=max_cy {
+            for cx in min_cx..=max_cx {
+                let mut found = false;
+                self.for_each_in_cell(cx, cy, |index| {
+                    found = accepts(index);
+                    !found
+                });
+                if found {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn extend_nearby_in_bounds(
+        &self,
+        (min_cx, max_cx, min_cy, max_cy): (usize, usize, usize, usize),
+        out: &mut Vec<usize>,
+    ) {
         match self.backend {
             SpatialGridBackend::HashedLinked => {
                 for cy in min_cy..=max_cy {
@@ -629,15 +677,21 @@ impl SpatialGrid {
 
     /// Запрос всех сущностей в радиусе (проверяет соседние ячейки сетки).
     pub fn query_nearby(&self, pos: Vec2, radius: f32) -> Vec<usize> {
+        #[cfg(feature = "allocation-profile")]
+        let _timing = crate::bench::audit_timing::scope(crate::bench::audit_timing::Section::GridQuery);
+        let Some(bounds) = self.nearby_cell_bounds(pos, radius) else {
+            return Vec::new();
+        };
         let mut result = Vec::with_capacity(32);
-        self.query_nearby_into(pos, radius, &mut result);
+        self.extend_nearby_in_bounds(bounds, &mut result);
         result
     }
 
     /// Количество сущностей в окне ячеек вокруг `pos`.
     pub fn count_nearby(&self, pos: Vec2, radius: f32) -> usize {
-        let pad = Vec2::splat(radius.max(0.0));
-        let Some((min_cx, max_cx, min_cy, max_cy)) = self.query_cell_bounds(pos - pad, pos + pad) else {
+        #[cfg(feature = "allocation-profile")]
+        let _timing = crate::bench::audit_timing::scope(crate::bench::audit_timing::Section::GridQuery);
+        let Some((min_cx, max_cx, min_cy, max_cy)) = self.nearby_cell_bounds(pos, radius) else {
             return 0;
         };
 
@@ -686,16 +740,29 @@ impl SpatialGrid {
     where
         F: FnMut(usize),
     {
-        let Some((min_cx, max_cx, min_cy, max_cy)) = self.query_cell_bounds(min_pos, max_pos) else {
+        #[cfg(feature = "allocation-profile")]
+        let _timing = crate::bench::audit_timing::scope(crate::bench::audit_timing::Section::GridQuery);
+        if !min_pos.is_finite() || !max_pos.is_finite() || min_pos.x > max_pos.x || min_pos.y > max_pos.y {
             return;
-        };
+        }
+        if let Some(bounds) = self.clipped_cell_bounds(min_pos, max_pos) {
+            self.visit_bounds_unique(bounds, &mut f);
+        }
+    }
 
+    fn visit_bounds_unique<F>(
+        &self,
+        (min_cx, max_cx, min_cy, max_cy): (usize, usize, usize, usize),
+        f: &mut F,
+    ) where
+        F: FnMut(usize),
+    {
         match self.backend {
             SpatialGridBackend::HashedLinked => {
                 let mut visited = [0u64; SPATIAL_TABLE_SIZE / 64];
                 for cy in min_cy..=max_cy {
                     for cx in min_cx..=max_cx {
-                        self.visit_cell_unique(cx, cy, &mut visited, &mut f);
+                        self.visit_cell_unique(cx, cy, &mut visited, f);
                     }
                 }
             }
@@ -703,7 +770,7 @@ impl SpatialGrid {
                 // В плотной сетке ячейки прямоугольника уже строго уникальны — маска дубликатов не нужна.
                 for cy in min_cy..=max_cy {
                     for cx in min_cx..=max_cx {
-                        self.visit_cell_unchecked(cx, cy, &mut f);
+                        self.visit_cell_unchecked(cx, cy, f);
                     }
                 }
             }
@@ -778,33 +845,37 @@ impl SpatialGrid {
     where
         F: FnMut(usize),
     {
-        if self.entities.is_empty() || self.cols == 0 || self.rows == 0 || !a.is_finite() || !b.is_finite() {
+        #[cfg(feature = "allocation-profile")]
+        let _timing = crate::bench::audit_timing::scope(crate::bench::audit_timing::Section::GridQuery);
+        if self.entities.is_empty() || self.cols == 0 || self.rows == 0
+            || !a.is_finite() || !b.is_finite() || !radius.is_finite() || radius < 0.0
+        {
             return;
         }
-        let rad = radius.max(0.0);
 
-        // Быстрый путь для коротких лучей в плотной сетке (<= 16 ячеек в AABB, без маски дубликатов).
-        if self.backend != SpatialGridBackend::HashedLinked {
-            let pad = Vec2::splat(rad + 1e-3);
+        // Distant endpoints can collapse to one point during f32 clipping. A radius
+        // wider than the grid can also make DDA walk an unbounded number of padded cells.
+        // Keep both cases conservative and bounded with the clipped bounding rectangle.
+        const MAX_SEGMENT_CELL_COORD: f32 = (1u32 << (f32::MANTISSA_DIGITS - 4)) as f32;
+        let use_bounds = radius > self.cols.max(self.rows) as f32 * self.cell_size
+            || a.abs().max(b.abs()).max_element() > MAX_SEGMENT_CELL_COORD * self.cell_size;
+        if use_bounds || self.backend != SpatialGridBackend::HashedLinked {
+            let pad = Vec2::splat(radius + 1e-3);
             let min_p = a.min(b) - pad;
             let max_p = a.max(b) + pad;
-            let Some((min_cx, max_cx, min_cy, max_cy)) = self.query_cell_bounds(min_p, max_p) else {
+            let Some(bounds @ (min_cx, max_cx, min_cy, max_cy)) = self.clipped_cell_bounds(min_p, max_p) else {
                 return;
             };
             let area = (max_cx - min_cx + 1) * (max_cy - min_cy + 1);
-            if area <= 16 {
-                for cy in min_cy..=max_cy {
-                    for cx in min_cx..=max_cx {
-                        self.visit_cell_unchecked(cx, cy, &mut f);
-                    }
-                }
+            if use_bounds || area <= 16 {
+                self.visit_bounds_unique(bounds, &mut f);
                 return;
             }
         }
 
         let offset = self.offset;
         let inv_h = self.inv_cell_size;
-        let pad_norm = rad * inv_h + 1e-4;
+        let pad_norm = radius * inv_h + 1e-4;
 
         let raw_x0 = (a.x + offset) * inv_h;
         let raw_y0 = (a.y + offset) * inv_h;
@@ -967,6 +1038,106 @@ mod tests {
     }
 
     #[test]
+    fn invalid_positions_are_discarded_by_lookup_insert_and_rebuild() {
+        let lower = Vec2::new(-256.0, -256.0);
+        let upper = Vec2::new(1279.0, 767.0);
+        let invalid = [
+            Vec2::new(f32::NAN, 0.0),
+            Vec2::new(0.0, f32::NAN),
+            Vec2::new(f32::INFINITY, 0.0),
+            Vec2::new(0.0, f32::NEG_INFINITY),
+            Vec2::new(-257.0, -256.0),
+            Vec2::new(1280.0, 0.0),
+            Vec2::new(0.0, 768.0),
+        ];
+        for backend in ALL_BACKENDS {
+            let mut grid = SpatialGrid::new_with_backend(1024.0, 512.0, backend);
+            assert_eq!(grid.get_cell_coords(lower), Some((0, 0)));
+            assert_eq!(grid.get_cell_coords(upper), Some((11, 7)));
+            for (index, pos) in invalid.into_iter().enumerate() {
+                assert_eq!(grid.get_cell_coords(pos), None, "{backend:?}: {pos:?}");
+                grid.insert(index, pos);
+            }
+            grid.finish();
+            assert!(grid.is_empty(), "{backend:?}");
+
+            let positions = [lower, upper].into_iter().chain(invalid).collect::<Vec<_>>();
+            grid.rebuild_from_positions(&positions);
+            assert_eq!(grid.len(), 2, "{backend:?}");
+            assert_eq!(grid.query_nearby(lower, 0.0), vec![0], "{backend:?}");
+            assert_eq!(grid.query_nearby(upper, 0.0), vec![1], "{backend:?}");
+        }
+    }
+
+    #[test]
+    fn empty_outside_and_malformed_queries_do_not_visit_candidates() {
+        let origin = Vec2::new(32.0, 32.0);
+        let outside = Vec2::new(-300.0, 32.0);
+        for backend in ALL_BACKENDS {
+            let mut grid = SpatialGrid::new_with_backend(1024.0, 512.0, backend);
+            assert!(grid.query_nearby(origin, 8.0).is_empty());
+            grid.query_aabb_unique(origin, origin, |_| panic!("empty grid"));
+            grid.query_segment_thick(origin, origin, 8.0, |_| panic!("empty grid"));
+            grid.rebuild_from_positions(&[origin, Vec2::new(-255.0, 32.0)]);
+
+            let nearby_cases = [
+                (origin, -1.0),
+                (origin, f32::NAN),
+                (origin, f32::INFINITY),
+                (Vec2::new(f32::NAN, 32.0), 8.0),
+                (Vec2::new(32.0, f32::INFINITY), 8.0),
+                (outside, 8.0),
+            ];
+            for (pos, radius) in nearby_cases {
+                let mut out = vec![usize::MAX];
+                grid.query_nearby_into(pos, radius, &mut out);
+                assert!(out.is_empty() && grid.query_nearby(pos, radius).is_empty(), "{backend:?}");
+                assert_eq!(grid.count_nearby(pos, radius), 0, "{backend:?}");
+                grid.query_segment_thick(pos, pos, radius, |_| panic!("invalid segment: {backend:?}"));
+            }
+
+            let aabb_cases = [
+                (origin + Vec2::X, origin), // both endpoints are in the same cell
+                (origin + Vec2::Y, origin),
+                (Vec2::new(f32::NAN, 32.0), origin),
+                (origin, Vec2::new(f32::INFINITY, 32.0)),
+                (outside - Vec2::splat(8.0), outside + Vec2::splat(8.0)),
+            ];
+            for (min, max) in aabb_cases {
+                grid.query_aabb_unique(min, max, |_| panic!("invalid AABB: {backend:?}"));
+            }
+
+            let mut found = Vec::new();
+            grid.query_segment_thick(origin, origin, 0.0, |id| found.push(id));
+            assert_eq!(found, [0], "{backend:?}: a zero-radius point query is valid");
+            found.clear();
+            grid.query_segment_thick(Vec2::new(-270.0, 32.0), Vec2::new(-260.0, 32.0), 8.0, |id| found.push(id));
+            assert_eq!(found, [1], "{backend:?}: a corridor overlapping the padded grid is valid");
+        }
+    }
+
+    #[test]
+    fn extreme_finite_queries_are_clipped_without_losing_grid_crossings() {
+        for backend in ALL_BACKENDS {
+            let mut grid = SpatialGrid::new_with_backend(1024.0, 512.0, backend);
+            grid.rebuild_from_positions(&[
+                Vec2::new(64.0, 64.0),
+                Vec2::new(895.0, 64.0),
+                Vec2::new(64.0, 256.0),
+            ]);
+            let far = Vec2::new(f32::MAX, 64.0);
+            let mut found = Vec::new();
+            grid.query_segment_thick(Vec2::new(-f32::MAX, 64.0), far, 0.0, |id| found.push(id));
+            assert_eq!(found, [0, 1], "{backend:?}");
+            found.clear();
+            grid.query_segment_thick(far, far, f32::MAX, |id| found.push(id));
+            found.sort_unstable();
+            assert_eq!(found, [0, 1, 2], "{backend:?}");
+            assert!(grid.query_nearby(far, f32::MAX).contains(&0), "{backend:?}");
+        }
+    }
+
+    #[test]
     fn test_thick_supercover_dda_captures_boundary_mobs_without_duplicates() {
         for backend in ALL_BACKENDS {
             let mut grid = SpatialGrid::new_with_backend(25920.0, 17280.0, backend);
@@ -1112,11 +1283,10 @@ mod tests {
             (Vec2::new(25900.0, 17250.0), 220.0),
         ];
         for (center, radius) in probes {
-            let mut a = g_linked.query_nearby(center, radius);
+            let a = g_linked.query_nearby(center, radius);
             let mut b = g_csr.query_nearby(center, radius);
-            a.sort_unstable();
+            assert_eq!(a, b, "Exact backends must visit candidates in the same order after a rebuild");
             b.sort_unstable();
-            assert_eq!(a, b, "DenseLinked and DenseCsr must return identical candidate sets");
             assert_eq!(g_linked.count_nearby(center, radius), g_csr.count_nearby(center, radius));
             for (idx, &p) in positions.iter().enumerate() {
                 if p.distance(center) <= radius {
@@ -1125,5 +1295,32 @@ mod tests {
             }
         }
         assert_eq!(g_linked.active_coords().len(), g_csr.active_coords().len());
+    }
+
+    #[test]
+    fn csr_coverage_tracks_current_cells_of_each_slot() {
+        let mut grid = SpatialGrid::new_with_backend(1024.0, 1024.0, SpatialGridBackend::DenseCsr);
+        let mut positions = [Vec2::splat(64.0), Vec2::splat(512.0)];
+        grid.rebuild_from_positions(&positions);
+        assert!(grid.covers_slice(&positions, |&p| p));
+
+        positions[0] = Vec2::splat(80.0);
+        assert!(grid.covers_slice(&positions, |&p| p));
+
+        positions.swap(0, 1);
+        assert_eq!(grid.len(), positions.len());
+        assert!(!grid.covers_slice(&positions, |&p| p));
+        grid.rebuild_from_positions(&positions);
+        assert!(grid.covers_slice(&positions, |&p| p));
+
+        positions[0] = Vec2::splat(-1024.0);
+        assert!(!grid.covers_slice(&positions, |&p| p));
+        grid.rebuild_from_positions(&positions);
+        assert!(!grid.covers_slice(&positions, |&p| p));
+
+        positions[0] = Vec2::splat(512.0);
+        grid.insert(0, positions[0]);
+        assert_eq!(grid.len(), positions.len());
+        assert!(!grid.covers_slice(&positions, |&p| p));
     }
 }

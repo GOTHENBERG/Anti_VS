@@ -102,7 +102,7 @@ pub enum PassiveType {
     #[serde(alias = "DivineRapier")]
     DoomedBlade,      // 17. Клинок Обречённых (+60% общий урон, но +15% входящий урон)
     #[serde(alias = "OctarineCore")]
-    OccultPrism,      // 18. Оккультная Призма (6% вампиризм от всех заклинаний)
+    OccultPrism,      // 18. Оккультная Призма (лечение от прямых попаданий снарядов по мобам)
     SolarRelic,       // 19. Солнечный Венец (40 AoE ожог/сек, враги наносят на 20% меньше урона)
     StaticCore,       // 20. Громовой Молот (25% шанс цепной молнии на 6 целей)
     ColossalEye,      // 21. Око Колосса (-25% темп атаки, +110% урон, +50% размер, 100% пробивание)
@@ -381,128 +381,12 @@ impl BossInventory {
             return None;
         }
 
-        match weapon.kind {
-            WeaponType::WindBlade if self.has_passive(PassiveType::SpeedGloves) => {
-                Some(WeaponType::BladeSquall)
-            }
-            WeaponType::FireAura if self.has_passive(PassiveType::GiantHeart) => {
-                Some(WeaponType::NetherBlaze)
-            }
-            WeaponType::ArcaneScepter if self.has_passive(PassiveType::CooldownTome) => {
-                Some(WeaponType::DeathRay)
-            }
-            WeaponType::HolyHammer if self.has_passive(PassiveType::LightArmor) => {
-                Some(WeaponType::LightBastion)
-            }
-            WeaponType::IceShards if self.has_passive(PassiveType::FrostRing) => {
-                Some(WeaponType::BlizzardStorm)
-            }
-            WeaponType::PoisonOrbs if self.has_passive(PassiveType::CorrosiveFlask) => {
-                Some(WeaponType::ToxicPestilence)
-            }
-            WeaponType::ExecutionerAxe if self.has_passive(PassiveType::CrimsonHeartstone) => {
-                Some(WeaponType::WhirlwindCleaver)
-            }
-            WeaponType::CelestialBow if self.has_passive(PassiveType::EagleScope) => {
-                Some(WeaponType::StarfallBarrage)
-            }
-            WeaponType::ThunderOrb if self.has_passive(PassiveType::ChronoHourglass) => {
-                Some(WeaponType::ThunderstormWrath)
-            }
-            WeaponType::BloodDaggers if self.has_passive(PassiveType::MagnetSphere) => {
-                Some(WeaponType::BloodHarvest)
-            }
-            WeaponType::SingularityOrb if self.has_passive(PassiveType::TeslaCoil) => {
-                Some(WeaponType::EventHorizon)
-            }
-            WeaponType::ChainFrost if self.has_passive(PassiveType::FortuneCoin) => {
-                Some(WeaponType::AbsoluteZero)
-            }
-            WeaponType::BrimstoneRay if self.has_passive(PassiveType::PrismaticFocus) => {
-                Some(WeaponType::InfernalCataclysm)
-            }
-            WeaponType::MissileSwarm if self.has_passive(PassiveType::TitanAegis) => {
-                Some(WeaponType::DoomsdayBarrage)
-            }
-            WeaponType::ChainLightning if self.has_passive(PassiveType::StaticCore) => {
-                Some(WeaponType::StormGodWrath)
-            }
-            WeaponType::DivineBell if self.has_passive(PassiveType::DivinityAura) => {
-                Some(WeaponType::CathedralAura)
-            }
-            WeaponType::SoulPhantoms if self.has_passive(PassiveType::SoulHarvester) => {
-                Some(WeaponType::BansheeWail)
-            }
-            WeaponType::AegisOrbiters if self.has_passive(PassiveType::RevivalPhylactery) => {
-                Some(WeaponType::InvincibleBastion)
-            }
-            WeaponType::FallingLuminary if self.has_passive(PassiveType::Pyromaniac) => {
-                Some(WeaponType::ArmageddonStorm)
-            }
-            WeaponType::VoidRift if self.has_passive(PassiveType::OccultPrism) => {
-                Some(WeaponType::SingularityCollapse)
-            }
-            WeaponType::SacredScriptures if self.has_passive(PassiveType::ChronoHourglass) => {
-                Some(WeaponType::InfernalLiturgy)
-            }
-            WeaponType::FaithBoomerang if self.has_passive(PassiveType::FortuneCoin) => {
-                Some(WeaponType::HeavenlyJudgment)
-            }
-            WeaponType::CursedChalice if self.has_passive(PassiveType::PrismaticFocus) => {
-                Some(WeaponType::BloodDeluge)
-            }
-            WeaponType::VampiricAura if self.has_passive(PassiveType::CrimsonHeartstone) => {
-                Some(WeaponType::SoulFeast)
-            }
-            WeaponType::RunicPrism if self.has_passive(PassiveType::TwinPrism) => {
-                Some(WeaponType::SpatialShatter)
-            }
-            WeaponType::AbyssalBeam if self.has_passive(PassiveType::CooldownTome) => {
-                Some(WeaponType::ApocalypseCascade)
-            }
-            WeaponType::ChronoStasis if self.has_passive(PassiveType::MoonDew) => {
-                Some(WeaponType::InfiniteDilation)
-            }
-            WeaponType::AstralCloak if self.has_passive(PassiveType::TitanAegis) => {
-                Some(WeaponType::BloodEmperorShroud)
-            }
-            _ => None,
-        }
+        let recipe = crate::content::weapons::evolution_for_base(weapon.kind)?;
+        self.has_passive(recipe.passive).then_some(recipe.evolved)
     }
 
-    /// Возвращает требуемую пассивку для эволюции оружия
     pub fn get_evolution_passive_for_weapon(kind: WeaponType) -> Option<PassiveType> {
-        match kind {
-            WeaponType::WindBlade => Some(PassiveType::SpeedGloves),
-            WeaponType::FireAura => Some(PassiveType::GiantHeart),
-            WeaponType::ArcaneScepter => Some(PassiveType::CooldownTome),
-            WeaponType::HolyHammer => Some(PassiveType::LightArmor),
-            WeaponType::IceShards => Some(PassiveType::FrostRing),
-            WeaponType::PoisonOrbs => Some(PassiveType::CorrosiveFlask),
-            WeaponType::ExecutionerAxe => Some(PassiveType::CrimsonHeartstone),
-            WeaponType::CelestialBow => Some(PassiveType::EagleScope),
-            WeaponType::ThunderOrb => Some(PassiveType::ChronoHourglass),
-            WeaponType::BloodDaggers => Some(PassiveType::MagnetSphere),
-            WeaponType::SingularityOrb => Some(PassiveType::TeslaCoil),
-            WeaponType::ChainFrost => Some(PassiveType::FortuneCoin),
-            WeaponType::BrimstoneRay => Some(PassiveType::PrismaticFocus),
-            WeaponType::MissileSwarm => Some(PassiveType::TitanAegis),
-            WeaponType::ChainLightning => Some(PassiveType::StaticCore),
-            WeaponType::DivineBell => Some(PassiveType::DivinityAura),
-            WeaponType::SoulPhantoms => Some(PassiveType::SoulHarvester),
-            WeaponType::AegisOrbiters => Some(PassiveType::RevivalPhylactery),
-            WeaponType::FallingLuminary => Some(PassiveType::Pyromaniac),
-            WeaponType::VoidRift => Some(PassiveType::OccultPrism),
-            WeaponType::SacredScriptures => Some(PassiveType::ChronoHourglass),
-            WeaponType::FaithBoomerang => Some(PassiveType::FortuneCoin),
-            WeaponType::CursedChalice => Some(PassiveType::PrismaticFocus),
-            WeaponType::VampiricAura => Some(PassiveType::CrimsonHeartstone),
-            WeaponType::RunicPrism => Some(PassiveType::TwinPrism),
-            WeaponType::AbyssalBeam => Some(PassiveType::CooldownTome),
-            WeaponType::ChronoStasis => Some(PassiveType::MoonDew),
-            WeaponType::AstralCloak => Some(PassiveType::TitanAegis),
-            _ => None,
-        }
+        crate::content::weapons::evolution_for_base(kind).map(|recipe| recipe.passive)
     }
 
     pub fn get_twin_prism_projectiles(&self) -> usize {
@@ -661,10 +545,10 @@ impl BossInventory {
         mult
     }
 
-    /// Вампиризм от Оккультной Призмы (OccultPrism)
+    /// Доля снятого HP для лечения от прямых попаданий снарядов по мобам.
     pub fn get_spell_lifesteal_ratio(&self) -> f32 {
         if self.has_passive(PassiveType::OccultPrism) {
-            0.06 // 6% исцеления от любого магического и стихийного урона
+            crate::content::passives::OCCULT_PRISM_HEAL_RATIO
         } else {
             0.0
         }
@@ -860,24 +744,24 @@ mod tests {
         use crate::ecs::world::World;
 
         let mut world = World::new();
-        assert!(world.boss_waypoint_queue.is_empty());
+        assert!(world.bosses[0].waypoints.is_empty());
 
         // Shift-очередь приказов: точка 1, затем точка 2
-        world.boss_waypoint_queue.push_back(Vec2::new(100.0, 100.0));
-        world.boss_waypoint_queue.push_back(Vec2::new(200.0, 200.0));
-        assert_eq!(world.boss_waypoint_queue.len(), 2);
+        world.bosses[0].waypoints.push_back(Vec2::new(100.0, 100.0));
+        world.bosses[0].waypoints.push_back(Vec2::new(200.0, 200.0));
+        assert_eq!(world.bosses[0].waypoints.len(), 2);
 
         // Босс подошел к точке 1 (в пределах 12px)
-        world.boss_pos = Vec2::new(105.0, 102.0);
-        let dist = (*world.boss_waypoint_queue.front().unwrap() - world.boss_pos).length();
+        world.bosses[0].boss_pos = Vec2::new(105.0, 102.0);
+        let dist = (*world.bosses[0].waypoints.front().unwrap() - world.bosses[0].boss_pos).length();
         assert!(dist <= 12.0);
-        world.boss_waypoint_queue.pop_front();
-        assert_eq!(world.boss_waypoint_queue.len(), 1);
-        assert_eq!(world.boss_waypoint_queue.front().copied(), Some(Vec2::new(200.0, 200.0)));
+        world.bosses[0].waypoints.pop_front();
+        assert_eq!(world.bosses[0].waypoints.len(), 1);
+        assert_eq!(world.bosses[0].waypoints.front().copied(), Some(Vec2::new(200.0, 200.0)));
 
         // Приказ "Стоп" (клавиша S) мгновенно очищает очередь
-        world.boss_waypoint_queue.clear();
-        assert!(world.boss_waypoint_queue.is_empty());
+        world.bosses[0].waypoints.clear();
+        assert!(world.bosses[0].waypoints.is_empty());
     }
 
     #[test]
@@ -970,11 +854,14 @@ mod tests {
             kind: PassiveType::OccultPrism,
             level: 1,
         });
-        assert!((inv.get_spell_lifesteal_ratio() - 0.06).abs() < 1e-6);
+        assert_eq!(inv.get_spell_lifesteal_ratio(), 0.06);
+        inv.passives[0].level = MAX_PASSIVE_LEVEL;
+        assert_eq!(inv.get_spell_lifesteal_ratio(), 0.06);
+        assert_eq!(inv.get_cooldown_multiplier(), 1.0);
 
         let def = crate::content::passives::get_passive_def(PassiveType::OccultPrism);
         assert_eq!(def.name, "Оккультная Призма");
-        assert!(def.description.starts_with("6% "));
+        assert!(def.description.contains("6% HP"));
 
         let legacy_p: PassiveType = serde_json::from_str("\"OctarineCore\"").unwrap();
         assert_eq!(legacy_p, PassiveType::OccultPrism);

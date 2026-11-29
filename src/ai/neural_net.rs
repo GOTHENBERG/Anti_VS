@@ -1,6 +1,106 @@
 use crate::core::rand;
 use serde::{Deserialize, Serialize};
 
+/// Matrices are contiguous in memory and keep the nested row array used by model JSON.
+#[derive(Clone, Debug)]
+struct DenseWeights {
+    columns: usize,
+    data: Vec<f32>,
+}
+
+impl DenseWeights {
+    fn random(rows: usize, columns: usize, scale: f32) -> Self {
+        let data = (0..rows * columns)
+            .map(|_| rand::gen_range(-scale, scale))
+            .collect();
+        Self { columns, data }
+    }
+
+    fn len(&self) -> usize {
+        self.data.len() / self.columns.max(1)
+    }
+
+    fn has_shape(&self, rows: usize, columns: usize) -> bool {
+        self.columns == columns && self.len() == rows
+    }
+
+    fn iter(&self) -> impl ExactSizeIterator<Item = &[f32]> {
+        self.data.chunks_exact(self.columns.max(1))
+    }
+
+    fn iter_mut(&mut self) -> impl Iterator<Item = &mut [f32]> {
+        self.data.chunks_exact_mut(self.columns.max(1))
+    }
+
+    fn expand_columns(&mut self, columns: usize) {
+        let mut data = vec![0.0; self.len() * columns];
+        for (target, row) in data.chunks_exact_mut(columns).zip(self.iter()) {
+            target[..self.columns].copy_from_slice(row);
+        }
+        self.columns = columns;
+        self.data = data;
+    }
+
+    fn resize_rows(&mut self, rows: usize) {
+        self.data.resize(rows * self.columns, 0.0);
+    }
+
+    fn decay(&mut self, factor: f32) {
+        for weight in &mut self.data {
+            if weight.abs() > 1.5 {
+                *weight *= factor;
+            }
+        }
+    }
+}
+
+fn mutate_layer(weights: &mut DenseWeights, biases: &mut [f32], rate: f32, sigma: f32) {
+    for parameter in weights.data.iter_mut().chain(biases) {
+        if rand::gen_range(0.0, 1.0) < rate {
+            *parameter += rand::gen_range(-sigma, sigma);
+        }
+    }
+}
+
+fn crossover_layer(
+    weights: &mut DenseWeights,
+    biases: &mut [f32],
+    other_weights: &DenseWeights,
+    other_biases: &[f32],
+) {
+    assert!(weights.has_shape(other_weights.len(), other_weights.columns));
+    assert_eq!(biases.len(), weights.len());
+    assert_eq!(other_biases.len(), weights.len());
+    for (i, (row, other_row)) in weights.iter_mut().zip(other_weights.iter()).enumerate() {
+        for (weight, &other_weight) in row.iter_mut().zip(other_row) {
+            if rand::gen_range(0.0, 1.0) < 0.5 {
+                *weight = other_weight;
+            }
+        }
+        if rand::gen_range(0.0, 1.0) < 0.5 {
+            biases[i] = other_biases[i];
+        }
+    }
+}
+
+impl Serialize for DenseWeights {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.iter())
+    }
+}
+
+impl<'de> Deserialize<'de> for DenseWeights {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let rows = Vec::<Vec<f32>>::deserialize(deserializer)?;
+        let columns = rows.first().map_or(0, Vec::len);
+        if (!rows.is_empty() && columns == 0) || rows.iter().any(|row| row.len() != columns) {
+            return Err(serde::de::Error::custom("weight matrix must have nonempty, equally sized rows"));
+        }
+        let data = rows.into_iter().flatten().collect();
+        Ok(Self { columns, data })
+    }
+}
+
 // ============================================================================
 // БОСС: 260 сенсоров -> 64 -> 48 -> 7 действий
 // ============================================================================
@@ -8,8 +108,6 @@ pub const INPUT_SIZE: usize = 260;
 pub const HIDDEN1_SIZE: usize = 64;
 pub const HIDDEN2_SIZE: usize = 48;
 pub const OUTPUT_SIZE: usize = 7;
-pub const BOSS_DECISION_INTERVAL: f32 = 0.2;
-pub const BOSS_TRAINING_DECISION_INTERVAL: f32 = 0.2;
 pub const BOSS_DASH_BASE_COOLDOWN_SECONDS: f32 = 5.0;
 
 // Семантика выходов Босса:
@@ -35,16 +133,16 @@ pub struct NeuralNet {
     pub hidden2_size: usize,
     pub output_size: usize,
 
-    // Слой 1: 182 -> 64
-    pub w1: Vec<Vec<f32>>,
+    // Слой 1: 260 -> 64
+    w1: DenseWeights,
     pub b1: Vec<f32>,
 
     // Слой 2: 64 -> 48
-    pub w2: Vec<Vec<f32>>,
+    w2: DenseWeights,
     pub b2: Vec<f32>,
 
     // Слой 3: 48 -> 7
-    pub w3: Vec<Vec<f32>>,
+    w3: DenseWeights,
     pub b3: Vec<f32>,
 }
 
@@ -55,19 +153,13 @@ impl NeuralNet {
         let scale2 = (2.0 / HIDDEN1_SIZE as f32).sqrt();
         let scale3 = (2.0 / HIDDEN2_SIZE as f32).sqrt();
 
-        let w1 = (0..HIDDEN1_SIZE)
-            .map(|_| (0..INPUT_SIZE).map(|_| rand::gen_range(-scale1, scale1)).collect())
-            .collect();
+        let w1 = DenseWeights::random(HIDDEN1_SIZE, INPUT_SIZE, scale1);
         let b1 = vec![0.0; HIDDEN1_SIZE];
 
-        let w2 = (0..HIDDEN2_SIZE)
-            .map(|_| (0..HIDDEN1_SIZE).map(|_| rand::gen_range(-scale2, scale2)).collect())
-            .collect();
+        let w2 = DenseWeights::random(HIDDEN2_SIZE, HIDDEN1_SIZE, scale2);
         let b2 = vec![0.0; HIDDEN2_SIZE];
 
-        let w3 = (0..OUTPUT_SIZE)
-            .map(|_| (0..HIDDEN2_SIZE).map(|_| rand::gen_range(-scale3, scale3)).collect())
-            .collect();
+        let w3 = DenseWeights::random(OUTPUT_SIZE, HIDDEN2_SIZE, scale3);
         let b3 = vec![0.0; OUTPUT_SIZE];
 
         Self {
@@ -93,23 +185,18 @@ impl NeuralNet {
             && self.hidden1_size == HIDDEN1_SIZE
             && self.hidden2_size == HIDDEN2_SIZE
             && self.output_size == OUTPUT_SIZE
-            && self.w1.len() == HIDDEN1_SIZE
-            && self.w1.iter().all(|r| r.len() == old_input)
+            && self.w1.has_shape(HIDDEN1_SIZE, old_input)
             && self.b1.len() == HIDDEN1_SIZE
-            && self.w2.len() == HIDDEN2_SIZE
-            && self.w2.iter().all(|r| r.len() == HIDDEN1_SIZE)
+            && self.w2.has_shape(HIDDEN2_SIZE, HIDDEN1_SIZE)
             && self.b2.len() == HIDDEN2_SIZE
-            && self.w3.len() == OUTPUT_SIZE
-            && self.w3.iter().all(|r| r.len() == HIDDEN2_SIZE)
+            && self.w3.has_shape(OUTPUT_SIZE, HIDDEN2_SIZE)
             && self.b3.len() == OUTPUT_SIZE;
         if !old_shape_ok {
             return false;
         }
 
         if old_input < INPUT_SIZE {
-            for row in &mut self.w1 {
-                row.resize(INPUT_SIZE, 0.0);
-            }
+            self.w1.expand_columns(INPUT_SIZE);
             self.input_size = INPUT_SIZE;
         }
         self.is_compatible()
@@ -120,18 +207,19 @@ impl NeuralNet {
             && self.hidden1_size == HIDDEN1_SIZE
             && self.hidden2_size == HIDDEN2_SIZE
             && self.output_size == OUTPUT_SIZE
-            && self.w1.len() == HIDDEN1_SIZE
-            && self.w1.iter().all(|r| r.len() == INPUT_SIZE)
+            && self.w1.has_shape(HIDDEN1_SIZE, INPUT_SIZE)
             && self.b1.len() == HIDDEN1_SIZE
-            && self.w2.len() == HIDDEN2_SIZE
-            && self.w2.iter().all(|r| r.len() == HIDDEN1_SIZE)
+            && self.w2.has_shape(HIDDEN2_SIZE, HIDDEN1_SIZE)
             && self.b2.len() == HIDDEN2_SIZE
-            && self.w3.len() == OUTPUT_SIZE
-            && self.w3.iter().all(|r| r.len() == HIDDEN2_SIZE)
+            && self.w3.has_shape(OUTPUT_SIZE, HIDDEN2_SIZE)
             && self.b3.len() == OUTPUT_SIZE
-            && self.w1.iter().chain(&self.w2).chain(&self.w3).all(|row| {
-                row.iter().all(|w| w.is_finite())
-            })
+            && self
+                .w1
+                .data
+                .iter()
+                .chain(&self.w2.data)
+                .chain(&self.w3.data)
+                .all(|w| w.is_finite())
             && self
                 .b1
                 .iter()
@@ -141,7 +229,7 @@ impl NeuralNet {
     }
 
     /// Прямой проход нейросети (Forward inference pass).
-    /// Векторизован через SIMD (без bounds checks) и выполняется за микросекунды без аллокаций памяти.
+    /// Весовые строки непрерывны. Порядок операций сохраняет совместимость с предыдущими моделями.
     pub fn forward(&self, inputs: &[f32; INPUT_SIZE]) -> [f32; OUTPUT_SIZE] {
         // 1. Скрытый слой 1 (Linear + Leaky ReLU)
         let mut h1 = [0.0f32; HIDDEN1_SIZE];
@@ -184,112 +272,26 @@ impl NeuralNet {
     pub fn mutate(&mut self, rate: f32, sigma: f32) {
         let s1 = sigma * (48.0 / INPUT_SIZE as f32).sqrt();
         let s2 = sigma * (48.0 / HIDDEN1_SIZE as f32).sqrt();
-        let s3 = sigma;
-
-        for row in self.w1.iter_mut() {
-            for w in row.iter_mut() {
-                if rand::gen_range(0.0, 1.0) < rate {
-                    *w += rand::gen_range(-s1, s1);
-                }
-            }
-        }
-        for b in self.b1.iter_mut() {
-            if rand::gen_range(0.0, 1.0) < rate {
-                *b += rand::gen_range(-s1, s1);
-            }
-        }
-
-        for row in self.w2.iter_mut() {
-            for w in row.iter_mut() {
-                if rand::gen_range(0.0, 1.0) < rate {
-                    *w += rand::gen_range(-s2, s2);
-                }
-            }
-        }
-        for b in self.b2.iter_mut() {
-            if rand::gen_range(0.0, 1.0) < rate {
-                *b += rand::gen_range(-s2, s2);
-            }
-        }
-
-        for row in self.w3.iter_mut() {
-            for w in row.iter_mut() {
-                if rand::gen_range(0.0, 1.0) < rate {
-                    *w += rand::gen_range(-s3, s3);
-                }
-            }
-        }
-        for b in self.b3.iter_mut() {
-            if rand::gen_range(0.0, 1.0) < rate {
-                *b += rand::gen_range(-s3, s3);
-            }
-        }
+        mutate_layer(&mut self.w1, &mut self.b1, rate, s1);
+        mutate_layer(&mut self.w2, &mut self.b2, rate, s2);
+        mutate_layer(&mut self.w3, &mut self.b3, rate, sigma);
     }
 
     /// L2 weight decay: тормозит «раздувание» крупных весов и насыщение tanh/sigmoid.
     /// Не трогает малые веса (|w| <= 1.5), сохраняя полезную тонкую структуру связей.
     pub fn decay(&mut self, factor: f32) {
         let k = (1.0 - factor).clamp(0.0, 1.0);
-        for row in self.w1.iter_mut() {
-            for w in row.iter_mut() {
-                if w.abs() > 1.5 {
-                    *w *= k;
-                }
-            }
-        }
-        for row in self.w2.iter_mut() {
-            for w in row.iter_mut() {
-                if w.abs() > 1.5 {
-                    *w *= k;
-                }
-            }
-        }
-        for row in self.w3.iter_mut() {
-            for w in row.iter_mut() {
-                if w.abs() > 1.5 {
-                    *w *= k;
-                }
-            }
-        }
+        self.w1.decay(k);
+        self.w2.decay(k);
+        self.w3.decay(k);
     }
 
     /// Генетический кроссовер весовых матриц двух нейросетей
     pub fn crossover(&self, other: &Self) -> Self {
         let mut child = self.clone();
-
-        for i in 0..HIDDEN1_SIZE {
-            for j in 0..INPUT_SIZE {
-                if rand::gen_range(0.0, 1.0) < 0.5 {
-                    child.w1[i][j] = other.w1[i][j];
-                }
-            }
-            if rand::gen_range(0.0, 1.0) < 0.5 {
-                child.b1[i] = other.b1[i];
-            }
-        }
-
-        for i in 0..HIDDEN2_SIZE {
-            for j in 0..HIDDEN1_SIZE {
-                if rand::gen_range(0.0, 1.0) < 0.5 {
-                    child.w2[i][j] = other.w2[i][j];
-                }
-            }
-            if rand::gen_range(0.0, 1.0) < 0.5 {
-                child.b2[i] = other.b2[i];
-            }
-        }
-
-        for i in 0..OUTPUT_SIZE {
-            for j in 0..HIDDEN2_SIZE {
-                if rand::gen_range(0.0, 1.0) < 0.5 {
-                    child.w3[i][j] = other.w3[i][j];
-                }
-            }
-            if rand::gen_range(0.0, 1.0) < 0.5 {
-                child.b3[i] = other.b3[i];
-            }
-        }
-
+        crossover_layer(&mut child.w1, &mut child.b1, &other.w1, &other.b1);
+        crossover_layer(&mut child.w2, &mut child.b2, &other.w2, &other.b2);
+        crossover_layer(&mut child.w3, &mut child.b3, &other.w3, &other.b3);
         child
     }
 
@@ -344,23 +346,23 @@ pub struct DirectorBrainNet {
     pub hidden2_size: usize,
 
     // Слой 1: 177 -> 64
-    pub w1: Vec<Vec<f32>>,
+    w1: DenseWeights,
     pub b1: Vec<f32>,
 
     // Слой 2: 64 -> 48
-    pub w2: Vec<Vec<f32>>,
+    w2: DenseWeights,
     pub b2: Vec<f32>,
 
     // Голова 1: Единая Экономика (48 -> 20)
-    pub w_econ: Vec<Vec<f32>>,
+    w_econ: DenseWeights,
     pub b_econ: Vec<f32>,
 
-    // Голова 2: Алтарь Крови (48 -> 3)
-    pub w_altar: Vec<Vec<f32>>,
+    // Голова 2: Алтарь Крови (48 -> 19)
+    w_altar: DenseWeights,
     pub b_altar: Vec<f32>,
 
     // Голова 3: Сектор спавна армии (48 -> 8)
-    pub w_spawn: Vec<Vec<f32>>,
+    w_spawn: DenseWeights,
     pub b_spawn: Vec<f32>,
 }
 
@@ -372,29 +374,19 @@ impl DirectorBrainNet {
         let scale_altar = (2.0 / DIRECTOR_HIDDEN2_SIZE as f32).sqrt();
         let scale_spawn = (2.0 / DIRECTOR_HIDDEN2_SIZE as f32).sqrt();
 
-        let w1 = (0..DIRECTOR_HIDDEN1_SIZE)
-            .map(|_| (0..DIRECTOR_INPUT_SIZE).map(|_| rand::gen_range(-scale1, scale1)).collect())
-            .collect();
+        let w1 = DenseWeights::random(DIRECTOR_HIDDEN1_SIZE, DIRECTOR_INPUT_SIZE, scale1);
         let b1 = vec![0.0; DIRECTOR_HIDDEN1_SIZE];
 
-        let w2 = (0..DIRECTOR_HIDDEN2_SIZE)
-            .map(|_| (0..DIRECTOR_HIDDEN1_SIZE).map(|_| rand::gen_range(-scale2, scale2)).collect())
-            .collect();
+        let w2 = DenseWeights::random(DIRECTOR_HIDDEN2_SIZE, DIRECTOR_HIDDEN1_SIZE, scale2);
         let b2 = vec![0.0; DIRECTOR_HIDDEN2_SIZE];
 
-        let w_econ = (0..DIRECTOR_ECONOMY_HEAD_SIZE)
-            .map(|_| (0..DIRECTOR_HIDDEN2_SIZE).map(|_| rand::gen_range(-scale_econ, scale_econ)).collect())
-            .collect();
+        let w_econ = DenseWeights::random(DIRECTOR_ECONOMY_HEAD_SIZE, DIRECTOR_HIDDEN2_SIZE, scale_econ);
         let b_econ = vec![0.0; DIRECTOR_ECONOMY_HEAD_SIZE];
 
-        let w_altar = (0..DIRECTOR_ALTAR_HEAD_SIZE)
-            .map(|_| (0..DIRECTOR_HIDDEN2_SIZE).map(|_| rand::gen_range(-scale_altar, scale_altar)).collect())
-            .collect();
+        let w_altar = DenseWeights::random(DIRECTOR_ALTAR_HEAD_SIZE, DIRECTOR_HIDDEN2_SIZE, scale_altar);
         let b_altar = vec![0.0; DIRECTOR_ALTAR_HEAD_SIZE];
 
-        let w_spawn = (0..DIRECTOR_SPAWN_HEAD_SIZE)
-            .map(|_| (0..DIRECTOR_HIDDEN2_SIZE).map(|_| rand::gen_range(-scale_spawn, scale_spawn)).collect())
-            .collect();
+        let w_spawn = DenseWeights::random(DIRECTOR_SPAWN_HEAD_SIZE, DIRECTOR_HIDDEN2_SIZE, scale_spawn);
         let b_spawn = vec![0.0; DIRECTOR_SPAWN_HEAD_SIZE];
 
         Self {
@@ -421,34 +413,28 @@ impl DirectorBrainNet {
             && old_input <= DIRECTOR_INPUT_SIZE
             && self.hidden1_size == DIRECTOR_HIDDEN1_SIZE
             && self.hidden2_size == DIRECTOR_HIDDEN2_SIZE
-            && self.w1.len() == DIRECTOR_HIDDEN1_SIZE
-            && self.w1.iter().all(|r| r.len() == old_input)
+            && self.w1.has_shape(DIRECTOR_HIDDEN1_SIZE, old_input)
             && self.b1.len() == DIRECTOR_HIDDEN1_SIZE
-            && self.w2.len() == DIRECTOR_HIDDEN2_SIZE
-            && self.w2.iter().all(|r| r.len() == DIRECTOR_HIDDEN1_SIZE)
+            && self.w2.has_shape(DIRECTOR_HIDDEN2_SIZE, DIRECTOR_HIDDEN1_SIZE)
             && self.b2.len() == DIRECTOR_HIDDEN2_SIZE
-            && self.w_econ.len() == DIRECTOR_ECONOMY_HEAD_SIZE
-            && self.w_econ.iter().all(|r| r.len() == DIRECTOR_HIDDEN2_SIZE)
+            && self.w_econ.has_shape(DIRECTOR_ECONOMY_HEAD_SIZE, DIRECTOR_HIDDEN2_SIZE)
             && self.b_econ.len() == DIRECTOR_ECONOMY_HEAD_SIZE
             && (self.w_altar.len() == 3 || self.w_altar.len() == DIRECTOR_ALTAR_HEAD_SIZE)
-            && self.w_altar.iter().all(|r| r.len() == DIRECTOR_HIDDEN2_SIZE)
+            && self.w_altar.columns == DIRECTOR_HIDDEN2_SIZE
             && (self.b_altar.len() == 3 || self.b_altar.len() == DIRECTOR_ALTAR_HEAD_SIZE)
-            && self.w_spawn.len() == DIRECTOR_SPAWN_HEAD_SIZE
-            && self.w_spawn.iter().all(|r| r.len() == DIRECTOR_HIDDEN2_SIZE)
+            && self.w_spawn.has_shape(DIRECTOR_SPAWN_HEAD_SIZE, DIRECTOR_HIDDEN2_SIZE)
             && self.b_spawn.len() == DIRECTOR_SPAWN_HEAD_SIZE;
         if !old_shape_ok {
             return false;
         }
 
         if self.w_altar.len() == 3 {
-            self.w_altar.resize_with(DIRECTOR_ALTAR_HEAD_SIZE, || vec![0.0; DIRECTOR_HIDDEN2_SIZE]);
+            self.w_altar.resize_rows(DIRECTOR_ALTAR_HEAD_SIZE);
             self.b_altar.resize(DIRECTOR_ALTAR_HEAD_SIZE, 0.0);
         }
 
         if old_input < DIRECTOR_INPUT_SIZE {
-            for row in &mut self.w1 {
-                row.resize(DIRECTOR_INPUT_SIZE, 0.0);
-            }
+            self.w1.expand_columns(DIRECTOR_INPUT_SIZE);
             self.input_size = DIRECTOR_INPUT_SIZE;
         }
         self.is_compatible()
@@ -458,29 +444,25 @@ impl DirectorBrainNet {
         self.input_size == DIRECTOR_INPUT_SIZE
             && self.hidden1_size == DIRECTOR_HIDDEN1_SIZE
             && self.hidden2_size == DIRECTOR_HIDDEN2_SIZE
-            && self.w1.len() == DIRECTOR_HIDDEN1_SIZE
-            && self.w1.iter().all(|r| r.len() == DIRECTOR_INPUT_SIZE)
+            && self.w1.has_shape(DIRECTOR_HIDDEN1_SIZE, DIRECTOR_INPUT_SIZE)
             && self.b1.len() == DIRECTOR_HIDDEN1_SIZE
-            && self.w2.len() == DIRECTOR_HIDDEN2_SIZE
-            && self.w2.iter().all(|r| r.len() == DIRECTOR_HIDDEN1_SIZE)
+            && self.w2.has_shape(DIRECTOR_HIDDEN2_SIZE, DIRECTOR_HIDDEN1_SIZE)
             && self.b2.len() == DIRECTOR_HIDDEN2_SIZE
-            && self.w_econ.len() == DIRECTOR_ECONOMY_HEAD_SIZE
-            && self.w_econ.iter().all(|r| r.len() == DIRECTOR_HIDDEN2_SIZE)
+            && self.w_econ.has_shape(DIRECTOR_ECONOMY_HEAD_SIZE, DIRECTOR_HIDDEN2_SIZE)
             && self.b_econ.len() == DIRECTOR_ECONOMY_HEAD_SIZE
-            && self.w_altar.len() == DIRECTOR_ALTAR_HEAD_SIZE
-            && self.w_altar.iter().all(|r| r.len() == DIRECTOR_HIDDEN2_SIZE)
+            && self.w_altar.has_shape(DIRECTOR_ALTAR_HEAD_SIZE, DIRECTOR_HIDDEN2_SIZE)
             && self.b_altar.len() == DIRECTOR_ALTAR_HEAD_SIZE
-            && self.w_spawn.len() == DIRECTOR_SPAWN_HEAD_SIZE
-            && self.w_spawn.iter().all(|r| r.len() == DIRECTOR_HIDDEN2_SIZE)
+            && self.w_spawn.has_shape(DIRECTOR_SPAWN_HEAD_SIZE, DIRECTOR_HIDDEN2_SIZE)
             && self.b_spawn.len() == DIRECTOR_SPAWN_HEAD_SIZE
             && self
                 .w1
+                .data
                 .iter()
-                .chain(&self.w2)
-                .chain(&self.w_econ)
-                .chain(&self.w_altar)
-                .chain(&self.w_spawn)
-                .all(|row| row.iter().all(|w| w.is_finite()))
+                .chain(&self.w2.data)
+                .chain(&self.w_econ.data)
+                .chain(&self.w_altar.data)
+                .chain(&self.w_spawn.data)
+                .all(|w| w.is_finite())
             && self
                 .b1
                 .iter()
@@ -512,7 +494,7 @@ impl DirectorBrainNet {
         inputs: &[f32; DIRECTOR_INPUT_SIZE],
         ctx: &DirectorActionContext,
     ) -> DirectorDecision {
-        // 1. Скрытый слой 1 (SIMD zip dot product)
+        // 1. Скрытый слой 1 (веса по строкам)
         let mut h1 = [0.0f32; DIRECTOR_HIDDEN1_SIZE];
         for (i, row) in self.w1.iter().enumerate() {
             let mut sum = self.b1[i];
@@ -522,7 +504,7 @@ impl DirectorBrainNet {
             h1[i] = if sum > 0.0 { sum } else { 0.01 * sum };
         }
 
-        // 2. Скрытый слой 2 (SIMD zip dot product)
+        // 2. Скрытый слой 2 (веса по строкам)
         let mut h2 = [0.0f32; DIRECTOR_HIDDEN2_SIZE];
         for (i, row) in self.w2.iter().enumerate() {
             let mut sum = self.b2[i];
@@ -589,7 +571,7 @@ impl DirectorBrainNet {
         let mut best_action = 0usize;
         let mut max_econ_logit = f32::NEG_INFINITY;
 
-        for i in 0..DIRECTOR_ECONOMY_HEAD_SIZE {
+        for (i, row) in self.w_econ.iter().enumerate() {
             let allowed = match i {
                 0 => true,
                 1..=16 => {
@@ -608,7 +590,6 @@ impl DirectorBrainNet {
             }
 
             let mut sum = self.b_econ[i];
-            let row = &self.w_econ[i];
             for (&w, &h) in row.iter().zip(h2.iter()) {
                 sum += w * h;
             }
@@ -618,7 +599,7 @@ impl DirectorBrainNet {
             }
         }
 
-        // 5. Голова спавна: 8 секторов вокруг Босса (SIMD zip dot product)
+        // 5. Голова спавна: 8 секторов вокруг Босса (веса по строкам)
         let mut spawn_sector = 0usize;
         let mut best_spawn_logit = f32::NEG_INFINITY;
         for (i, row) in self.w_spawn.iter().enumerate() {
@@ -642,21 +623,6 @@ impl DirectorBrainNet {
     }
 
     pub fn mutate(&mut self, rate: f32, sigma: f32) {
-        fn mutate_layer(weights: &mut [Vec<f32>], biases: &mut [f32], rate: f32, sigma: f32) {
-            for row in weights.iter_mut() {
-                for w in row.iter_mut() {
-                    if rand::gen_range(0.0, 1.0) < rate {
-                        *w += rand::gen_range(-sigma, sigma);
-                    }
-                }
-            }
-            for b in biases.iter_mut() {
-                if rand::gen_range(0.0, 1.0) < rate {
-                    *b += rand::gen_range(-sigma, sigma);
-                }
-            }
-        }
-
         let s1 = sigma * (48.0 / DIRECTOR_INPUT_SIZE as f32).sqrt();
         let s2 = sigma * (48.0 / DIRECTOR_HIDDEN1_SIZE as f32).sqrt();
         mutate_layer(&mut self.w1, &mut self.b1, rate, s1);
@@ -675,35 +641,11 @@ impl DirectorBrainNet {
             &mut self.w_altar,
             &mut self.w_spawn,
         ] {
-            for row in layer.iter_mut() {
-                for w in row.iter_mut() {
-                    if w.abs() > 1.5 {
-                        *w *= k;
-                    }
-                }
-            }
+            layer.decay(k);
         }
     }
 
     pub fn crossover(&self, other: &Self) -> Self {
-        fn crossover_layer(
-            w_out: &mut [Vec<f32>],
-            b_out: &mut [f32],
-            w_other: &[Vec<f32>],
-            b_other: &[f32],
-        ) {
-            for i in 0..w_out.len() {
-                for j in 0..w_out[i].len() {
-                    if rand::gen_range(0.0, 1.0) < 0.5 {
-                        w_out[i][j] = w_other[i][j];
-                    }
-                }
-                if rand::gen_range(0.0, 1.0) < 0.5 {
-                    b_out[i] = b_other[i];
-                }
-            }
-        }
-
         let mut child = self.clone();
         crossover_layer(&mut child.w1, &mut child.b1, &other.w1, &other.b1);
         crossover_layer(&mut child.w2, &mut child.b2, &other.w2, &other.b2);
@@ -719,5 +661,71 @@ impl DirectorBrainNet {
             + (DIRECTOR_HIDDEN2_SIZE * DIRECTOR_ECONOMY_HEAD_SIZE + DIRECTOR_ECONOMY_HEAD_SIZE)
             + (DIRECTOR_HIDDEN2_SIZE * DIRECTOR_ALTAR_HEAD_SIZE + DIRECTOR_ALTAR_HEAD_SIZE)
             + (DIRECTOR_HIDDEN2_SIZE * DIRECTOR_SPAWN_HEAD_SIZE + DIRECTOR_SPAWN_HEAD_SIZE)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
+
+    fn stored_network(path: &str) -> Value {
+        let bytes = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap();
+        let mut model: Value = serde_json::from_slice(&bytes).unwrap();
+        model["neural_net"].take()
+    }
+
+    fn assert_wire_matrix(network: &Value, key: &str, weights: &DenseWeights) {
+        let expected: Vec<Vec<f32>> = serde_json::from_value(network[key].clone()).unwrap();
+        let serialized = serde_json::to_value(weights).unwrap();
+        let actual: Vec<Vec<f32>> = serde_json::from_value(serialized).unwrap();
+        assert_eq!(expected, actual, "nested row format for {key}");
+        assert_eq!(weights.iter().flatten().copied().collect::<Vec<_>>(), weights.data);
+    }
+
+    #[test]
+    fn archived_boss_network_keeps_rows_and_migrates_legacy_columns() {
+        let archived = stored_network("models/archive_v8/boss_policy.json");
+        let mut network: NeuralNet = serde_json::from_value(archived.clone()).unwrap();
+        assert_eq!(network.input_size, 182);
+        assert_wire_matrix(&archived, "w1", &network.w1);
+        assert_wire_matrix(&archived, "w2", &network.w2);
+        assert_wire_matrix(&archived, "w3", &network.w3);
+        let original = network.w1.clone();
+
+        assert!(network.upgrade_input_schema());
+        for (new_row, old_row) in network.w1.iter().zip(original.iter()) {
+            assert_eq!(&new_row[..182], old_row);
+            assert!(new_row[182..].iter().all(|&weight| weight == 0.0));
+        }
+        assert!(network.forward(&[0.5; INPUT_SIZE]).iter().all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn archived_director_network_keeps_rows_and_migrates_legacy_altar_head() {
+        let mut archived = stored_network("models/archive_v8/director_policy.json");
+        for key in ["w_altar", "b_altar"] {
+            archived[key].as_array_mut().unwrap().truncate(3);
+        }
+        let mut network: DirectorBrainNet = serde_json::from_value(archived.clone()).unwrap();
+        for (key, weights) in [
+            ("w1", &network.w1), ("w2", &network.w2), ("w_econ", &network.w_econ),
+            ("w_altar", &network.w_altar), ("w_spawn", &network.w_spawn),
+        ] {
+            assert_wire_matrix(&archived, key, weights);
+        }
+        let original = network.w_altar.clone();
+
+        assert!(network.upgrade_input_schema());
+        for (new_row, old_row) in network.w_altar.iter().zip(original.iter()) {
+            assert_eq!(new_row, old_row);
+        }
+        assert!(network.w_altar.iter().skip(3).flatten().all(|&weight| weight == 0.0));
+        assert!(network.b_altar[3..].iter().all(|&bias| bias == 0.0));
+    }
+
+    #[test]
+    fn ragged_weight_matrix_is_rejected_before_inference() {
+        assert!(serde_json::from_str::<DenseWeights>("[[0.5], [0.1, 0.2]]").is_err());
     }
 }

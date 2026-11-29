@@ -56,6 +56,25 @@ thread_local! {
     static VISUAL_RNG: Cell<Pcg32> = Cell::new(Pcg32::new(0x9e3779b97f4a7c15));
 }
 
+pub(crate) fn game_rng_state() -> Pcg32 {
+    RNG.with(Cell::get)
+}
+
+/// Runs a sequential match phase with its own stream, preserving the legacy draw order.
+pub(crate) fn with_game_rng<T>(state: Pcg32, run: impl FnOnce() -> T) -> (T, Pcg32) {
+    struct RestoreRng<'a>(&'a Cell<Pcg32>, Pcg32);
+    impl Drop for RestoreRng<'_> {
+        fn drop(&mut self) {
+            self.0.set(self.1);
+        }
+    }
+    RNG.with(|cell| {
+        let _restore = RestoreRng(cell, cell.replace(state));
+        let result = run();
+        (result, cell.get())
+    })
+}
+
 #[inline(always)]
 fn with_cell_rng<R, F: FnOnce(&mut Pcg32) -> R>(cell: &Cell<Pcg32>, f: F) -> R {
     let mut rng = cell.get();
@@ -93,8 +112,10 @@ fn range_i32(rng: &mut Pcg32, range: std::ops::Range<i32>) -> i32 {
     if range.start >= range.end {
         return range.start;
     }
-    let span = (range.end - range.start) as u32;
-    range.start + (rng.next_u32() % span) as i32
+    let span = range.end.abs_diff(range.start);
+    let offset = rng.next_u32() % span;
+    // The offset can exceed i32::MAX. The mathematical sum always lies in the range.
+    (i64::from(range.start) + i64::from(offset)) as i32
 }
 
 #[inline(always)]
@@ -234,6 +255,40 @@ pub mod visual_rand {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signed_ranges_preserve_release_sequence_when_the_span_exceeds_i32() {
+        for range in [
+            i32::MIN..i32::MAX,
+            i32::MIN..0,
+            -1..i32::MAX,
+            i32::MIN..i32::MIN + 1,
+            i32::MAX - 1..i32::MAX,
+            -17..23,
+        ] {
+            let mut actual = Pcg32::new(42);
+            let mut legacy = actual;
+            let legacy_span = range.end.wrapping_sub(range.start) as u32;
+            for _ in 0..512 {
+                let expected = range.start.wrapping_add((legacy.next_u32() % legacy_span) as i32);
+                let sample = range_i32(&mut actual, range.clone());
+                assert_eq!(sample, expected, "{range:?}");
+                assert!(range.contains(&sample), "{sample} outside {range:?}");
+            }
+            assert_eq!(actual.next_u32(), legacy.next_u32(), "{range:?}");
+        }
+    }
+
+    #[test]
+    fn empty_signed_ranges_do_not_consume_a_draw() {
+        let mut rng = Pcg32::new(42);
+        let mut control = rng;
+        let empty_start = i32::MAX;
+        let empty_end = i32::MIN;
+        assert_eq!(range_i32(&mut rng, i32::MIN..i32::MIN), i32::MIN);
+        assert_eq!(range_i32(&mut rng, empty_start..empty_end), empty_start);
+        assert_eq!(rng.next_u32(), control.next_u32());
+    }
 
     #[test]
     fn test_pcg32_deterministic_and_uniform() {

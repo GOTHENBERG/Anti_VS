@@ -1,28 +1,47 @@
 use crate::core::rand;
+use crate::core::time::{BossDecisionInterval, MatchRules, SIM_TICKS_PER_SECOND};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::io;
+use std::path::Path;
 use crate::ai::league::{
     ControlLeagueReport, ControlLeagueRoster, print_control_league_report,
 };
-use crate::ai::models::{BossModel, DirectorModel, TrainingStats, MODEL_FORMAT_VERSION};
-use crate::ai::sensors::TOTAL_SENSOR_SCHEMA_DIM;
+use crate::ai::models::{
+    BossModel, DirectorModel, FITNESS_RULES_VERSION, MODEL_FORMAT_VERSION, TrainingStats,
+    invalidate_stale_fitness,
+};
+use crate::ai::sensors::{SENSOR_SCHEMA_VERSION, TOTAL_SENSOR_SCHEMA_DIM};
 use crate::ai::simulation::{run_headless_simulation_with_boss_count, MatchResult};
+use crate::ai::training_journal::{self, AgentRef, GenerationJournal, Pairing, RosterHashes, RunJournal, RunRules};
 use crate::ecs::components::inventory::{PassiveType, WeaponType};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct GenerationManifest {
     pub generation_id: usize,
     pub model_format_version: u32,
+    #[serde(default)]
+    pub fitness_rules_version: u32,
     pub sensor_schema_dim: usize,
+    #[serde(default = "legacy_sensor_schema")]
+    pub sensor_schema_version: u32,
     pub run_seed: u64,
     pub boss_model_hash: String,
     pub director_model_hash: String,
+    #[serde(default)]
+    pub training_stats_hash: Option<String>,
+    #[serde(default)]
+    pub report_hash: Option<String>,
     pub control_league_digest: Option<String>,
     pub boss_control_fitness: Option<f32>,
     pub boss_control_win_rate: Option<f32>,
     pub director_control_fitness: Option<f32>,
     pub director_control_win_rate: Option<f32>,
     pub timestamp: String,
+}
+
+fn legacy_sensor_schema() -> u32 {
+    11
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -60,6 +79,8 @@ pub struct MultiSeedReport {
     pub best_boss_seed: u64,
     pub best_director_seed: u64,
     pub combined_control_report: ControlLeagueReport,
+    pub holdout_report: ControlLeagueReport,
+    pub baseline_holdout: Option<ControlLeagueReport>,
     pub promoted_to_live_models: bool,
     pub timestamp: String,
 }
@@ -70,38 +91,6 @@ pub struct SingleSeedOutcome {
     pub best_director: DirectorModel,
     pub total_matches: usize,
     pub best_avg_boss_level: u32,
-}
-
-fn fnv1a_64_hex(bytes: &[u8]) -> String {
-    let mut hash: u64 = 0xcbf29ce484222325;
-    const FNV_PRIME: u64 = 0x100000001b3;
-    for &b in bytes {
-        hash ^= b as u64;
-        hash = hash.wrapping_mul(FNV_PRIME);
-    }
-    format!("{:#018x}", hash)
-}
-
-pub(crate) fn atomic_write_bytes(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)?;
-        }
-    }
-    let tmp_name = format!(
-        "{}.tmp.{}",
-        path.file_name().and_then(|s| s.to_str()).unwrap_or("artifact"),
-        std::process::id()
-    );
-    let tmp_path = path.with_file_name(tmp_name);
-    {
-        use std::io::Write;
-        let mut file = std::fs::File::create(&tmp_path)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-    }
-    std::fs::rename(&tmp_path, path)?;
-    Ok(())
 }
 
 fn metric_stats(values: &[f32]) -> MultiSeedMetricStats {
@@ -127,16 +116,15 @@ const FULL_MATCH_CAP: f32 = 1020.0;
 /// Стартовая длительность матча для ускорения ранних поколений.
 const START_MATCH_CAP: f32 = 300.0;
 
-fn append_to_history_log(text: &str) {
-    let _ = std::fs::create_dir_all("models");
-    if let Ok(mut file) = std::fs::OpenOptions::new()
+fn append_to_history_log(root: &Path, text: &str) -> io::Result<()> {
+    use std::io::Write;
+    let path = root.join("training_history.log");
+    std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open("models/training_history.log")
-    {
-        use std::io::Write;
-        let _ = write!(file, "{}", text);
-    }
+        .open(&path)
+        .and_then(|mut file| file.write_all(text.as_bytes()))
+        .map_err(|error| io::Error::new(error.kind(), format!("{}: {error}", path.display())))
 }
 
 /// Текущее UTC-время в ISO-8601 (без внешних зависимостей).
@@ -434,21 +422,6 @@ impl DirectorAcc {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-enum AgentRef {
-    Population(usize),
-    HallOfFame(usize),
-}
-
-#[derive(Clone, Copy, Debug)]
-struct Pairing {
-    boss: AgentRef,
-    director: AgentRef,
-    seed: u64,
-    count_for_boss: bool,
-    count_for_director: bool,
-}
-
 fn format_build_summary(
     weapons: &[(WeaponType, u8)],
     passives: &[(PassiveType, u8)],
@@ -508,11 +481,12 @@ pub fn run_co_evolutionary_training(
     population_size: usize,
     reset: bool,
     round_duration: Option<f32>,
-    boss_decision_interval: f32,
+    boss_decision_interval: BossDecisionInterval,
     boss_count: usize,
     island_config: IslandConfig,
     seed_override: Option<u64>,
-) {
+    allow_promotion: bool,
+) -> io::Result<()> {
     let run_seed = seed_override.unwrap_or_else(system_base_seed);
     let outcome = train_co_evolution_seed(
         generations,
@@ -523,14 +497,46 @@ pub fn run_co_evolutionary_training(
         boss_count,
         &island_config,
         run_seed,
-        true,
-    );
+        false,
+        Path::new("models"),
+    )?;
     let league_report = ControlLeagueRoster::canonical()
         .evaluate(&outcome.best_boss, &outcome.best_director);
     print_control_league_report(
         &format!("Final Single-Seed Evaluation (seed={})", run_seed),
         &league_report,
     );
+    let holdout = ControlLeagueRoster::holdout();
+    let candidate = holdout.evaluate(&outcome.best_boss, &outcome.best_director);
+    print_control_league_report("Single-Seed Holdout", &candidate);
+
+    #[derive(Serialize)]
+    struct SingleSeedReports<'a> {
+        selection: &'a ControlLeagueReport,
+        holdout: &'a ControlLeagueReport,
+    }
+    let report = SingleSeedReports { selection: &league_report, holdout: &candidate };
+    let seed_directory = format!("models/seeds/seed_{run_seed}");
+    publish_training_bundle(
+        Path::new(&seed_directory), &outcome.best_boss, &outcome.best_director,
+        outcome.best_boss.generation.max(outcome.best_director.generation) as usize,
+        outcome.total_matches, outcome.best_avg_boss_level, run_seed, Some(&league_report), Some(&report),
+    ).map_err(|error| io::Error::other(format!("Отчёт seed {run_seed} не сохранён — {error}")))?;
+
+    if !allow_promotion {
+        println!("[ЛИГА] Кандидат сохранён в {seed_directory}.");
+        return Ok(());
+    }
+    let (prior_boss, prior_director) = crate::ai::load_models_for_training(Path::new("models"))?;
+    let passes = prior_boss.zip(prior_director).is_none_or(|(boss, director)| {
+        let prior = holdout.evaluate(&boss, &director);
+        candidate.boss.fitness_mean >= prior.boss.fitness_mean
+            && candidate.director.fitness_mean >= prior.director.fitness_mean
+    });
+    if !passes {
+        println!("[ЛИГА] Активное поколение сохранено. Кандидат не опубликован.");
+        return Ok(());
+    }
     save_models(
         &outcome.best_boss,
         &outcome.best_director,
@@ -540,26 +546,34 @@ pub fn run_co_evolutionary_training(
         run_seed,
         Some(&league_report),
         true,
-    );
+    )
 }
 
-pub fn train_co_evolution_seed(
+fn train_co_evolution_seed(
     generations: usize,
     population_size: usize,
     reset: bool,
     round_duration: Option<f32>,
-    boss_decision_interval: f32,
+    boss_decision_interval: BossDecisionInterval,
     boss_count: usize,
     island_config: &IslandConfig,
     run_seed: u64,
     save_live_checkpoints: bool,
-) -> SingleSeedOutcome {
+    output_root: &Path,
+) -> io::Result<SingleSeedOutcome> {
     rand::seed(run_seed);
     let generations = generations.max(1);
     let population_size = population_size.max(3);
-    let boss_count = boss_count.clamp(1, 8);
+    let boss_count = boss_count.clamp(1, crate::ecs::world::MAX_BOSSES);
+    if island_config.exchange_dir.is_some() && island_config.migrate_every == 0 {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Интервал обмена должен быть положительным"));
+    }
+    let journal = RunJournal::create(output_root, run_seed)?;
     let duration_info = match round_duration {
-        Some(d) => format!("ФИКСИРОВАННЫЙ ({:.0} сек / {:.1} мин)", d, d / 60.0),
+        Some(seconds) => {
+            let effective = MatchRules::training(seconds, boss_decision_interval).cap_seconds();
+            format!("ФИКСИРОВАННЫЙ ({:.2} сек / {:.1} мин)", effective, effective / 60.0)
+        }
         None => "Curriculum (300с -> 1020с)".to_string(),
     };
 
@@ -570,8 +584,8 @@ pub fn train_co_evolution_seed(
     println!("  Поколений: {} | Размер популяции каждого агента: {}", generations, population_size);
     println!("  Длительность матчей: {}", duration_info);
     println!("  Боссов в команде обучения: {}", boss_count);
-    println!("  Частота решений Босса: {:.0} мс", boss_decision_interval * 1000.0);
-    println!("  Формат: v{} | Сенсоров: {}", MODEL_FORMAT_VERSION, TOTAL_SENSOR_SCHEMA_DIM);
+    println!("  Интервал решений Босса: {} мс", boss_decision_interval.millis());
+    println!("  Формат: v{} | Фитнес: v{} | Сенсоров: {}", MODEL_FORMAT_VERSION, FITNESS_RULES_VERSION, TOTAL_SENSOR_SCHEMA_DIM);
     println!("  Зал Славы (League Hall of Fame): АКТИВЕН (защита от забывания)");
     if let Some(ref dir) = island_config.exchange_dir {
         println!("  [ОСТРОВ] Островная модель: АКТИВНА | Остров: '{}' | Каталог: {:?} | Миграция: каждые {} поколений",
@@ -585,7 +599,8 @@ pub fn train_co_evolution_seed(
     let (seed_boss, seed_director, base_gen) = if reset {
         (BossModel::default(), DirectorModel::default(), 0u32)
     } else {
-        let mut boss = crate::ai::load_trained_boss_model().unwrap_or_default();
+        let (saved_boss, saved_director) = crate::ai::load_models_for_training(Path::new("models"))?;
+        let mut boss = saved_boss.unwrap_or_default();
         let boss_net_ok = boss
             .neural_net
             .as_ref()
@@ -597,13 +612,9 @@ pub fn train_co_evolution_seed(
         if let Some(ref net) = boss.neural_net {
             boss.total_synapses = net.total_synapses();
         }
-        if boss.fitness_version != MODEL_FORMAT_VERSION || !boss.fitness.is_finite() {
-            boss.fitness = f32::NEG_INFINITY;
-        }
         boss.model_version = MODEL_FORMAT_VERSION;
-        boss.fitness_version = MODEL_FORMAT_VERSION;
 
-        let mut director = crate::ai::load_trained_director_model().unwrap_or_default();
+        let mut director = saved_director.unwrap_or_default();
         let director_net_ok = director
             .neural_net
             .as_ref()
@@ -615,21 +626,40 @@ pub fn train_co_evolution_seed(
         if let Some(ref net) = director.neural_net {
             director.total_synapses = net.total_synapses();
         }
-        if director.fitness_version != MODEL_FORMAT_VERSION || !director.fitness.is_finite() {
-            director.fitness = f32::NEG_INFINITY;
-        }
         director.model_version = MODEL_FORMAT_VERSION;
-        director.fitness_version = MODEL_FORMAT_VERSION;
 
         let base = if boss_net_ok && director_net_ok { boss.generation } else { 0 };
         (boss, director, base)
     };
 
-    if base_gen > 0 {
+    let config = RunRules {
+        run_seed,
+        generations,
+        base_generation: base_gen,
+        population_size,
+        initial_reset: reset,
+        matches_per_agent: MATCHES_PER_AGENT,
+        boss_count,
+        fixed_cap_ticks: round_duration.map(|seconds| {
+            MatchRules::training(seconds, boss_decision_interval).cap_ticks()
+        }),
+        sim_hz: SIM_TICKS_PER_SECOND,
+        boss_decision_ticks: boss_decision_interval.ticks(),
+        director_decision_ticks: MatchRules::DIRECTOR_DECISION_TICKS,
+        model_format_version: MODEL_FORMAT_VERSION,
+        fitness_rules_version: FITNESS_RULES_VERSION,
+        sensor_schema_version: SENSOR_SCHEMA_VERSION,
+        sensor_schema_dim: TOTAL_SENSOR_SCHEMA_DIM,
+        island_migrate_every: island_config.exchange_dir.as_ref().map(|_| island_config.migrate_every),
+    };
+
+    if base_gen > 0 && seed_boss.fitness.is_finite() {
         println!(
             "[ПРОДОЛЖЕНИЕ] Дообучение с поколения {} (валидный фитнес: {:.1})",
             base_gen, seed_boss.fitness
         );
+    } else if base_gen > 0 {
+        println!("[ПРОДОЛЖЕНИЕ] Дообучение с поколения {base_gen}. Фитнес пересчитается на правилах v{FITNESS_RULES_VERSION}.");
     } else {
         println!(
             "[СТАРТ] Новый цикл: Босс {} синапсов, Директор {} синапсов.",
@@ -643,7 +673,7 @@ pub fn train_co_evolution_seed(
          ================================================================================\n",
         base_gen, generations, population_size
     );
-    append_to_history_log(&start_msg);
+    append_to_history_log(output_root, &start_msg)?;
 
     // 1. Инициализация Зала Славы историческими чемпионами
     let mut hof_directors: Vec<DirectorModel> = vec![seed_director.clone()];
@@ -699,11 +729,13 @@ pub fn train_co_evolution_seed(
 
     // 3. Цикл поколений обучения
     for gen_idx in 1..=generations {
-        let current_gen_num = base_gen + gen_idx as u32;
+        let current_gen_num = u32::try_from(gen_idx).ok()
+            .and_then(|round| base_gen.checked_add(round))
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Номер поколения превышает диапазон u32"))?;
 
         // Выбор длительности матча: фиксированная (300с / 1020с) либо Curriculum
-        let match_cap = if let Some(fixed_duration) = round_duration {
-            fixed_duration.max(30.0)
+        let requested_cap = if let Some(fixed_duration) = round_duration {
+            fixed_duration
         } else {
             let progress = if generations > 1 {
                 (gen_idx - 1) as f32 / (generations - 1) as f32
@@ -713,6 +745,8 @@ pub fn train_co_evolution_seed(
             let curriculum_start = if base_gen > 0 { FULL_MATCH_CAP } else { START_MATCH_CAP };
             ((curriculum_start + (FULL_MATCH_CAP - curriculum_start) * progress) / 30.0).round() * 30.0
         };
+        let rules = MatchRules::training(requested_cap, boss_decision_interval);
+        let match_cap = rules.cap_seconds();
 
         // 3.1 Формируем общую матрицу матчей: каждый агент играет ровно
         // MATCHES_PER_AGENT матчей в лиге + один матч против чемпиона Зала Славы.
@@ -773,9 +807,26 @@ pub fn train_co_evolution_seed(
             });
         }
 
+        let mut generation_log = GenerationJournal {
+            format_version: training_journal::FORMAT_VERSION,
+            config,
+            island_name: island_config.island_name.clone(),
+            round: gen_idx,
+            generation: current_gen_num,
+            effective_cap_ticks: rules.cap_ticks(),
+            boss_sigma,
+            director_sigma,
+            bosses: RosterHashes::capture(&boss_pop, &hof_bosses)?,
+            directors: RosterHashes::capture(&director_pop, &hof_directors)?,
+            pairings,
+            island_imports: Vec::new(),
+            complete: false,
+        };
+        journal.save(&generation_log)?;
+
         // 3.2 Параллельно проигрываем всю матрицу. Сид фиксирован на матч,
         // поэтому результаты воспроизводимы и не зависят от порядка потоков.
-        let results: Vec<MatchResult> = pairings
+        let results: Vec<MatchResult> = generation_log.pairings
             .par_iter()
             .map(|p| {
                 let boss = match p.boss {
@@ -790,8 +841,7 @@ pub fn train_co_evolution_seed(
                     boss,
                     director,
                     p.seed,
-                    match_cap,
-                    boss_decision_interval,
+                    rules,
                     boss_count,
                 )
             })
@@ -803,7 +853,7 @@ pub fn train_co_evolution_seed(
         let mut boss_acc: Vec<BossAcc> = vec![BossAcc::default(); population_size];
         let mut director_acc: Vec<DirectorAcc> = vec![DirectorAcc::default(); population_size];
 
-        for (pairing, res) in pairings.iter().zip(results.iter()) {
+        for (pairing, res) in generation_log.pairings.iter().zip(results.iter()) {
             match pairing.boss {
                 AgentRef::Population(idx) if pairing.count_for_boss => {
                     boss_acc[idx].add(res);
@@ -834,14 +884,14 @@ pub fn train_co_evolution_seed(
             boss_pop[eval.idx].avg_survival_time = eval.avg_survival;
             boss_pop[eval.idx].generation = current_gen_num;
             boss_pop[eval.idx].model_version = MODEL_FORMAT_VERSION;
-            boss_pop[eval.idx].fitness_version = MODEL_FORMAT_VERSION;
+            boss_pop[eval.idx].fitness_version = FITNESS_RULES_VERSION;
         }
         for eval in &director_results {
             director_pop[eval.idx].fitness = eval.fitness;
             director_pop[eval.idx].avg_boss_kill_time = eval.avg_kill_speed;
             director_pop[eval.idx].generation = current_gen_num;
             director_pop[eval.idx].model_version = MODEL_FORMAT_VERSION;
-            director_pop[eval.idx].fitness_version = MODEL_FORMAT_VERSION;
+            director_pop[eval.idx].fitness_version = FITNESS_RULES_VERSION;
         }
 
         boss_pop.sort_by(|a, b| b.fitness.partial_cmp(&a.fitness).unwrap_or(std::cmp::Ordering::Equal));
@@ -928,7 +978,7 @@ pub fn train_co_evolution_seed(
             gen_idx, generations, current_gen_num, hof_bosses.len(), hof_directors.len()
         );
         log_line!(
-            "    Матчей: {} (по {} + 1 против Зала Славы на агента) | Лимит матча: {:.0} сек | Sigma: Boss {:.3} / Dir {:.3}",
+            "    Матчей: {} (по {} + 1 против Зала Славы на агента) | Лимит матча: {:.2} сек | Sigma: Boss {:.3} / Dir {:.3}",
             results.len(), MATCHES_PER_AGENT, match_cap, boss_sigma, director_sigma
         );
         log_line!("--------------------------------------------------------------------------------");
@@ -1046,20 +1096,21 @@ pub fn train_co_evolution_seed(
         );
         log_line!("================================================================================");
 
-        append_to_history_log(&round_log);
+        append_to_history_log(output_root, &round_log)?;
 
         // 3.4 Островная модель: экспорт чемпионов и импорт иммигрантов между устройствами
         if island_config.exchange_dir.is_some() && gen_idx % island_config.migrate_every == 0 {
-            process_island_migration(
+            generation_log.island_imports = process_island_migration(
                 &island_config,
                 current_gen_num,
+                run_seed,
                 &current_best_boss,
                 &current_best_dir,
                 &mut boss_pop,
                 &mut director_pop,
                 &mut hof_bosses,
                 &mut hof_directors,
-            );
+            )?;
         }
 
         // 4. Селекция: элита + турнир; нейросеть клонируется и мутирует,
@@ -1136,6 +1187,8 @@ pub fn train_co_evolution_seed(
 
         boss_pop = next_boss_pop;
         director_pop = next_dir_pop;
+        generation_log.complete = true;
+        journal.save(&generation_log)?;
 
         // Авто-сохранение каждые 25 поколений (если разрешена живая запись)
         if save_live_checkpoints && gen_idx % 25 == 0 && gen_idx < generations {
@@ -1148,17 +1201,17 @@ pub fn train_co_evolution_seed(
                 run_seed,
                 None,
                 false,
-            );
+            )?;
         }
     }
 
-    SingleSeedOutcome {
+    Ok(SingleSeedOutcome {
         seed: run_seed,
         best_boss: best_overall_boss,
         best_director: best_overall_director,
         total_matches: total_matches_played,
         best_avg_boss_level,
-    }
+    })
 }
 
 /// Запускает обучение на нескольких независимых seed с единой оценкой на Контрольной Лиге,
@@ -1170,14 +1223,18 @@ pub fn run_multi_seed_training_and_league(
     population_size: usize,
     reset: bool,
     round_duration: Option<f32>,
-    boss_decision_interval: f32,
+    boss_decision_interval: BossDecisionInterval,
     boss_count: usize,
     island_config: &IslandConfig,
     force_promote: bool,
-) -> MultiSeedReport {
+    allow_promotion: bool,
+) -> io::Result<MultiSeedReport> {
     let league = ControlLeagueRoster::canonical();
-    let disk_boss = crate::ai::load_trained_boss_model();
-    let disk_dir = crate::ai::load_trained_director_model();
+    let (disk_boss, disk_dir) = if allow_promotion || !reset {
+        crate::ai::load_models_for_training(Path::new("models"))?
+    } else {
+        crate::ai::load_trained_models()
+    };
     let baseline_disk = match (&disk_boss, &disk_dir) {
         (Some(b), Some(d)) => {
             let rep = league.evaluate(b, d);
@@ -1210,20 +1267,17 @@ pub fn run_multi_seed_training_and_league(
             island_config,
             seed,
             false,
-        );
+            Path::new("models"),
+        )?;
         let rep = league.evaluate(&outcome.best_boss, &outcome.best_director);
         print_control_league_report(&format!("Seed {} Champion", seed), &rep);
 
-        let seed_dir = format!("models/seeds/seed_{}", seed);
-        if let Ok(b_json) = serde_json::to_vec_pretty(&outcome.best_boss) {
-            let _ = atomic_write_bytes(std::path::Path::new(&format!("{}/boss_policy.json", seed_dir)), &b_json);
-        }
-        if let Ok(d_json) = serde_json::to_vec_pretty(&outcome.best_director) {
-            let _ = atomic_write_bytes(std::path::Path::new(&format!("{}/director_policy.json", seed_dir)), &d_json);
-        }
-        if let Ok(r_json) = serde_json::to_vec_pretty(&rep) {
-            let _ = atomic_write_bytes(std::path::Path::new(&format!("{}/control_report.json", seed_dir)), &r_json);
-        }
+        let seed_dir = format!("models/seeds/seed_{seed}");
+        publish_training_bundle(
+            std::path::Path::new(&seed_dir), &outcome.best_boss, &outcome.best_director,
+            outcome.best_boss.generation.max(outcome.best_director.generation) as usize,
+            outcome.total_matches, outcome.best_avg_boss_level, seed, Some(&rep), Some(&rep),
+        ).map_err(|error| std::io::Error::other(format!("Отчёт seed {seed} не сохранён: {error}")))?;
 
         seed_runs.push(SeedRunSummary {
             seed,
@@ -1279,8 +1333,8 @@ pub fn run_multi_seed_training_and_league(
         if seed_runs[best_boss_idx].control_report.boss.fitness_mean >= base.boss.fitness_mean {
             boss_promoted = true;
         } else if !force_promote {
-            if let Some(existing) = disk_boss {
-                final_boss = existing;
+            if let Some(existing) = &disk_boss {
+                final_boss = existing.clone();
             }
         }
     }
@@ -1289,11 +1343,21 @@ pub fn run_multi_seed_training_and_league(
         if seed_runs[best_dir_idx].control_report.director.fitness_mean >= base.director.fitness_mean {
             dir_promoted = true;
         } else if !force_promote {
-            if let Some(existing) = disk_dir {
-                final_dir = existing;
+            if let Some(existing) = &disk_dir {
+                final_dir = existing.clone();
             }
         }
     }
+
+    let holdout = ControlLeagueRoster::holdout();
+    let holdout_report = holdout.evaluate(&final_boss, &final_dir);
+    print_control_league_report("Selected Models Holdout", &holdout_report);
+    let baseline_holdout = disk_boss.as_ref().zip(disk_dir.as_ref())
+        .map(|(boss, director)| holdout.evaluate(boss, director));
+    let passes_holdout = baseline_holdout.as_ref().is_none_or(|prior| {
+        holdout_report.boss.fitness_mean >= prior.boss.fitness_mean
+            && holdout_report.director.fitness_mean >= prior.director.fitness_mean
+    });
 
     let combined_control_report = league.evaluate(&final_boss, &final_dir);
     println!("\n==========================================================================");
@@ -1316,8 +1380,8 @@ pub fn run_multi_seed_training_and_league(
     );
     print_control_league_report("FINAL SELECTED MODELS", &combined_control_report);
 
-    let promoted = boss_promoted || dir_promoted;
-    if promoted {
+    let promotes = allow_promotion && (boss_promoted || dir_promoted) && (passes_holdout || force_promote);
+    let promoted = if promotes {
         save_models(
             &final_boss,
             &final_dir,
@@ -1327,10 +1391,12 @@ pub fn run_multi_seed_training_and_league(
             best_boss_seed,
             Some(&combined_control_report),
             true,
-        );
+        )?;
+        true
     } else {
-        println!("[ЛИГА] Прежние модели на диске показали более высокий результат — боевые файлы не перезаписаны.");
-    }
+        println!("[ЛИГА] Активное поколение сохранено. Кандидат не опубликован.");
+        false
+    };
 
     let report = MultiSeedReport {
         seeds: seeds.to_vec(),
@@ -1348,31 +1414,35 @@ pub fn run_multi_seed_training_and_league(
         best_boss_seed,
         best_director_seed,
         combined_control_report,
+        holdout_report,
+        baseline_holdout,
         promoted_to_live_models: promoted,
         timestamp: utc_timestamp(),
     };
-    if let Ok(json) = serde_json::to_vec_pretty(&report) {
-        let _ = atomic_write_bytes(std::path::Path::new("models/control_league_report.json"), &json);
-    }
-    report
+    publish_training_bundle(
+        std::path::Path::new("models/reports"), &final_boss, &final_dir,
+        final_boss.generation.max(final_dir.generation) as usize,
+        total_matches_all, max_boss_level, best_boss_seed,
+        Some(&report.combined_control_report), Some(&report),
+    ).map_err(|error| std::io::Error::other(format!("Итоговый отчёт лиги не сохранён: {error}")))?;
+    Ok(report)
 }
 
 /// Запускает оценку текущих моделей на диске (и базовых эталонов) на Контрольной Лиге.
-pub fn run_control_league_cli() {
-    let league = ControlLeagueRoster::canonical();
+pub fn run_control_league_cli(use_holdout: bool) {
+    let league = if use_holdout { ControlLeagueRoster::holdout() } else { ControlLeagueRoster::canonical() };
     rand::seed(0xDEF0_0001);
     let default_boss = BossModel::default();
     let default_dir = DirectorModel::default();
     let default_rep = league.evaluate(&default_boss, &default_dir);
     print_control_league_report("Default Untrained Models", &default_rep);
 
-    let disk_boss = crate::ai::load_trained_boss_model();
-    let disk_dir = crate::ai::load_trained_director_model();
+    let (disk_boss, disk_dir) = crate::ai::load_trained_models();
     if let (Some(b), Some(d)) = (disk_boss, disk_dir) {
         let rep = league.evaluate(&b, &d);
-        print_control_league_report("Active On-Disk Models (models/*_policy.json)", &rep);
+        print_control_league_report("Active On-Disk Models", &rep);
     } else {
-        println!("[ЛИГА] Обученные модели в models/*_policy.json не найдены.");
+        println!("[ЛИГА] Полная пара обученных моделей недоступна.");
     }
 }
 
@@ -1385,17 +1455,38 @@ fn save_models(
     run_seed: u64,
     league_report: Option<&ControlLeagueReport>,
     is_final: bool,
-) {
-    let _ = std::fs::create_dir_all("models");
+) -> io::Result<()> {
     if is_final {
         println!("\n[СОХРАНЕНИЕ] Финальный атомарный экспорт обученных моделей...");
     } else {
         println!("\n[ЧЕКПОИНТ #{}] Атомарное сохранение прогресса на диск...", boss.generation);
     }
 
+    let root = std::path::Path::new("models");
+    let dir = publish_training_bundle(
+        root, boss, director, generations_total, matches_played, best_boss_level, run_seed,
+        league_report, league_report,
+    ).map_err(|error| io::Error::other(format!("Активное поколение не опубликовано — {error}")))?;
+    println!("[СОХРАНЕНИЕ] Активное поколение опубликовано в {}", dir.display());
+    if is_final && let Err(error) = append_to_history_log(root, "[ГОТОВО] Поколение моделей опубликовано.\n\n") {
+        eprintln!("[СОХРАНЕНИЕ] Не удалось записать журнал обучения — {error}");
+    }
+    Ok(())
+}
+
+fn publish_training_bundle(
+    root: &std::path::Path,
+    boss: &BossModel,
+    director: &DirectorModel,
+    generations_total: usize,
+    matches_played: usize,
+    best_boss_level: u32,
+    run_seed: u64,
+    league_report: Option<&ControlLeagueReport>,
+    report: Option<&impl Serialize>,
+) -> std::io::Result<std::path::PathBuf> {
     let mut boss_out = boss.clone();
     boss_out.model_version = MODEL_FORMAT_VERSION;
-    boss_out.fitness_version = MODEL_FORMAT_VERSION;
     boss_out.version = format!("v{}.0-coevolution", MODEL_FORMAT_VERSION);
     if let Some(ref net) = boss_out.neural_net {
         boss_out.total_synapses = net.total_synapses();
@@ -1403,56 +1494,13 @@ fn save_models(
 
     let mut director_out = director.clone();
     director_out.model_version = MODEL_FORMAT_VERSION;
-    director_out.fitness_version = MODEL_FORMAT_VERSION;
     director_out.version = format!("v{}.0-coevolution", MODEL_FORMAT_VERSION);
     if let Some(ref net) = director_out.neural_net {
         director_out.total_synapses = net.total_synapses();
     }
 
-    let mut boss_hash = String::new();
-    if let Ok(boss_json) = serde_json::to_vec_pretty(&boss_out) {
-        boss_hash = fnv1a_64_hex(&boss_json);
-        if atomic_write_bytes(std::path::Path::new("models/boss_policy.json"), &boss_json).is_ok() {
-            println!(
-                "  [OK] Модель Босса ({} синапсов, Поколение #{}) -> models/boss_policy.json",
-                boss_out.total_synapses, boss_out.generation
-            );
-        }
-    }
-
-    let archetype_names = [
-        "Инфернальный Пиромант (Огонь, Пламя, Сердце Пироманта)",
-        "Сверхпроводящий Громовержец (Молния, Тесла, Лира, Монета Удачи)",
-        "Несокрушимый Бастион (Орбиты, Молот, Щиты, Филактерия)",
-        "Аннигилятор Бездны (Луч Смерти, Сингулярность, Око Колосса)",
-        "Кровавый Жнец (Топор, Кинжалы, Вампиризм, Монета Удачи)",
-        "Звёздный Охотник (Лук, Ракеты, Самонаведение, Орлиный Глаз)",
-    ];
-    let mut best_arch = 0;
-    let mut best_weight = 0.0f32;
-    for (i, &w) in boss_out.combo_archetype_weights.iter().enumerate() {
-        if w > best_weight {
-            best_weight = w;
-            best_arch = i;
-        }
-    }
-    if let Some(name) = archetype_names.get(best_arch) {
-        println!(
-            "  [АРХЕТИП] Доминирующий билд: {} (Вес: {:.2}, Поиск комбо: {:.2})",
-            name, best_weight, boss_out.synergy_seeking_weight
-        );
-    }
-
-    let mut dir_hash = String::new();
-    if let Ok(dir_json) = serde_json::to_vec_pretty(&director_out) {
-        dir_hash = fnv1a_64_hex(&dir_json);
-        if atomic_write_bytes(std::path::Path::new("models/director_policy.json"), &dir_json).is_ok() {
-            println!(
-                "  [OK] Модель Директора ({} синапсов, Поколение #{}) -> models/director_policy.json",
-                director_out.total_synapses, director_out.generation
-            );
-        }
-    }
+    let boss_json = serde_json::to_vec_pretty(&boss_out)?;
+    let dir_json = serde_json::to_vec_pretty(&director_out)?;
 
     let ts = utc_timestamp();
     let stats = TrainingStats {
@@ -1467,144 +1515,139 @@ fn save_models(
             .to_string(),
     };
 
-    if let Ok(stats_json) = serde_json::to_vec_pretty(&stats) {
-        let _ = atomic_write_bytes(std::path::Path::new("models/training_log.json"), &stats_json);
-    }
+    let stats_json = serde_json::to_vec_pretty(&stats)?;
+    let report_json = report.map(serde_json::to_vec_pretty).transpose()?;
+    let manifest = generation_manifest(generations_total, run_seed, &boss_json, &dir_json, league_report, ts);
+    super::checkpoint::publish(root, &manifest, &boss_json, &dir_json, Some(&stats_json), report_json.as_deref())
+}
 
-    let manifest = GenerationManifest {
-        generation_id: generations_total,
+fn generation_manifest(
+    generation_id: usize,
+    run_seed: u64,
+    boss_json: &[u8],
+    dir_json: &[u8],
+    league_report: Option<&ControlLeagueReport>,
+    timestamp: String,
+) -> GenerationManifest {
+    GenerationManifest {
+        generation_id,
         model_format_version: MODEL_FORMAT_VERSION,
+        fitness_rules_version: FITNESS_RULES_VERSION,
         sensor_schema_dim: TOTAL_SENSOR_SCHEMA_DIM,
+        sensor_schema_version: super::sensors::SENSOR_SCHEMA_VERSION,
         run_seed,
-        boss_model_hash: boss_hash,
-        director_model_hash: dir_hash,
+        boss_model_hash: super::checkpoint::content_hash_hex(boss_json),
+        director_model_hash: super::checkpoint::content_hash_hex(dir_json),
+        training_stats_hash: None,
+        report_hash: None,
         control_league_digest: league_report.map(|r| format!("{:#018x}", r.digest)),
         boss_control_fitness: league_report.map(|r| r.boss.fitness_mean),
         boss_control_win_rate: league_report.map(|r| r.boss.win_rate),
         director_control_fitness: league_report.map(|r| r.director.fitness_mean),
         director_control_win_rate: league_report.map(|r| r.director.win_rate),
-        timestamp: ts,
-    };
-    if let Ok(manifest_json) = serde_json::to_vec_pretty(&manifest) {
-        let _ = atomic_write_bytes(std::path::Path::new("models/generation_manifest.json"), &manifest_json);
-    }
-
-    if is_final {
-        println!("[ГОТОВО] Обучение завершено. Модели и generation_manifest.json сохранены атомарно.\n");
-        append_to_history_log("[ГОТОВО] Обучение завершено. Модели сохранены на диск.\n\n");
+        timestamp,
     }
 }
 
-/// Выполняет синхронизацию чемпионов в Островной Модели (Island Model).
-pub fn process_island_migration(
+/// Publishes the local pair, then applies available peer pairs in island-name order.
+fn process_island_migration(
     island_config: &IslandConfig,
     current_gen_num: u32,
+    run_seed: u64,
     current_best_boss: &BossModel,
     current_best_dir: &DirectorModel,
     boss_pop: &mut [BossModel],
     director_pop: &mut [DirectorModel],
     hof_bosses: &mut Vec<BossModel>,
     hof_directors: &mut Vec<DirectorModel>,
-) {
-    let Some(ref exchange_dir) = island_config.exchange_dir else {
-        return;
+) -> std::io::Result<Vec<super::training_journal::IslandImport>> {
+    use std::{fs, io};
+    use super::training_journal::IslandImport;
+
+    let Some(exchange_dir) = &island_config.exchange_dir else {
+        return Ok(Vec::new());
     };
-    if let Err(e) = std::fs::create_dir_all(exchange_dir) {
-        eprintln!("[ОСТРОВ '{}'] Ошибка создания папки обмена {:?}: {}", island_config.island_name, exchange_dir, e);
-        return;
+    let name = &island_config.island_name;
+    if name.is_empty() || name.ends_with(['.', ' '])
+        || name.chars().any(|ch| ch.is_control() || matches!(ch, '/' | '\\' | ':' | '"' | '<' | '>' | '|' | '?' | '*'))
+    {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "имя острова нельзя использовать как имя каталога"));
     }
+    let own_root = exchange_dir.join(format!("island_{name}"));
+    let boss = serde_json::to_vec_pretty(current_best_boss)?;
+    let director = serde_json::to_vec_pretty(current_best_dir)?;
+    let manifest = generation_manifest(current_gen_num as usize, run_seed, &boss, &director, None, utc_timestamp());
+    super::checkpoint::publish(&own_root, &manifest, &boss, &director, None, None)
+        .map_err(|error| io::Error::other(format!("Остров {name}: пара не опубликована в {} — {error}", own_root.display())))?;
 
-    // 1. Атомарный экспорт лучшего Босса и Директора текущего острова
-    let boss_export_path = exchange_dir.join(format!("island_{}_boss.json", island_config.island_name));
-    let dir_export_path = exchange_dir.join(format!("island_{}_director.json", island_config.island_name));
-
-    if let Ok(json) = serde_json::to_string_pretty(current_best_boss) {
-        let tmp = exchange_dir.join(format!("island_{}_boss.tmp", island_config.island_name));
-        if std::fs::write(&tmp, json).is_ok() {
-            let _ = std::fs::rename(&tmp, &boss_export_path);
+    let mut peers = Vec::new();
+    for entry in fs::read_dir(exchange_dir)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        let filename = entry.file_name();
+        if let Some(peer) = filename.to_str().and_then(|filename| filename.strip_prefix("island_"))
+            && !peer.eq_ignore_ascii_case(name)
+        {
+            peers.push((peer.to_owned(), entry.path()));
         }
     }
-    if let Ok(json) = serde_json::to_string_pretty(current_best_dir) {
-        let tmp = exchange_dir.join(format!("island_{}_director.tmp", island_config.island_name));
-        if std::fs::write(&tmp, json).is_ok() {
-            let _ = std::fs::rename(&tmp, &dir_export_path);
+    peers.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+    let mut imported = Vec::new();
+    for (island, root) in peers {
+        let pair = match super::checkpoint::load(&root) {
+            Ok(pair) => pair,
+            Err(error) => {
+                eprintln!("[ОСТРОВ '{name}'] Пара '{island}' пропущена: {error}");
+                continue;
+            }
+        };
+        let (Some(mut boss), Some(mut director), Some(manifest)) = (pair.boss, pair.director, pair.manifest) else {
+            eprintln!("[ОСТРОВ '{name}'] Пара '{island}' пропущена: нужен манифест и обе модели");
+            continue;
+        };
+        if boss.neural_net.is_none() || director.neural_net.is_none() {
+            eprintln!("[ОСТРОВ '{name}'] Пара '{island}' пропущена: отсутствует нейросеть модели");
+            continue;
         }
-    }
-
-    // 2. Сканирование и импорт чемпионов с других островов
-    let mut imported_bosses = 0;
-    let mut imported_directors = 0;
-    let my_prefix = format!("island_{}_", island_config.island_name);
-
-    if let Ok(entries) = std::fs::read_dir(exchange_dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !path.is_file() {
-                continue;
-            }
-            let Some(file_name) = path.file_name().and_then(|n| n.to_str()) else {
-                continue;
-            };
-            if !file_name.starts_with("island_") || !file_name.ends_with(".json") {
-                continue;
-            }
-            // Пропускаем свои собственные файлы
-            if file_name.starts_with(&my_prefix) {
-                continue;
-            }
-
-            if file_name.ends_with("_boss.json") {
-                if let Ok(content) = std::fs::read_to_string(&path) {
-                    if let Ok(mut imported_boss) = serde_json::from_str::<BossModel>(&content) {
-                        let net_ok = imported_boss.neural_net.as_ref().map_or(false, |n| n.is_compatible());
-                        if net_ok {
-                            imported_boss.fitness_version = MODEL_FORMAT_VERSION;
-                            // Добавляем иммигранта в Зал Славы Лиги
-                            if hof_bosses.len() < 16 {
-                                hof_bosses.push(imported_boss.clone());
-                            } else {
-                                let idx = rand::gen_range(1, hof_bosses.len());
-                                hof_bosses[idx] = imported_boss.clone();
-                            }
-                            // Вводим свежую кровь в популяцию вместо худшего агента
-                            if !boss_pop.is_empty() {
-                                let last = boss_pop.len() - 1;
-                                boss_pop[last] = imported_boss;
-                            }
-                            imported_bosses += 1;
-                        }
-                    }
-                }
-            } else if file_name.ends_with("_director.json") {
-                if let Ok(content) = std::fs::read_to_string(&path) {
-                    if let Ok(mut imported_dir) = serde_json::from_str::<DirectorModel>(&content) {
-                        let net_ok = imported_dir.neural_net.as_ref().map_or(false, |n| n.is_compatible());
-                        if net_ok {
-                            imported_dir.fitness_version = MODEL_FORMAT_VERSION;
-                            // Добавляем иммигранта в Зал Славы Лиги
-                            if hof_directors.len() < 16 {
-                                hof_directors.push(imported_dir.clone());
-                            } else {
-                                let idx = rand::gen_range(1, hof_directors.len());
-                                hof_directors[idx] = imported_dir.clone();
-                            }
-                            // Вводим свежую кровь в популяцию вместо худшего агента
-                            if !director_pop.is_empty() {
-                                let last = director_pop.len() - 1;
-                                director_pop[last] = imported_dir;
-                            }
-                            imported_directors += 1;
-                        }
-                    }
-                }
-            }
+        if let Some(error) = pair.recovery {
+            eprintln!("[ОСТРОВ '{name}'] Использовано предыдущее поколение '{island}': {error}");
         }
+        invalidate_stale_fitness(&mut boss.fitness, boss.fitness_version);
+        invalidate_stale_fitness(&mut director.fitness, director.fitness_version);
+        let boss_hof_index = import_champion(hof_bosses, boss_pop, boss);
+        let director_hof_index = import_champion(hof_directors, director_pop, director);
+        imported.push(IslandImport {
+            island,
+            generation: manifest.generation_id,
+            boss_hash: manifest.boss_model_hash,
+            director_hash: manifest.director_model_hash,
+            boss_hof_index,
+            director_hof_index,
+        });
     }
-
     println!(
-        "[ОСТРОВ '{}'] Миграция #{}: Экспорт чемпиона (Фитнес Boss: {:+.1}, Dir: {:+.1}) | Импорт из других островов: {} Боссов, {} Директоров",
-        island_config.island_name, current_gen_num, current_best_boss.fitness, current_best_dir.fitness, imported_bosses, imported_directors
+        "[ОСТРОВ '{name}'] Миграция #{current_gen_num}: опубликована пара, импортировано пар: {}",
+        imported.len()
     );
+    Ok(imported)
+}
+
+fn import_champion<T: Clone>(hall: &mut Vec<T>, population: &mut [T], champion: T) -> usize {
+    let index = if hall.len() < 16 {
+        let index = hall.len();
+        hall.push(champion.clone());
+        index
+    } else {
+        let index = rand::gen_range(1, hall.len());
+        hall[index] = champion.clone();
+        index
+    };
+    if let Some(last) = population.last_mut() {
+        *last = champion;
+    }
+    index
 }
 
 #[cfg(test)]
@@ -1613,9 +1656,10 @@ mod tests {
 
     #[test]
     fn test_island_migration_roundtrip() {
-        let exchange_dir = std::env::temp_dir().join("anti_vs_test_exchange");
-        let _ = std::fs::remove_dir_all(&exchange_dir);
-        let _ = std::fs::create_dir_all(&exchange_dir);
+        let exchange_dir = std::env::temp_dir().join(format!(
+            "anti_vs_test_exchange_{}_{}", std::process::id(), system_base_seed(),
+        ));
+        std::fs::create_dir(&exchange_dir).unwrap();
 
         let island_a = IslandConfig {
             island_name: "island_alpha".to_string(),
@@ -1644,18 +1688,20 @@ mod tests {
         process_island_migration(
             &island_a,
             10,
+            123,
             &boss_a,
             &dir_a,
             &mut pop_boss_a,
             &mut pop_dir_a,
             &mut hof_boss_a,
             &mut hof_dir_a,
-        );
+        ).unwrap();
 
-        let exported_boss_a = exchange_dir.join("island_island_alpha_boss.json");
-        let exported_dir_a = exchange_dir.join("island_island_alpha_director.json");
-        assert!(exported_boss_a.exists(), "Файл экспорта босса острова А должен существовать");
-        assert!(exported_dir_a.exists(), "Файл экспорта директора острова А должен существовать");
+        let exported = super::super::checkpoint::load(&exchange_dir.join("island_island_alpha")).unwrap();
+        let manifest = exported.manifest.unwrap();
+        assert_eq!(manifest.run_seed, 123);
+        assert_eq!(exported.boss.unwrap().fitness, 420.0);
+        assert_eq!(exported.director.unwrap().fitness, 150.0);
 
         // Миграция острова Б: импорт от острова А и экспорт чемпиона острова Б
         let mut boss_b = BossModel::default();
@@ -1670,31 +1716,96 @@ mod tests {
         let mut hof_boss_b = vec![boss_b.clone()];
         let mut hof_dir_b = vec![dir_b.clone()];
 
+        // Publish an alphabetically earlier peer after alpha.
+        let earlier = IslandConfig {
+            island_name: "island_aaron".to_string(),
+            exchange_dir: Some(exchange_dir.clone()),
+            migrate_every: 5,
+        };
         process_island_migration(
+            &earlier, 8, 125, &boss_b, &dir_b, &mut [], &mut [], &mut Vec::new(), &mut Vec::new(),
+        ).unwrap();
+
+        // A synchronized directory may arrive before its pointer or policies.
+        std::fs::create_dir(exchange_dir.join("island_aaa_unpublished")).unwrap();
+        let imports = process_island_migration(
             &island_b,
             10,
+            124,
             &boss_b,
             &dir_b,
             &mut pop_boss_b,
             &mut pop_dir_b,
             &mut hof_boss_b,
             &mut hof_dir_b,
-        );
+        ).unwrap();
 
         // Проверяем, что в Зал Славы острова Б попал чемпион острова А
-        assert_eq!(hof_boss_b.len(), 2, "Зал славы должен содержать 2 боссов после импорта");
-        assert_eq!(hof_boss_b[1].fitness, 420.0);
-        assert_eq!(hof_dir_b.len(), 2, "Зал славы должен содержать 2 директоров после импорта");
-        assert_eq!(hof_dir_b[1].fitness, 150.0);
+        assert_eq!(hof_boss_b.len(), 3);
+        assert_eq!(hof_boss_b[2].fitness, 420.0);
+        assert_eq!(hof_dir_b.len(), 3);
+        assert_eq!(hof_dir_b[2].fitness, 150.0);
+        assert_eq!(pop_boss_b.last().unwrap().fitness, 420.0);
+        assert_eq!(pop_dir_b.last().unwrap().fitness, 150.0);
+        assert_eq!(imports.len(), 2);
+        assert_eq!(imports[0].island, "island_aaron");
+        assert_eq!(imports[0].generation, 8);
+        assert_eq!((imports[0].boss_hof_index, imports[0].director_hof_index), (1, 1));
+        assert_eq!(imports[1].island, "island_alpha");
+        assert_eq!(imports[1].generation, manifest.generation_id);
+        assert_eq!(imports[1].boss_hash, manifest.boss_model_hash);
+        assert_eq!(imports[1].director_hash, manifest.director_model_hash);
+        assert_eq!((imports[1].boss_hof_index, imports[1].director_hof_index), (2, 2));
 
-        let _ = std::fs::remove_dir_all(&exchange_dir);
+        std::fs::remove_dir_all(&exchange_dir).unwrap();
     }
 
     #[test]
-    fn test_seeded_coevolution_reproducible_and_atomic_write() {
+    fn test_seeded_coevolution_reproduces_journal_and_exported_schedule() {
         let cfg = IslandConfig::default();
-        let a = train_co_evolution_seed(1, 3, true, Some(30.0), 0.2, 1, &cfg, 0x7777_u64, false);
-        let b = train_co_evolution_seed(1, 3, true, Some(30.0), 0.2, 1, &cfg, 0x7777_u64, false);
+        let cadence = BossDecisionInterval::DEFAULT;
+        let root = std::env::temp_dir().join(format!(
+            "anti_vs_training_journal_{}_{}", std::process::id(), system_base_seed(),
+        ));
+        let a_root = root.join("a");
+        let b_root = root.join("b");
+        let a = train_co_evolution_seed(1, 3, true, Some(30.0), cadence, 1, &cfg, 0x7777_u64, false, &a_root).unwrap();
+        let b = train_co_evolution_seed(1, 3, true, Some(30.0), cadence, 1, &cfg, 0x7777_u64, false, &b_root).unwrap();
+
+        let generation_path = |root: &Path| {
+            let mut runs = std::fs::read_dir(root.join("training_journals")).unwrap();
+            let run = runs.next().unwrap().unwrap().path();
+            assert!(runs.next().is_none());
+            run.join("generation-00000001.json")
+        };
+        let a_path = generation_path(&a_root);
+        let b_path = generation_path(&b_root);
+        assert_eq!(std::fs::read(&a_path).unwrap(), std::fs::read(&b_path).unwrap());
+        let mut journal: GenerationJournal = serde_json::from_slice(&std::fs::read(&a_path).unwrap()).unwrap();
+        assert!(journal.complete);
+        assert_eq!(journal.config.run_seed, 0x7777);
+        assert_eq!(journal.effective_cap_ticks, 600);
+        assert_eq!(journal.pairings.len(), a.total_matches);
+        let mut rows = Vec::new();
+        training_journal::export_schedule(&a_path, &mut rows).unwrap();
+        let csv = String::from_utf8(rows).unwrap();
+        assert_eq!(csv.lines().count(), a.total_matches + 1);
+        assert_eq!(csv.lines().filter(|line| line.contains("hall_of_fame")).count(), 6);
+        assert!(csv.lines().nth(1).unwrap().starts_with("30583,1,true,0,"));
+        journal.complete = false;
+        std::fs::write(&a_path, serde_json::to_vec(&journal).unwrap()).unwrap();
+        let mut planned_rows = Vec::new();
+        training_journal::export_schedule(&a_path, &mut planned_rows).unwrap();
+        assert_eq!(
+            String::from_utf8(planned_rows).unwrap(),
+            csv.replace(",1,true,", ",1,false,"),
+        );
+        journal.pairings[0].boss = AgentRef::Population(journal.config.population_size);
+        std::fs::write(&a_path, serde_json::to_vec(&journal).unwrap()).unwrap();
+        assert_eq!(
+            training_journal::export_schedule(&a_path, io::sink()).unwrap_err().kind(),
+            io::ErrorKind::InvalidData,
+        );
 
         assert_eq!(a.best_boss.fitness, b.best_boss.fitness);
         assert_eq!(a.best_director.fitness, b.best_director.fitness);
@@ -1707,11 +1818,6 @@ mod tests {
             serde_json::to_vec(&b.best_director).unwrap()
         );
 
-        let tmp_dir = std::env::temp_dir().join("anti_vs_test_atomic");
-        let _ = std::fs::remove_dir_all(&tmp_dir);
-        let target = tmp_dir.join("manifest.json");
-        atomic_write_bytes(&target, br#"{"ok":true}"#).expect("atomic write succeeds");
-        assert_eq!(std::fs::read_to_string(&target).unwrap(), r#"{"ok":true}"#);
-        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

@@ -5,3 +5,4 @@ pub mod director;
 pub mod meditation;
 pub mod movement;
 pub mod skills;
+pub mod tick;

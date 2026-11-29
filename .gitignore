@@ -1,8 +1,11 @@
 /target
 /scratch
+/models/training_journals/
 /dist
 *.zip
 player_settings.json
+player_settings.json.bak
+player_settings.json.lock
 *.log
 __pycache__/
 *.pyc

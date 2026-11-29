@@ -6,6 +6,12 @@ pub struct NetVec2 {
     pub y: f32,
 }
 
+impl NetVec2 {
+    pub(crate) fn is_finite(self) -> bool {
+        self.x.is_finite() && self.y.is_finite()
+    }
+}
+
 impl From<macroquad::prelude::Vec2> for NetVec2 {
     fn from(v: macroquad::prelude::Vec2) -> Self {
         Self { x: v.x, y: v.y }
@@ -16,6 +22,20 @@ impl From<NetVec2> for macroquad::prelude::Vec2 {
     fn from(v: NetVec2) -> Self {
         Self::new(v.x, v.y)
     }
+}
+
+/// Discrete actions for which the host returns an application result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PlayerAction {
+    Dash,
+    SelectPerk { choice_index: u8, offer: u64 },
+    Pause { paused: bool },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MatchOutcome {
+    BossTeamWon,
+    DirectorWon,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -53,6 +73,7 @@ pub enum Command {
         player_id: u8,
         name: String,
         skin: u8,
+        ready: bool,
     },
     /// Latest held controls for one co-op Boss player; host applies them on its fixed tick.
     BossInput {
@@ -85,6 +106,13 @@ pub enum Command {
     SelectPerk {
         player_id: u8,
         choice_index: u8,
+    },
+    /// An action decoded by an authenticated session, never sent as a raw game command.
+    #[serde(skip)]
+    RemoteAction {
+        player_id: u8,
+        action_id: u64,
+        action: PlayerAction,
     },
     /// Перезапуск игры
     RestartGame,

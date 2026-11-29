@@ -26,7 +26,7 @@ pub struct WaypointPlanner;
 impl WaypointPlanner {
     /// Рассчитывает прогнозируемое время перемещения от точки From до точки To
     /// с учетом эффективной скорости Босса, сопротивления плотности толпы и кулдауна рывка.
-    pub fn estimate_travel_time(world: &World, from: Vec2, to: Vec2) -> f32 {
+    pub fn estimate_travel_time(world: &World, actor: usize, from: Vec2, to: Vec2) -> f32 {
         let diff = to - from;
         let dist = diff.length();
         if dist < 1.0 {
@@ -34,7 +34,7 @@ impl WaypointPlanner {
         }
 
         // Базовая скорость босса с учетом пассивок и возвышений
-        let base_speed = world.boss_inventory.get_movement_speed(160.0);
+        let base_speed = world.bosses[actor].boss_inventory.get_movement_speed(160.0);
 
         // Проверяем плотность мобов вдоль отрезка (трассировка пути)
         // Сэмплируем 3 контрольные точки вдоль прямой для оценки сопротивления среды
@@ -53,7 +53,7 @@ impl WaypointPlanner {
         let effective_speed = (base_speed / crowd_drag).max(40.0);
 
         // Учитываем наличие готового рывка: если рывок готов, он срезает 180 пикселей пути мгновенно!
-        let distance_after_dash = if world.boss_dash_cooldown <= 0.0 && dist > 180.0 {
+        let distance_after_dash = if world.bosses[actor].boss_dash_cooldown <= 0.0 && dist > 180.0 {
             dist - 180.0
         } else {
             dist
@@ -65,16 +65,16 @@ impl WaypointPlanner {
     /// Рассчитывает время перемещения по цепочке точек:
     /// Сначала: Текущая позиция Босса -> Точка A
     /// Затем: Точка Y -> Точка Z (например, от Алтаря 1 до Алтаря 2 или скопления опыта)
-    pub fn estimate_chained_travel_time(world: &World, to_a: Vec2, from_y: Vec2, to_z: Vec2) -> (f32, f32) {
-        let time_to_a = Self::estimate_travel_time(world, world.boss_pos, to_a);
-        let time_y_to_z = Self::estimate_travel_time(world, from_y, to_z);
+    pub fn estimate_chained_travel_time(world: &World, actor: usize, to_a: Vec2, from_y: Vec2, to_z: Vec2) -> (f32, f32) {
+        let time_to_a = Self::estimate_travel_time(world, actor, world.bosses[actor].boss_pos, to_a);
+        let time_y_to_z = Self::estimate_travel_time(world, actor, from_y, to_z);
         (time_to_a, time_y_to_z)
     }
 
     /// Извлекает точные координаты всех активных Алтарей Крови и Магнитов,
     /// рассчитывая траектории и время перехода между ключевыми точками
-    pub fn calculate_strategic_navigation(world: &World) -> StrategicNavData {
-        let boss_pos = world.boss_pos;
+    pub fn calculate_strategic_navigation(world: &World, actor: usize) -> StrategicNavData {
+        let boss_pos = world.bosses[actor].boss_pos;
 
         // Навигация не задаёт боссу обязательную цель: активные обелиски доступны
         // через отдельные сенсоры политики и могут конкурировать с алтарями и мобами.
@@ -96,14 +96,14 @@ impl WaypointPlanner {
 
         let (time_to_closest_altar, time_chained_y_to_z) = match (closest_altar, second_altar) {
             (Some(a), Some(b)) => {
-                let t_a = Self::estimate_travel_time(world, boss_pos, a);
-                let t_chain = Self::estimate_travel_time(world, a, b);
+                let t_a = Self::estimate_travel_time(world, actor, boss_pos, a);
+                let t_chain = Self::estimate_travel_time(world, actor, a, b);
                 (t_a, t_chain)
             }
             (Some(a), None) => {
-                let t_a = Self::estimate_travel_time(world, boss_pos, a);
+                let t_a = Self::estimate_travel_time(world, actor, boss_pos, a);
                 let z_target = Self::find_densest_gem_cluster(world, a).unwrap_or(Vec2::new(MAP_WIDTH * 0.5, MAP_HEIGHT * 0.5));
-                let t_chain = Self::estimate_travel_time(world, a, z_target);
+                let t_chain = Self::estimate_travel_time(world, actor, a, z_target);
                 (t_a, t_chain)
             }
             (None, _) => (0.0, 0.0),
@@ -126,9 +126,9 @@ impl WaypointPlanner {
         let has_active_magnet = closest_magnet.is_some();
 
         let (time_to_closest_magnet, time_magnet_to_altar) = if let Some(m_pos) = closest_magnet {
-            let t_m = Self::estimate_travel_time(world, boss_pos, m_pos);
+            let t_m = Self::estimate_travel_time(world, actor, boss_pos, m_pos);
             let t_m_to_altar = if let Some(a_pos) = closest_altar {
-                Self::estimate_travel_time(world, m_pos, a_pos)
+                Self::estimate_travel_time(world, actor, m_pos, a_pos)
             } else {
                 0.0
             };

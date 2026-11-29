@@ -1,48 +1,42 @@
-﻿[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+param(
+    [string]$OutputDirectory = (Join-Path $PSScriptRoot 'dist'),
+    [switch]$SkipBuild,
+    [switch]$LanOnly
+)
 
-Write-Host "======================================================" -ForegroundColor Cyan
-Write-Host "  Сборка Anti_VS и упаковка в ZIP для отправки другу  " -ForegroundColor Yellow
-Write-Host "======================================================" -ForegroundColor Cyan
-Write-Host ""
+$ErrorActionPreference = 'Stop'
+$binary = Join-Path $PSScriptRoot 'target/release/Anti_VS.exe'
+Push-Location $PSScriptRoot
+try {
+    if (!$SkipBuild) {
+        $cargoArguments = @('build', '--locked', '--release')
+        if ($LanOnly) { $cargoArguments += '--no-default-features' }
+        cargo @cargoArguments
+        if ($LASTEXITCODE -ne 0) { throw "cargo build: $LASTEXITCODE" }
+    }
 
-# 1. Компиляция в Release-режиме
-Write-Host "[1/3] Компиляция в Release-режиме (cargo build --release)..." -ForegroundColor Green
-cargo build --release
-if ($LASTEXITCODE -ne 0) {
-    Write-Host ""
-    Write-Host "[ОШИБКА] Сборка завершилась с ошибкой!" -ForegroundColor Red
-    exit 1
+    if (!(Test-Path -LiteralPath $binary -PathType Leaf)) {
+        throw "Не найден исполняемый файл $binary"
+    }
+    $output = [System.IO.Path]::GetFullPath($OutputDirectory)
+    New-Item -ItemType Directory -Force -Path $output | Out-Null
+    $stage = Join-Path $output ('.stage-' + [Guid]::NewGuid().ToString('N'))
+    $package = Join-Path $stage 'Anti_VS'
+    New-Item -ItemType Directory -Path $package | Out-Null
+    Copy-Item -LiteralPath $binary -Destination $package
+    Copy-Item -LiteralPath 'assets', 'models' -Destination $package -Recurse
+    Copy-Item -LiteralPath 'LICENSE', 'README.md' -Destination $package
+    $temporaryZip = Join-Path $stage 'Anti_VS-Windows.zip'
+    Compress-Archive -LiteralPath $package -DestinationPath $temporaryZip
+    Move-Item -LiteralPath $temporaryZip -Destination (Join-Path $output 'Anti_VS-Windows.zip') -Force
+    Copy-Item -LiteralPath $binary -Destination (Join-Path $output 'Anti_VS.exe') -Force
+
+    $resolvedStage = (Resolve-Path -LiteralPath $stage).Path
+    if ([System.IO.Path]::GetDirectoryName($resolvedStage) -eq $output -and
+        [System.IO.Path]::GetFileName($resolvedStage).StartsWith('.stage-')) {
+        Remove-Item -LiteralPath $resolvedStage -Recurse -Force
+    }
+    Write-Host "Архив готов: $(Join-Path $output 'Anti_VS-Windows.zip')"
+} finally {
+    Pop-Location
 }
-
-# 2. Подготовка файлов релиза
-Write-Host ""
-Write-Host "[2/3] Подготовка файлов в папке dist\Anti_VS_Game..." -ForegroundColor Green
-$distDir = Join-Path $PSScriptRoot "dist"
-$gameDir = Join-Path $distDir "Anti_VS_Game"
-$zipPath = Join-Path $distDir "Anti_VS_Release.zip"
-
-if (Test-Path $distDir) {
-    Remove-Item -Path $distDir -Recurse -Force -ErrorAction SilentlyContinue
-}
-New-Item -ItemType Directory -Path $gameDir -Force | Out-Null
-
-Copy-Item (Join-Path $PSScriptRoot "target\release\Anti_VS.exe") -Destination (Join-Path $gameDir "Anti_VS.exe") -Force
-Copy-Item (Join-Path $PSScriptRoot "assets") -Destination (Join-Path $gameDir "assets") -Recurse -Force
-Copy-Item (Join-Path $PSScriptRoot "models") -Destination (Join-Path $gameDir "models") -Recurse -Force
-
-# 3. Сжатие в готовый архив
-Write-Host ""
-Write-Host "[3/3] Сжатие в готовый архив dist\Anti_VS_Release.zip..." -ForegroundColor Green
-Compress-Archive -Path "$gameDir\*" -DestinationPath $zipPath -Force
-
-$zipSizeMb = [math]::Round((Get-Item $zipPath).Length / 1MB, 1)
-
-Write-Host ""
-Write-Host "======================================================" -ForegroundColor Cyan
-Write-Host "  УСПЕШНО! Архив для друга готов:" -ForegroundColor Green
-Write-Host "  $zipPath ($zipSizeMb МБ)" -ForegroundColor Yellow
-Write-Host ""
-Write-Host "  Другу нужно лишь:" -ForegroundColor White
-Write-Host "  1. Распаковать полученный ZIP-архив в любую папку." -ForegroundColor Gray
-Write-Host "  2. Запустить Anti_VS.exe" -ForegroundColor Gray
-Write-Host "======================================================" -ForegroundColor Cyan

@@ -5,19 +5,29 @@ use flate2::{Compression, write::ZlibEncoder};
 use macroquad::prelude::*;
 
 use crate::content::structures::{spawn_blood_altar, spawn_corner_obelisks, try_spawn_wall};
-use crate::core::spatial_grid::{SpatialGrid, SpatialGridBackend};
-use crate::core::time::{FIXED_SIM_DT, GameClock};
+use crate::core::spatial_grid::{DEFAULT_SPATIAL_BACKEND, SpatialGrid, SpatialGridBackend};
+use crate::core::time::{GameClock, MatchRules};
 use crate::core::{MAP_HEIGHT, MAP_WIDTH};
 use crate::ecs::components::combat::{DamageType, Faction, Health, Resistances, StatusEffects};
 use crate::ecs::components::inventory::{PassiveSlot, PassiveType, WeaponSlot, WeaponType};
-use crate::ecs::systems::{coop, movement};
+use crate::ecs::systems::tick::step_match;
 use crate::ecs::world::{AcidPoolEntity, MobEntity, ProjectileEntity, SoulGemEntity, World};
-use crate::network::session::{SNAPSHOT_CHUNK_PAYLOAD, decode_snapshot_payload};
+use crate::network::session::{SNAPSHOT_CHUNK_PAYLOAD, SNAPSHOT_HEADER_LEN};
 use crate::network::snapshot::WorldSnapshot;
+use crate::network::snapshot_codec::{SnapshotDecoder, SnapshotEncoder};
 use crate::render::font::GameFonts;
 use crate::render::renderer::render_world;
+use crate::render::sprites::floor_tile_range;
 use crate::render::textures::GameTextures;
-use crate::render::ui::render_ui;
+use crate::render::ui::render_director_ui;
+
+pub(crate) mod audit_io;
+#[cfg(feature = "allocation-profile")]
+pub(crate) mod audit_matrix;
+#[cfg(feature = "allocation-profile")]
+pub(crate) mod audit_timing;
+#[cfg(feature = "allocation-profile")]
+pub(crate) mod audit_training;
 
 #[derive(Clone, Copy)]
 enum MobLayout {
@@ -194,15 +204,13 @@ fn populate_bench_world(
     projectile_count: usize,
     gem_count: usize,
 ) -> World {
-    crate::core::rand::seed(0xBADC_0FFE_E123_4567);
-    let mut world = World::new();
-    world.is_headless = is_headless;
+    let mut world = World::seeded(0xBADC_0FFE_E123_4567, is_headless);
     world.spatial_grid.set_backend(backend);
 
     let center = Vec2::new(MAP_WIDTH * 0.5, MAP_HEIGHT * 0.5);
-    world.boss_pos = center;
-    world.boss_health = Health::new(50_000.0);
-    equip_benchmark_boss(&mut world.boss_inventory);
+    world.bosses[0].boss_pos = center;
+    world.bosses[0].boss_health = Health::new(50_000.0);
+    equip_benchmark_boss(&mut world.bosses[0].boss_inventory);
 
     let mut boss_centers = vec![center];
     for p_idx in 1..boss_count {
@@ -210,7 +218,7 @@ fn populate_bench_world(
         let pos = center + Vec2::new(angle.cos(), angle.sin()) * 420.0;
         let id = (p_idx + 1) as u8;
         world.add_coop_boss(id, pos, format!("Coop-{}", id), p_idx as u8);
-        if let Some(player) = world.coop_bosses.last_mut() {
+        if let Some(player) = world.bosses.others_mut().last_mut() {
             player.boss_health = Health::new(50_000.0);
             equip_benchmark_boss(&mut player.boss_inventory);
         }
@@ -401,14 +409,18 @@ fn run_spatial_microbenchmark() {
             }
 
             let t3 = Instant::now();
-            let mut rsum = 0usize;
+            let mut ray_count = 0usize;
+            let mut checksum = 0usize;
             for &(a, b) in &rays {
-                grid.query_segment_thick(a, b, 30.0, |id| rsum += id & 1 ^ 1);
+                grid.query_segment_thick(a, b, 30.0, |id| {
+                    ray_count += 1;
+                    checksum ^= id;
+                });
             }
-            std::hint::black_box(rsum);
+            std::hint::black_box((ray_count, checksum));
             if iter >= 20 {
                 ray_samples.push(t3.elapsed());
-                ray_cands = rsum;
+                ray_cands = ray_count;
             }
         }
 
@@ -430,145 +442,202 @@ fn run_spatial_microbenchmark() {
     }
 }
 
-struct FullTickPhases {
-    effects_us: Vec<Duration>,
-    movement_us: Vec<Duration>,
-    combat_us: Vec<Duration>,
-    total_us: Vec<Duration>,
+
+fn benchmark_step(world: &mut World, director_model: &crate::ai::models::DirectorModel) {
+    step_match(world, None, |world| {
+        crate::ai::simulation::update_director_policy(world, world.game_time, director_model);
+    }).expect("benchmark world must remain in play for its measurement window");
 }
 
-fn measure_full_tick_scenario(
-    backend: SpatialGridBackend,
-    mob_count: usize,
-    boss_count: usize,
-    layout: MobLayout,
-    is_headless: bool,
-    warmup: usize,
-    samples: usize,
-) -> FullTickPhases {
-    let mut world = populate_bench_world(backend, mob_count, boss_count, layout, is_headless, 160, 180);
+fn workload_fingerprint(world: &World) -> u64 {
+    let mut hash = 0xcbf29ce484222325_u64;
+    let mut mix = |value: u64| {
+        hash = (hash ^ value).wrapping_mul(0x100000001b3);
+    };
+    mix(u64::from(world.simulation_tick));
+    mix(world.bosses[0].boss_health.current.to_bits().into());
+    mix(world.bosses[0].boss_pos.x.to_bits().into());
+    mix(world.bosses[0].boss_pos.y.to_bits().into());
+    mix(world.bosses[0].boss_inventory.current_xp.to_bits().into());
+    for boss in world.bosses.others() {
+        mix(u64::from(boss.id));
+        mix(boss.boss_health.current.to_bits().into());
+        mix(boss.boss_pos.x.to_bits().into());
+        mix(boss.boss_pos.y.to_bits().into());
+        mix(boss.boss_inventory.current_xp.to_bits().into());
+    }
+    mix(world.mobs.len() as u64);
+    for mob in &world.mobs {
+        mix(mob.id as u64);
+        mix(mob.pos.x.to_bits().into());
+        mix(mob.pos.y.to_bits().into());
+        mix(mob.health.current.to_bits().into());
+        mix(mob.status.burn_timer.to_bits().into());
+        mix(mob.status.poison_timer.to_bits().into());
+    }
+    mix(world.projectiles.len() as u64);
+    for projectile in &world.projectiles {
+        mix(projectile.id as u64);
+        mix(projectile.pos.x.to_bits().into());
+        mix(projectile.pos.y.to_bits().into());
+        mix(u64::from(projectile.pierce));
+    }
+    mix(world.gems.len() as u64);
+    for gem in &world.gems {
+        mix(gem.id as u64);
+        mix(gem.xp_value.to_bits().into());
+    }
+    hash
+}
 
-    let mut effects_us = Vec::with_capacity(samples);
-    let mut movement_us = Vec::with_capacity(samples);
-    let mut combat_us = Vec::with_capacity(samples);
-    let mut total_us = Vec::with_capacity(samples);
+fn measure_tick_block(
+    world: &mut World,
+    director_model: &crate::ai::models::DirectorModel,
+    samples: &mut Vec<Duration>,
+) -> u64 {
+    // Start each block from the same seeded scene. Keep the first tick in the sample
+    // because the production cadence can make it the most expensive.
+    for _ in 0..MatchRules::DIRECTOR_DECISION_TICKS {
+        let started = Instant::now();
+        benchmark_step(world, director_model);
+        samples.push(started.elapsed());
+    }
+    workload_fingerprint(world)
+}
 
-    let total_iters = warmup + samples;
-    for iter in 0..total_iters {
-        // Каждые 8 тиков обновляем сцену вне таймера, чтобы число мобов/снарядов
-        // и плотность орды не дрейфовали в процессе замера.
-        if iter > 0 && iter % 8 == 0 {
-            world = populate_bench_world(backend, mob_count, boss_count, layout, is_headless, 160, 180);
-        }
-        // Не даём частицам/тексту накапливаться при is_headless = false.
-        if !is_headless {
-            world.particles.clear();
-            world.floating_texts.clear();
-        }
+#[cfg(feature = "allocation-profile")]
+pub fn run_allocation_profile() {
+    use crate::allocation_profile::{AllocationSample, Phase, measure};
+    const WARMUP_TICKS: usize = 16;
+    const MEASURED_TICKS: usize = 64;
+    println!("Allocations per authoritative tick after {WARMUP_TICKS} warmup ticks ({MEASURED_TICKS} samples)");
+    println!("Counters include worker threads and report requested bytes, including the new size of reallocations");
 
-        let t_total0 = Instant::now();
-
-        let t_eff0 = Instant::now();
-        coop::update_all_boss_effects(&mut world, FIXED_SIM_DT);
-        let d_eff = t_eff0.elapsed();
-
-        let t_mov0 = Instant::now();
-        movement::update_movement(&mut world, FIXED_SIM_DT);
-        let d_mov = t_mov0.elapsed();
-
-        let t_cmb0 = Instant::now();
-        coop::update_coop_boss_environment(&mut world, FIXED_SIM_DT);
-        coop::update_all_boss_combat(&mut world, FIXED_SIM_DT);
-        coop::update_revives(&mut world, FIXED_SIM_DT);
-        let d_cmb = t_cmb0.elapsed();
-
-        let d_tot = t_total0.elapsed();
-
-        if iter >= warmup {
-            effects_us.push(d_eff);
-            movement_us.push(d_mov);
-            combat_us.push(d_cmb);
-            total_us.push(d_tot);
-        }
+    for headless in [false, true] {
+        let (_, sample) = measure(|| std::hint::black_box(World::seeded(0, headless)));
+        let initialization = sample.total();
+        println!("World initialization, headless={headless}: allocations={} reallocations={} bytes={}",
+            initialization.allocations, initialization.reallocations, initialization.requested_bytes);
     }
 
-    FullTickPhases {
-        effects_us,
-        movement_us,
-        combat_us,
-        total_us,
+    fn summarize(samples: &[AllocationSample], column: impl FnMut(&AllocationSample) -> usize) -> (usize, usize) {
+        let mut values: Vec<_> = samples.iter().map(column).collect();
+        values.sort_unstable();
+        (values[(values.len() - 1) / 2], values[((values.len() - 1) * 95).div_ceil(100)])
+    }
+
+    let director_model = crate::ai::models::DirectorModel::default();
+    for (mobs, bosses, headless) in [(1_000, 1, true), (20_000, 1, true), (20_000, 4, true), (20_000, 4, false)] {
+        let mut world = populate_bench_world(DEFAULT_SPATIAL_BACKEND, mobs, bosses,
+            MobLayout::DenseHorde, headless, 160, 180);
+        for _ in 0..WARMUP_TICKS {
+            benchmark_step(&mut world, &director_model);
+        }
+        let samples: Vec<_> = (0..MEASURED_TICKS)
+            .map(|_| measure(|| benchmark_step(&mut world, &director_model)).1)
+            .collect();
+        let counts = summarize(&samples, |sample| sample.total().allocations);
+        let reallocs = summarize(&samples, |sample| sample.total().reallocations);
+        let bytes = summarize(&samples, |sample| sample.total().requested_bytes);
+        println!("mobs={mobs} bosses={bosses} headless={headless} | allocations={}/{} reallocations={}/{} bytes={}/{} (p50/p95)",
+            counts.0, counts.1, reallocs.0, reallocs.1, bytes.0, bytes.1);
+        for (phase, name) in [(Phase::Decisions, "decisions"), (Phase::Skills, "skills"),
+            (Phase::Movement, "movement"), (Phase::Combat, "combat"), (Phase::Revives, "revives")]
+        {
+            let bytes = summarize(&samples, |sample| sample.phase(phase).requested_bytes);
+            println!("  {name}: {}/{} B (p50/p95)", bytes.0, bytes.1);
+        }
+
+        if mobs == 20_000 && bosses == 4 && !headless {
+            let build = || WorldSnapshot::from_frame_for(&world.replication_frame(), world.simulation_tick, Some(1));
+            let build_samples: Vec<_> = (0..16).map(|_| measure(|| std::hint::black_box(build())).1).collect();
+            let snapshot = build();
+            let mut encoder = SnapshotEncoder::default();
+            let mut decoder = SnapshotDecoder::default();
+            decoder.decode(encoder.encode(&snapshot).unwrap()).unwrap();
+            let encode_samples: Vec<_> = (0..16).map(|_| measure(|| {
+                std::hint::black_box(encoder.encode(&snapshot).unwrap());
+            }).1).collect();
+            let payload = encoder.encode(&snapshot).unwrap();
+            let decode_samples: Vec<_> = (0..16).map(|_| {
+                measure(|| std::hint::black_box(decoder.decode(payload).unwrap())).1
+            }).collect();
+            for (name, samples) in [("snapshot build", build_samples), ("snapshot encode", encode_samples),
+                ("snapshot decode", decode_samples)]
+            {
+                let bytes = summarize(&samples, |sample| sample.total().requested_bytes);
+                let counts = summarize(&samples, |sample| sample.total().allocations);
+                println!("  {name}: {}/{} allocations, {}/{} B (p50/p95 per snapshot)",
+                    counts.0, counts.1, bytes.0, bytes.1);
+            }
+        }
     }
 }
 
 fn run_full_tick_matrix() {
-    println!("\n[2] FULL 20 Hz TICK BENCHMARK (Effects + Crowd + 2xRebuild + MicroSep + Swept Projectiles + Combat)");
-    let cases: &[(usize, usize, MobLayout, bool, usize, usize)] = &[
-        (0, 1, MobLayout::Scattered, true, 15, 60),
-        (1_000, 1, MobLayout::Scattered, true, 15, 80),
-        (1_000, 1, MobLayout::DenseHorde, true, 15, 80),
-        (5_000, 1, MobLayout::Scattered, true, 15, 80),
-        (5_000, 1, MobLayout::DenseHorde, true, 15, 80),
-        (20_000, 1, MobLayout::Scattered, true, 12, 64),
-        (20_000, 1, MobLayout::DenseHorde, true, 12, 64),
-        (20_000, 4, MobLayout::DenseHorde, true, 12, 64),
-        // Режим runtime Rayon (par_iter_mut) для 20k орды:
-        (20_000, 1, MobLayout::DenseHorde, false, 12, 64),
-        (20_000, 4, MobLayout::DenseHorde, false, 12, 64),
+    println!("\n[2] AUTHORITATIVE 20 Hz TICK | seeded scene, Director decision cadence included");
+    let cases = [
+        (0, 1, MobLayout::Scattered, true),
+        (1_000, 1, MobLayout::Scattered, true),
+        (1_000, 1, MobLayout::DenseHorde, true),
+        (5_000, 1, MobLayout::Scattered, true),
+        (5_000, 1, MobLayout::DenseHorde, true),
+        (20_000, 1, MobLayout::Scattered, true),
+        (20_000, 1, MobLayout::DenseHorde, true),
+        (20_000, 4, MobLayout::DenseHorde, true),
+        (20_000, 1, MobLayout::DenseHorde, false),
+        (20_000, 4, MobLayout::DenseHorde, false),
     ];
+    let backends = [
+        SpatialGridBackend::HashedLinked,
+        SpatialGridBackend::DenseLinked,
+        SpatialGridBackend::DenseCsr,
+    ];
+    const TIMED_BLOCKS: usize = 9;
 
-    for &(mobs, bosses, layout, headless, warmup, samples) in cases {
-        let mode_str = if headless { "seq(headless)" } else { "par(runtime) " };
-        println!(
-            "\n  Scenario: mobs={:<5} bosses={} layout={:<10} {}",
-            mobs,
-            bosses,
-            layout.label(),
-            mode_str
-        );
-        for backend in [
-            SpatialGridBackend::HashedLinked,
-            SpatialGridBackend::DenseLinked,
-            SpatialGridBackend::DenseCsr,
-        ] {
-            let mut res = measure_full_tick_scenario(backend, mobs, bosses, layout, headless, warmup, samples);
-            let (eff_50, eff_95, _) = summarize_us(&mut res.effects_us);
-            let (mov_50, mov_95, _) = summarize_us(&mut res.movement_us);
-            let (cmb_50, cmb_95, _) = summarize_us(&mut res.combat_us);
-            let (tot_50, tot_95, tot_99) = summarize_us(&mut res.total_us);
+    crate::core::rand::seed(0xBADC_0FFE);
+    let director_model = crate::ai::models::DirectorModel::default();
+    for (mobs, bosses, layout, headless) in cases {
+        let mode = if headless { "headless" } else { "runtime Rayon" };
+        println!("\n  Scenario: initial mobs={mobs:<5} bosses={bosses} layout={:<10} {mode}", layout.label());
+
+        let mut samples: [Vec<Duration>; 3] =
+            std::array::from_fn(|_| Vec::with_capacity(TIMED_BLOCKS * MatchRules::DIRECTOR_DECISION_TICKS as usize));
+        let mut first_fingerprints = [0_u64; 3];
+        let mut reproducible = [true; 3];
+
+        for block in 0..=TIMED_BLOCKS {
+            for offset in 0..backends.len() {
+                // Rotate order between blocks to reduce timer and thermal bias.
+                let index = (block + offset) % backends.len();
+                let mut world = populate_bench_world(backends[index], mobs, bosses, layout, headless, 160, 180);
+                let fingerprint = measure_tick_block(&mut world, &director_model, &mut samples[index]);
+                if block == 0 {
+                    samples[index].clear();
+                    first_fingerprints[index] = fingerprint;
+                } else {
+                    reproducible[index] &= fingerprint == first_fingerprints[index];
+                }
+            }
+        }
+
+        for (index, backend) in backends.iter().enumerate() {
+            let (p50, p95, p99) = summarize_us(&mut samples[index]);
+            let fingerprint = first_fingerprints[index];
             println!(
-                "    {:<12} | TOTAL p50={:7.1}us p95={:7.1}us p99={:7.1}us | eff={:6.1}/{:6.1} mov={:6.1}/{:6.1} cmb={:6.1}/{:6.1}",
-                format!("{:?}", backend),
-                tot_50, tot_95, tot_99,
-                eff_50, eff_95,
-                mov_50, mov_95,
-                cmb_50, cmb_95
+                "    {backend:<12?} | p50={p50:7.1}us p95={p95:7.1}us p99={p99:7.1}us | state={fingerprint:016x} repeatable={}",
+                reproducible[index]
             );
         }
+        println!("    DenseLinked and DenseCsr same sampled state: {}", first_fingerprints[1] == first_fingerprints[2]);
     }
-}
-
-fn estimate_compact_binary_snapshot_bytes(snap: &WorldSnapshot) -> usize {
-    // Оценка плотного квантованного бинарного DTO без имен JSON-полей:
-    // header(16) + per_boss(40 + skills*4) + director(24) + mob(16: u32 id, i16x2 pos, i16x2 vel, f32 hp/max или u16*2, status/flags/tier 4B)
-    // + proj(18) + gem(10) + structure(24) + acid(14) + bh(20)
-    let mut bytes = 16usize;
-    for b in &snap.bosses {
-        bytes += 48 + b.inventory.weapons.len() * 6 + b.inventory.passives.len() * 2;
-    }
-    if snap.director.is_some() {
-        bytes += 24;
-    }
-    bytes += snap.mobs.len() * 16;
-    bytes += snap.projectiles.len() * 18;
-    bytes += snap.gems.len() * 10;
-    bytes += snap.structures.len() * 24;
-    bytes += snap.acid_pools.len() * 14;
-    bytes += snap.black_holes.len() * 20;
-    bytes
 }
 
 fn run_network_traffic_benchmark() {
-    println!("\n[3] NETWORK REPLICATION & TRAFFIC PROFILE (Real active WorldSnapshot + JSON + zlib + UDP Chunks)");
+    use flate2::read::ZlibDecoder;
+    use std::io::Read;
+
+    println!("\n[3] REPLICATION | per-recipient Postcard + zlib vs former JSON + zlib");
     let scenarios: &[(usize, usize, usize, usize, &str)] = &[
         (0, 1, 0, 0, "Idle 0 mobs, 1 boss"),
         (100, 1, 24, 30, "Early 100 mobs, 1 boss, combat"),
@@ -579,8 +648,8 @@ fn run_network_traffic_benchmark() {
     ];
 
     for &(mobs, bosses, projs, gems, label) in scenarios {
-        let mut world = populate_bench_world(
-            SpatialGridBackend::DenseLinked,
+        let world = populate_bench_world(
+            DEFAULT_SPATIAL_BACKEND,
             mobs,
             bosses,
             MobLayout::DenseHorde,
@@ -588,20 +657,26 @@ fn run_network_traffic_benchmark() {
             projs,
             gems,
         );
-        // Для теста разнесённых vs кучных: один замер при плотной группе (Ring-BFS).
         let mut t_from = Vec::with_capacity(60);
         let mut t_json = Vec::with_capacity(60);
         let mut t_zlib = Vec::with_capacity(60);
-        let mut t_decode = Vec::with_capacity(60);
+        let mut t_json_decode = Vec::with_capacity(60);
+        let mut t_binary_encode = Vec::with_capacity(60);
+        let mut t_binary_decode = Vec::with_capacity(60);
 
         let mut json_bytes = 0usize;
         let mut zlib_bytes = 0usize;
-        let mut compact_est = 0usize;
         let mut mob_cap = 0usize;
+        let mut wire_per_recipient = vec![0; bosses];
+        let mut json_wire_per_recipient = vec![0; bosses];
+        let mut encoder = SnapshotEncoder::default();
+        let mut decoder = SnapshotDecoder::default();
+        let mut compressed_binary_bytes = 0;
 
         for iter in 0..70 {
+            let recipient = iter % bosses;
             let t0 = Instant::now();
-            let snap = WorldSnapshot::from_world(&world, iter as u32 + 1);
+            let snap = WorldSnapshot::from_frame_for(&world.replication_frame(), iter as u32 + 1, Some(recipient as u8 + 1));
             let d_from = t0.elapsed();
 
             let t1 = Instant::now();
@@ -615,67 +690,199 @@ fn run_network_traffic_benchmark() {
             let d_zlib = t2.elapsed();
 
             let t3 = Instant::now();
-            let decoded = decode_snapshot_payload(&compressed).expect("valid snapshot");
+            let mut raw_json = Vec::new();
+            ZlibDecoder::new(&*compressed).read_to_end(&mut raw_json).unwrap();
+            let json_snapshot: WorldSnapshot = serde_json::from_slice(&raw_json).unwrap();
+            std::hint::black_box(&json_snapshot);
+            let d_json_decode = t3.elapsed();
+
+            let t4 = Instant::now();
+            let compressed_binary = encoder.encode(&snap).expect("encode binary snapshot");
+            let d_bin_encode = t4.elapsed();
+            let t5 = Instant::now();
+            let decoded = decoder.decode(compressed_binary).expect("valid binary snapshot");
             std::hint::black_box(&decoded);
-            let d_dec = t3.elapsed();
+            let d_bin_decode = t5.elapsed();
 
             if iter >= 10 {
                 t_from.push(d_from);
                 t_json.push(d_json);
                 t_zlib.push(d_zlib);
-                t_decode.push(d_dec);
+                t_json_decode.push(d_json_decode);
+                t_binary_encode.push(d_bin_encode);
+                t_binary_decode.push(d_bin_decode);
                 json_bytes = json.len();
                 zlib_bytes = compressed.len();
-                compact_est = estimate_compact_binary_snapshot_bytes(&snap);
                 mob_cap = snap.mobs.len();
+                let wire_bytes = |len: usize| len + len.div_ceil(SNAPSHOT_CHUNK_PAYLOAD) * SNAPSHOT_HEADER_LEN;
+                compressed_binary_bytes = compressed_binary.len();
+                wire_per_recipient[recipient] = wire_bytes(compressed_binary_bytes);
+                json_wire_per_recipient[recipient] = wire_bytes(zlib_bytes);
             }
-            let _ = &mut world;
         }
 
-        let chunks = zlib_bytes.div_ceil(SNAPSHOT_CHUNK_PAYLOAD).max(1);
-        let wire_per_snap = zlib_bytes + chunks * 12; // AVS1 12B заголовок
-        let guest_kbps_10hz = (wire_per_snap * 10) as f64 / 1024.0;
-        let guest_kbps_20hz = (wire_per_snap * 20) as f64 / 1024.0;
-        let guests = (bosses.saturating_sub(1)).max(1);
-        let host_mbps_10hz = (wire_per_snap * 10 * guests * 8) as f64 / 1_000_000.0;
-        let host_mbps_20hz = (wire_per_snap * 20 * guests * 8) as f64 / 1_000_000.0;
+        let chunks = compressed_binary_bytes.div_ceil(SNAPSHOT_CHUNK_PAYLOAD);
+        let max_guest_kib = wire_per_recipient.iter().copied().max().unwrap_or(0) as f64 * 10.0 / 1024.0;
+        let director_host_mbps = wire_per_recipient.iter().sum::<usize>() as f64 * 80.0 / 1_000_000.0;
+        let boss_host_mbps = wire_per_recipient.iter().skip(1).sum::<usize>() as f64 * 80.0 / 1_000_000.0;
 
         let (f50, f95, _) = summarize_us(&mut t_from);
         let (j50, _, _) = summarize_us(&mut t_json);
         let (z50, _, _) = summarize_us(&mut t_zlib);
-        let (d50, _, _) = summarize_us(&mut t_decode);
+        let (d50, _, _) = summarize_us(&mut t_json_decode);
+        let (bin_encode50, _, _) = summarize_us(&mut t_binary_encode);
+        let (bin_decode50, _, _) = summarize_us(&mut t_binary_decode);
 
         println!("  {:<38} | snap_mobs={:<3}", label, mob_cap);
         println!(
-            "    sizes: raw_json={:>7}B -> zlib={:>6}B (ratio {:.2}x, chunks={:>2}, ~binary_est={}B)",
-            json_bytes,
-            zlib_bytes,
-            json_bytes as f64 / zlib_bytes.max(1) as f64,
-            chunks,
-            compact_est
+            "    last recipient: JSON={json_bytes}B -> zlib={zlib_bytes}B | Postcard={}B -> zlib={}B, fragments={chunks}",
+            encoder.raw_len(), compressed_binary_bytes
         );
         println!(
-            "    cpu(p50): build={:5.1}us(p95={:5.1}) json={:5.1}us zlib={:5.1}us decode+parse={:6.1}us",
-            f50, f95, j50, z50, d50
+            "    CPU p50: build={f50:.1}us (p95={f95:.1}) | JSON encode+zlib={:.1}us decode={d50:.1}us | Postcard encode+zlib={bin_encode50:.1}us decode={bin_decode50:.1}us",
+            j50 + z50
         );
         println!(
-            "    net: 10Hz/guest={:6.1} KB/s (host x{}={:.2} Mbps) | 20Hz/guest={:6.1} KB/s (host x{}={:.2} Mbps) | P_loss1%={:.1}%",
-            guest_kbps_10hz,
-            guests,
-            host_mbps_10hz,
-            guest_kbps_20hz,
-            guests,
-            host_mbps_20hz,
+            "    10 Hz application payload: max={max_guest_kib:.1} KiB/s per guest | Director host ({bosses} guests)={director_host_mbps:.2} Mbit/s | Boss host ({} guests)={boss_host_mbps:.2} Mbit/s | P(complete), 1% independent loss={:.1}%",
+            bosses - 1,
             0.99f64.powi(chunks as i32) * 100.0
         );
+        let prior_mbps = json_wire_per_recipient.iter().sum::<usize>() as f64 * 80.0 / 1_000_000.0;
+        println!("    Former JSON application payload for Director host: {prior_mbps:.2} Mbit/s");
     }
 }
 
-/// Профилировщик живого игрового кадра CPU + GPU (через реальное окно Macroquad) при нескольких уровнях зума и плотности.
+#[cfg(all(target_os = "windows", target_pointer_width = "64"))]
+mod gpu_profile {
+    use std::ffi::CStr;
+    use std::time::Duration;
+
+    use macroquad::window::get_internal_gl;
+    use macroquad::window::miniquad::{Backend, gl::*};
+
+    const QUERY_POOL_SIZE: usize = 4;
+
+    pub(super) struct Timer {
+        queries: [u32; QUERY_POOL_SIZE],
+        pending: [bool; QUERY_POOL_SIZE],
+        active: bool,
+    }
+
+    fn gl_string(name: u32) -> String {
+        // The string belongs to the current context. Copy it before returning.
+        let value = unsafe { glGetString(name) };
+        if value.is_null() {
+            return String::new();
+        }
+        unsafe { CStr::from_ptr(value.cast()) }.to_string_lossy().into_owned()
+    }
+
+    fn has_timer_query_extension(version: Option<(u32, u32)>) -> bool {
+        if version.is_some_and(|version| version >= (3, 0)) {
+            // Forward-compatible desktop contexts require indexed queries.
+            // glGetString(GL_EXTENSIONS) is not a valid query in these contexts.
+            let mut count = 0;
+            unsafe { glGetIntegerv(GL_NUM_EXTENSIONS, &mut count) };
+            return (0..count).any(|index| {
+                let name = unsafe { glGetStringi(GL_EXTENSIONS, index as u32) };
+                !name.is_null() && unsafe { CStr::from_ptr(name.cast()) } == c"GL_ARB_timer_query"
+            });
+        }
+        gl_string(GL_EXTENSIONS).split_whitespace().any(|name| name == "GL_ARB_timer_query")
+    }
+
+    impl Timer {
+        pub fn new() -> Option<Self> {
+            // A live Macroquad window owns the current context on this thread.
+            let info = unsafe { get_internal_gl().quad_context.info() };
+            if info.backend != Backend::OpenGl {
+                return None;
+            }
+            let version = info.gl_version_string.split_whitespace().find_map(|word| {
+                let mut parts = word.split('.');
+                Some((parts.next()?.parse::<u32>().ok()?, parts.next()?.parse::<u32>().ok()?))
+            });
+            if version.is_none_or(|version| version < (3, 3)) && !has_timer_query_extension(version) {
+                println!("    OpenGL {} | {} | elapsed queries unavailable (GL_ARB_timer_query not advertised)", info.gl_version_string, gl_string(GL_VENDOR));
+                return None;
+            }
+
+            let mut queries = [0; QUERY_POOL_SIZE];
+            // OpenGL 3.3 and GL_ARB_timer_query expose 64-bit elapsed queries.
+            unsafe { glGenQueries(queries.len() as i32, queries.as_mut_ptr()) };
+            Some(Self { queries, pending: [false; QUERY_POOL_SIZE], active: false })
+        }
+
+        pub fn begin(&mut self) {
+            if let Some(index) = self.pending.iter().position(|pending| !pending) {
+                unsafe { glBeginQuery(GL_TIME_ELAPSED, self.queries[index]) };
+                self.active = true;
+                self.pending[index] = true;
+            }
+        }
+
+        pub fn end(&mut self) {
+            if std::mem::take(&mut self.active) {
+                unsafe { glEndQuery(GL_TIME_ELAPSED) };
+            }
+        }
+
+        pub fn collect(&mut self, samples: &mut Vec<Duration>) {
+            for (query, pending) in self.queries.iter().zip(&mut self.pending) {
+                if *pending {
+                    let mut available = 0;
+                    unsafe { glGetQueryObjectiv(*query, GL_QUERY_RESULT_AVAILABLE, &mut available) };
+                    if available != 0 {
+                        let mut nanoseconds = 0;
+                        unsafe { glGetQueryObjectui64v(*query, GL_QUERY_RESULT, &mut nanoseconds) };
+                        if nanoseconds != 0 {
+                            samples.push(Duration::from_nanos(nanoseconds));
+                        }
+                        *pending = false;
+                    }
+                }
+            }
+        }
+    }
+
+    impl Drop for Timer {
+        fn drop(&mut self) {
+            self.end();
+            unsafe { glDeleteQueries(self.queries.len() as i32, self.queries.as_ptr()) };
+        }
+    }
+}
+
+#[cfg(not(all(target_os = "windows", target_pointer_width = "64")))]
+mod gpu_profile {
+    use std::time::Duration;
+
+    pub(super) enum Timer {}
+
+    impl Timer {
+        pub fn new() -> Option<Self> { None }
+        pub fn begin(&mut self) {}
+        pub fn end(&mut self) {}
+        pub fn collect(&mut self, _samples: &mut Vec<Duration>) {}
+    }
+}
+
+/// Профиль симуляции, подготовки геометрии, отправки команд GPU и показа кадра.
 pub async fn run_live_frame_profile(fonts: &GameFonts, textures: &GameTextures) {
+    let args: Vec<_> = std::env::args().collect();
+    let only_wide = args.iter().any(|arg| arg == "--profile-wide");
+    let show_hud = !args.iter().any(|arg| arg == "--profile-no-hud");
+    let show_minimap = show_hud && !args.iter().any(|arg| arg == "--profile-no-minimap");
     println!("==========================================================================");
-    println!(" STEP 4 LIVE FRAME PROFILE (CPU Sim + RenderWorld + UI + GL/Present)");
+    println!(" LIVE FRAME PROFILE | grid={DEFAULT_SPATIAL_BACKEND:?} HUD={show_hud} minimap={show_minimap}");
+    let graphics = unsafe { get_internal_gl().quad_context.info() };
+    println!(
+        " backend={:?} version={} viewport={:.0}x{:.0}",
+        graphics.backend, graphics.gl_version_string, screen_width(), screen_height()
+    );
     println!("==========================================================================");
+    crate::core::rand::seed(0xBADC_0FFE);
+    let director_model = crate::ai::models::DirectorModel::default();
 
     let cases: &[(usize, f32, MobLayout, &str)] = &[
         (0, 0.95, MobLayout::Scattered, "0 mobs, zoom 0.95"),
@@ -688,8 +895,12 @@ pub async fn run_live_frame_profile(fonts: &GameFonts, textures: &GameTextures) 
     ];
 
     for &(mob_count, cam_zoom, layout, label) in cases {
+        if only_wide && cam_zoom != 0.25 {
+            continue;
+        }
+        println!("  Running {label}");
         let mut world = populate_bench_world(
-            SpatialGridBackend::DenseLinked,
+            DEFAULT_SPATIAL_BACKEND,
             mob_count,
             1,
             layout,
@@ -697,14 +908,23 @@ pub async fn run_live_frame_profile(fonts: &GameFonts, textures: &GameTextures) 
             160,
             240,
         );
-        let mut clock = GameClock::new();
-        let cam_pos = world.boss_pos;
+        let mut clock = GameClock::from_world(&world);
+        let cam_pos = world.bosses[0].boss_pos;
 
         let mut sim_samples = Vec::new();
         let mut rworld_samples = Vec::with_capacity(40);
         let mut rui_samples = Vec::with_capacity(40);
+        let mut submit_samples = Vec::with_capacity(40);
+        let mut world_gpu_samples = Vec::with_capacity(40);
+        let mut hud_gpu_samples = Vec::with_capacity(40);
         let mut present_samples = Vec::with_capacity(40);
         let mut total_samples = Vec::with_capacity(40);
+        let mut world_gpu_timer = gpu_profile::Timer::new();
+        let mut hud_gpu_timer = if show_hud && world_gpu_timer.is_some() {
+            gpu_profile::Timer::new()
+        } else {
+            None
+        };
 
         let mut last_vis_mobs = 0usize;
         let mut last_vis_projs = 0usize;
@@ -712,59 +932,74 @@ pub async fn run_live_frame_profile(fonts: &GameFonts, textures: &GameTextures) 
         let mut last_vis_tiles = 0usize;
 
         for frame in 0..50 {
-            world.particles.clear();
-            world.floating_texts.clear();
+            world.clear_transient_visuals();
 
             let t_frame0 = Instant::now();
 
             // Симуляция на каждый 3-й кадр (имитация 20 Гц шага на ~60 Гц рендере)
             if frame % 3 == 0 {
                 let t_s0 = Instant::now();
-                clock.tick(FIXED_SIM_DT);
-                coop::update_all_boss_effects(&mut world, FIXED_SIM_DT);
-                movement::update_movement(&mut world, FIXED_SIM_DT);
-                coop::update_coop_boss_environment(&mut world, FIXED_SIM_DT);
-                coop::update_all_boss_combat(&mut world, FIXED_SIM_DT);
-                coop::update_revives(&mut world, FIXED_SIM_DT);
+                benchmark_step(&mut world, &director_model);
+                clock.sync(&world);
                 if frame >= 10 {
                     sim_samples.push(t_s0.elapsed());
                 }
             }
 
-            let screen_w = screen_width().max(1280.0);
-            let screen_h = screen_height().max(720.0);
+            let screen_w = screen_width().max(1.0);
+            let screen_h = screen_height().max(1.0);
             let zoom_clamped = cam_zoom.max(0.15);
             let half_w = (screen_w / (2.0 * zoom_clamped)) + 90.0;
             let half_h = (screen_h / (2.0 * zoom_clamped)) + 90.0;
 
-            let t_rw0 = Instant::now();
             let world_cam = Camera2D {
                 target: cam_pos,
                 zoom: Vec2::new(cam_zoom / (screen_w / 2.0), cam_zoom / (screen_h / 2.0)),
                 ..Default::default()
             };
             set_camera(&world_cam);
-            render_world(&world, fonts, textures, cam_pos, cam_zoom);
+            clear_background(BLACK);
+            let t_rw0 = Instant::now();
+            let frame_view = world.render_frame();
+            render_world(&frame_view, fonts, textures, cam_pos, cam_zoom);
             let d_rw = t_rw0.elapsed();
 
-            let t_ui0 = Instant::now();
+            // set_default_camera flushes the geometry recorded with the world camera.
+            let world_submit_started = Instant::now();
+            if frame >= 10 && let Some(timer) = &mut world_gpu_timer {
+                timer.begin();
+            }
             set_default_camera();
-            let _ui = render_ui(
-                &world,
-                &clock,
-                fonts,
-                cam_pos,
-                cam_zoom,
-                textures,
-                true,
-                "Profile Track",
-            );
+            if let Some(timer) = &mut world_gpu_timer {
+                timer.end();
+            }
+            let world_submit = world_submit_started.elapsed();
+            let t_ui0 = Instant::now();
+            if show_hud {
+                render_director_ui(&frame_view, &clock, fonts, cam_pos, cam_zoom, textures, true, "Profile Track", show_minimap);
+            }
             let d_ui = t_ui0.elapsed();
 
+            let ui_submit_started = Instant::now();
+            // Flush while the GPU query is active and keep present/vsync separate.
+            if frame >= 10 && let Some(timer) = &mut hud_gpu_timer {
+                timer.begin();
+            }
+            unsafe { get_internal_gl().flush() };
+            let cpu_submit = world_submit + ui_submit_started.elapsed();
+            if let Some(timer) = &mut hud_gpu_timer {
+                timer.end();
+            }
             let t_gl0 = Instant::now();
             next_frame().await;
             let d_gl = t_gl0.elapsed();
             let d_tot = t_frame0.elapsed();
+            if let Some(timer) = &mut world_gpu_timer {
+                timer.collect(&mut world_gpu_samples);
+            }
+            if let Some(timer) = &mut hud_gpu_timer {
+                timer.collect(&mut hud_gpu_samples);
+            }
 
             if frame == 49 {
                 let in_rect = |p: Vec2, pad: f32| {
@@ -774,18 +1009,15 @@ pub async fn run_live_frame_profile(fonts: &GameFonts, textures: &GameTextures) 
                 last_vis_mobs = world.mobs.iter().filter(|m| in_rect(m.pos, m.radius + 15.0)).count();
                 last_vis_projs = world.projectiles.iter().filter(|p| in_rect(p.pos, p.radius + 15.0)).count();
                 last_vis_gems = world.gems.iter().filter(|g| in_rect(g.pos, 35.0)).count();
-                let tiles_x = (((cam_pos.x + half_w).min(MAP_WIDTH) / 100.0).ceil()
-                    - ((cam_pos.x - half_w).max(0.0) / 100.0).floor())
-                    .max(0.0) as usize;
-                let tiles_y = (((cam_pos.y + half_h).min(MAP_HEIGHT) / 100.0).ceil()
-                    - ((cam_pos.y - half_h).max(0.0) / 100.0).floor())
-                    .max(0.0) as usize;
+                let tiles_x = floor_tile_range(cam_pos.x - half_w, cam_pos.x + half_w, MAP_WIDTH).len();
+                let tiles_y = floor_tile_range(cam_pos.y - half_h, cam_pos.y + half_h, MAP_HEIGHT).len();
                 last_vis_tiles = tiles_x * tiles_y;
             }
 
             if frame >= 10 {
                 rworld_samples.push(d_rw);
                 rui_samples.push(d_ui);
+                submit_samples.push(cpu_submit);
                 present_samples.push(d_gl);
                 total_samples.push(d_tot);
             }
@@ -794,17 +1026,30 @@ pub async fn run_live_frame_profile(fonts: &GameFonts, textures: &GameTextures) 
         let (s50, s95, _) = summarize_us(&mut sim_samples);
         let (rw50, rw95, _) = summarize_us(&mut rworld_samples);
         let (ui50, ui95, _) = summarize_us(&mut rui_samples);
+        let (sub50, sub95, _) = summarize_us(&mut submit_samples);
         let (gl50, gl95, _) = summarize_us(&mut present_samples);
         let (t50, t95, _) = summarize_us(&mut total_samples);
 
         println!("  {:<30} | visible: mobs={:<5} projs={:<3} gems={:<3} floor_tiles={:<5}", label, last_vis_mobs, last_vis_projs, last_vis_gems, last_vis_tiles);
         println!(
-            "    ms(p50/p95): total={:.2}/{:.2}ms (~{:.0} FPS) | sim20Hz={:.2}/{:.2} | render_world={:.2}/{:.2} | render_ui={:.2}/{:.2} | next_frame(GL/vsync)={:.2}/{:.2}",
+            "    ms(p50/p95): frame={:.2}/{:.2} (~{:.0} FPS) | sim={:.2}/{:.2} | world geometry={:.2}/{:.2} | UI geometry={:.2}/{:.2} | CPU submit={:.2}/{:.2} | present wait={:.2}/{:.2}",
             t50 / 1000.0, t95 / 1000.0, 1_000_000.0 / t50.max(1.0),
             s50 / 1000.0, s95 / 1000.0,
             rw50 / 1000.0, rw95 / 1000.0,
             ui50 / 1000.0, ui95 / 1000.0,
+            sub50 / 1000.0, sub95 / 1000.0,
             gl50 / 1000.0, gl95 / 1000.0
         );
+        for (pass, samples) in [("world", &mut world_gpu_samples), ("HUD", &mut hud_gpu_samples)] {
+            if pass == "HUD" && !show_hud {
+                continue;
+            }
+            if samples.is_empty() {
+                println!("    GPU elapsed query ({pass}): no valid samples");
+            } else {
+                let (gpu50, gpu95, _) = summarize_us(samples);
+                println!("    GPU elapsed query ({pass}) p50/p95: {:.2}/{:.2} ms ({} samples)", gpu50 / 1000.0, gpu95 / 1000.0, samples.len());
+            }
+        }
     }
 }

@@ -1,0 +1,329 @@
+use super::*;
+use crate::ecs::world::{MobEntity, ProjectileEntity, SoulGemEntity};
+use crate::ecs::components::combat::{DamageType, Faction};
+use crate::network::driver::NetworkDriver;
+use macroquad::prelude::Vec2;
+
+const FRAME_MS: u32 = 10;
+const OUTAGE_START: u32 = 5_000;
+const OUTAGE_END: u32 = 17_500;
+const END_MS: u32 = 24_000;
+
+struct InFlight {
+    deliver_at: u32,
+    destination: SocketAddr,
+    payload: Vec<u8>,
+}
+
+struct TestRoute {
+    socket: UdpSocket,
+    server: SocketAddr,
+    guest: SocketAddr,
+    incoming: Vec<InFlight>,
+    rng: fastrand::Rng,
+    parity_rng: fastrand::Rng,
+    loss: u32,
+    outage: bool,
+    sent: u32,
+    regular_sent: u32,
+    parity_sent: u32,
+    lost: u32,
+    server_bytes: usize,
+    peak_pending: usize,
+}
+
+impl TestRoute {
+    fn new(socket: UdpSocket, server: SocketAddr, guest: SocketAddr, loss: u32, seed: u64) -> Self {
+        Self { socket, server, guest, incoming: Vec::new(), rng: fastrand::Rng::with_seed(seed),
+            parity_rng: fastrand::Rng::with_seed(seed ^ 0x6A9512F3), loss, outage: false,
+            sent: 0, regular_sent: 0, parity_sent: 0, lost: 0, server_bytes: 0, peak_pending: 0 }
+    }
+
+    fn deliver(&mut self, elapsed: u32) {
+        self.incoming.retain(|packet| {
+            if packet.deliver_at <= elapsed {
+                if !self.outage {
+                    self.socket.send_to(&packet.payload, packet.destination).unwrap();
+                }
+                false
+            } else {
+                true
+            }
+        });
+    }
+
+    fn receive(&mut self, elapsed: u32) {
+        let mut buffer = [0; MAX_DATAGRAM + 1];
+        loop {
+            let (len, sender) = match self.socket.recv_from(&mut buffer) {
+                Ok(result) => result,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(error) => panic!("proxy receive: {error}"),
+            };
+            assert!(len <= MAX_DATAGRAM);
+            let destination = if sender == self.server {
+                self.server_bytes += len;
+                self.guest
+            } else {
+                assert_eq!(sender, self.guest);
+                self.server
+            };
+            self.sent += 1;
+            let is_parity = len >= HEADER_LEN && buffer.starts_with(&SNAPSHOT_MAGIC)
+                && buffer[28..30] >= buffer[30..32];
+            // Optional parity has its own random stream and leaves the regular packet schedule intact.
+            let (rng, position) = if is_parity {
+                self.parity_sent += 1;
+                (&mut self.parity_rng, self.parity_sent)
+            } else {
+                self.regular_sent += 1;
+                (&mut self.rng, self.regular_sent)
+            };
+            if self.outage || rng.u32(0..100) < self.loss {
+                self.lost += 1;
+                continue;
+            }
+            // A deliberately broad delay distribution permutes a snapshot's fragments.
+            let delay = 15 + rng.u32(0..31) + if position % 7 == 0 { 25 } else { 0 };
+            self.incoming.push(InFlight {
+                deliver_at: elapsed + delay,
+                destination,
+                payload: buffer[..len].to_vec(),
+            });
+        }
+        self.peak_pending = self.peak_pending.max(self.incoming.len());
+    }
+}
+
+struct Guest {
+    driver: UdpDriver,
+    route: TestRoute,
+    view: World,
+    last_sequence: Option<u32>,
+    last_tick: Option<u32>,
+    snapshots: usize,
+    min_visible: usize,
+    peak_partial: usize,
+    ages: Vec<u32>,
+    stream_ages: Vec<u32>,
+}
+
+fn scenario_world() -> World {
+    let mut world = World::new();
+    world.is_headless = true;
+    let center = world.bosses[0].boss_pos;
+    // Spread varying fractional coordinates, live statuses and health values across a wide horde.
+    let mut rng = fastrand::Rng::with_seed(0x5581);
+    for i in 0..20_000 {
+        let x = (rng.f32() - 0.5) * 7500.0;
+        let y = (rng.f32() - 0.5) * 5200.0;
+        let mut mob = MobEntity::new_test(100 + i, center + Vec2::new(x, y), (1 + i % 18) as u8);
+        mob.health.current *= rng.f32() * 0.8 + 0.2;
+        mob.vel = Vec2::new(rng.f32() * 45.0, rng.f32() * 38.0);
+        world.mobs.push(mob);
+    }
+    for i in 0..350 {
+        let pos = center + Vec2::new(rng.f32() * 2200.0 - 1100.0, rng.f32() * 1800.0 - 900.0);
+        world.gems.push(SoulGemEntity { id: 30_000 + i, pos, xp_value: 1.0 + i as f32, is_magnet: false });
+    }
+    for i in 0..320 {
+        let pos = center + Vec2::new(rng.f32() * 1900.0 - 950.0, rng.f32() * 1500.0 - 750.0);
+        world.projectiles.push(ProjectileEntity {
+            id: 35_000 + i, pos, prev_pos: pos, vel: Vec2::new(rng.f32() * 250.0, rng.f32() * 250.0),
+            damage: 30.0, damage_type: DamageType::Physical, armor_penetration: 0.0,
+            lifetime: 30.0, radius: 3.0, pierce: 1, faction: Faction::Boss,
+            owner_boss_id: Some(1), homing_strength: 0.0, source_weapon: None,
+        });
+    }
+    world.rebuild_spatial_grid();
+    world
+}
+
+fn percentile(values: &mut [u32], quantile: f32) -> u32 {
+    if values.is_empty() { return 0; }
+    values.sort_unstable();
+    values[((values.len() - 1) as f32 * quantile).round() as usize]
+}
+
+fn benchmark_scenario(guest_count: usize, loss: u32, adaptive: bool, parity: bool) {
+    let wall = Instant::now();
+    let base = wall + Duration::from_secs(2);
+    let mut world = scenario_world();
+    let mut host = UdpDriver::host("127.0.0.1:0").unwrap();
+    let SessionMode::Host(server) = &mut host.mode else { unreachable!() };
+    server.adaptive_detail = adaptive;
+    server.snapshot_parity = parity;
+    let host_addr = host.host_local_addr().unwrap();
+    let mut guests: Vec<Guest> = (0..guest_count).map(|i| {
+        let proxy = UdpSocket::bind("127.0.0.1:0").unwrap();
+        proxy.set_nonblocking(true).unwrap();
+        let mut driver = UdpDriver::client(proxy.local_addr().unwrap(), format!("Guest{}", i + 1), 0).unwrap();
+        let SessionMode::Client(client) = &mut driver.mode else { unreachable!() };
+        let socket = match &client.link {
+            Link::Udp(socket) => socket,
+            #[cfg(feature = "iroh-net")]
+            Link::Iroh(_) => panic!("LAN connection must use UDP"),
+        };
+        let local_addr = SocketAddr::from(([127, 0, 0, 1], socket.local_addr().unwrap().port()));
+        let seed = 0xAB25_0A01 + i as u64 + 257 * u64::from(loss);
+        let route = TestRoute::new(proxy, host_addr, local_addr, loss, seed);
+        Guest { driver, route, view: World::new(), last_sequence: None, last_tick: None,
+            snapshots: 0, min_visible: usize::MAX, peak_partial: 0, ages: Vec::new(), stream_ages: Vec::new() }
+    }).collect();
+    let mut start_actions = HashMap::<(u8, u64), u32>::new();
+    let mut awaiting_results = HashMap::<(u8, u64), u32>::new();
+    let mut durations = Vec::new();
+    let mut confirmations = Vec::new();
+    let mut applied_first = HashMap::<u8, u32>::new();
+    let mut disconnected = false;
+    let mut recovery_ms = None;
+    let mut ready_ms = None;
+    let mut before_slot = None;
+    let mut benchmark_failures = Vec::new();
+
+    for elapsed in (0..=END_MS).step_by(FRAME_MS as usize) {
+        let now = base + Duration::from_millis(u64::from(elapsed));
+        let tick = elapsed / 50;
+        world.simulation_tick = tick;
+        world.game_time = tick as f32 * crate::core::time::FIXED_SIM_DT;
+
+        let interrupted_index = guest_count - 1;
+        for (index, guest) in guests.iter_mut().enumerate() {
+            guest.route.outage = index == interrupted_index && (OUTAGE_START..OUTAGE_END).contains(&elapsed);
+            if elapsed == OUTAGE_START && index == interrupted_index {
+                before_slot = guest.driver.assigned_player_id();
+            }
+            guest.route.deliver(elapsed);
+        }
+
+        let SessionMode::Host(server) = &mut host.mode else { unreachable!() };
+        let commands = server.poll(now);
+        for command in commands {
+            match command {
+                Command::RemoteAction { player_id, action_id, action } => {
+                    let Some(issued) = start_actions.remove(&(player_id, action_id)) else {
+                        panic!("action {player_id}/{action_id} delivered twice");
+                    };
+                    let accepted = crate::apply_remote_action(&mut world, player_id, action);
+                    if accepted {
+                        durations.push(elapsed - issued);
+                        applied_first.entry(player_id).or_insert(elapsed);
+                    } else {
+                        benchmark_failures.push((player_id, action_id));
+                    }
+                    host.finish_remote_action(player_id, action_id, accepted);
+                }
+                Command::DisconnectBoss { player_id } => {
+                    if Some(player_id) == before_slot { disconnected = true; }
+                    crate::execute_command(&mut world, Command::DisconnectBoss { player_id });
+                }
+                Command::JoinBoss { player_id, ready: true, .. } if elapsed >= OUTAGE_END && Some(player_id) == before_slot => {
+                    ready_ms.get_or_insert(elapsed - OUTAGE_END);
+                    crate::execute_command(&mut world, command);
+                }
+                command => crate::execute_command(&mut world, command),
+            }
+        }
+
+        let SessionMode::Host(server) = &mut host.mode else { unreachable!() };
+        server.publish(&world.replication_frame(), now);
+
+        for (index, guest) in guests.iter_mut().enumerate() {
+            let SessionMode::Client(client) = &mut guest.driver.mode else { unreachable!() };
+            if client.connected(now) && !guest.route.outage && (1_500..22_000).contains(&elapsed)
+                && (elapsed + index as u32 * 30) % 700 == 0
+            {
+                let id = client.player_id.unwrap();
+                start_actions.insert((id, client.next_action), elapsed);
+                awaiting_results.insert((id, client.next_action), elapsed);
+                client.enqueue_action(PlayerAction::Pause { paused: elapsed / 700 % 2 == 0 });
+            }
+            let in_flight = client.actions.front().map(|action| action.id);
+            client.poll(now);
+            if let (Some(player_id), Some(action_id)) = (client.player_id, in_flight) {
+                if client.actions.front().is_none_or(|action| action.id != action_id) {
+                    let issued = awaiting_results.remove(&(player_id, action_id)).expect("unknown confirmed action");
+                    confirmations.push(elapsed - issued);
+                }
+            }
+            let has_fresh_connection = client.connected(now);
+            guest.peak_partial = guest.peak_partial.max(client.pending_snapshots.len());
+            if let Some(snapshot) = guest.driver.take_snapshot() {
+                let slot = guest.driver.assigned_player_id().unwrap();
+                assert!(guest.last_sequence.is_none_or(|previous| newer_sequence(snapshot.sequence, previous)));
+                assert!(guest.last_tick.is_none_or(|previous| snapshot.simulation_tick >= previous));
+                guest.last_sequence = Some(snapshot.sequence);
+                guest.last_tick = Some(snapshot.simulation_tick);
+                let sequence = snapshot.sequence;
+                if elapsed >= 1_500 {
+                    guest.snapshots += 1;
+                    guest.min_visible = guest.min_visible.min(snapshot.mobs.len());
+                    guest.ages.push(elapsed.saturating_sub(snapshot.simulation_tick * 50));
+                }
+                if index == interrupted_index && elapsed >= OUTAGE_END && recovery_ms.is_none() {
+                    assert_eq!(before_slot, Some(slot));
+                    recovery_ms = Some(elapsed - OUTAGE_END);
+                }
+                crate::network::snapshot::apply_to_world(snapshot, &mut guest.view, slot);
+                guest.driver.confirm_snapshot(sequence);
+            }
+            if elapsed >= 1_500 && !guest.route.outage && has_fresh_connection {
+                if let Some(last_tick) = guest.last_tick {
+                    guest.stream_ages.push(elapsed.saturating_sub(last_tick * 50));
+                }
+            }
+            guest.route.receive(elapsed);
+        }
+    }
+
+    assert!(benchmark_failures.is_empty(), "{benchmark_failures:?}");
+    assert!(start_actions.is_empty(), "actions still pending: {start_actions:?}");
+    assert!(awaiting_results.is_empty(), "action results still pending: {awaiting_results:?}");
+    assert_eq!(applied_first.len(), guest_count);
+    assert!(disconnected, "the interrupted guest did not enter disconnected state");
+    let recovery_count = recovery_ms.expect("the interrupted guest never restored a baseline");
+    assert!(recovery_count <= 2000);
+    let ready_count = ready_ms.expect("the interrupted guest never regained the controls");
+    assert!(ready_count <= 2_500);
+    let mut ages: Vec<_> = guests.iter().flat_map(|guest| guest.ages.iter().copied()).collect();
+    let mut stream_ages: Vec<_> = guests.iter().flat_map(|guest| guest.stream_ages.iter().copied()).collect();
+    let total_bytes: usize = guests.iter().map(|guest| guest.route.server_bytes).sum();
+    let total_sent: u32 = guests.iter().map(|guest| guest.route.sent).sum();
+    let total_lost: u32 = guests.iter().map(|guest| guest.route.lost).sum();
+    let partials = guests.iter().map(|guest| guest.peak_partial).max().unwrap();
+    let pending = guests.iter().map(|guest| guest.route.peak_pending).max().unwrap();
+    let min_visible = guests.iter().map(|guest| guest.min_visible).min().unwrap();
+    assert!(partials <= MAX_PENDING_SNAPSHOTS);
+    println!(
+        "adaptive={adaptive} parity={parity} guests={guest_count} loss={loss}% applied={} action_ms={}/{} result_ms={}/{} decoded_age_ms={}/{} view_age_ms={}/{} snapshots={} min_mobs={} recovery_ms={recovery_count}/{ready_count} host_mbps={:.2} loss_pkts={total_lost}/{total_sent} pending={partials}/{pending} wall_s={:.2}",
+        durations.len(), percentile(&mut durations, 0.50), percentile(&mut durations, 0.95),
+        percentile(&mut confirmations, 0.50), percentile(&mut confirmations, 0.95),
+        percentile(&mut ages, 0.50), percentile(&mut ages, 0.95),
+        percentile(&mut stream_ages, 0.50), percentile(&mut stream_ages, 0.95),
+        guests.iter().map(|guest| guest.snapshots).sum::<usize>(), min_visible,
+        total_bytes as f64 * 8_000.0 / f64::from(END_MS) / 1_000_000.0,
+        wall.elapsed().as_secs_f64()
+    );
+}
+
+#[test]
+#[ignore = "run explicitly to exercise the full network acceptance matrix"]
+fn production_lan_loss_matrix() {
+    for (adaptive, parity) in [(false, false), (true, false), (true, true)] {
+        for guests in [1, 4, 8] {
+            for loss in [1, 3, 5] {
+                benchmark_scenario(guests, loss, adaptive, parity);
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "run explicitly to compare optional parity at eight guests"]
+fn production_lan_parity_sample() {
+    for parity in [false, true] {
+        for loss in [3, 5] {
+            benchmark_scenario(8, loss, true, parity);
+        }
+    }
+}

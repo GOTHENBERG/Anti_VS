@@ -1,0 +1,88 @@
+name: Verify builds
+
+on:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux release and smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          rustc -Vv
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux audio and display dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libgl1 libgl1-mesa-dri libglx-mesa0 libxi6 libxkbcommon0 xvfb xauth
+          pkg-config --modversion alsa
+      - name: Check tracked assets and Rust targets
+        run: |
+          python3 scripts/validate_assets.py
+          cargo check --locked --all-targets
+      - name: Test and build Linux release
+        run: |
+          cargo test --locked --release
+          cargo build --locked --release
+      - name: Verify native linkage and open the game with real assets
+        run: |
+          ldd target/release/Anti_VS | tee "$RUNNER_TEMP/linux-ldd.txt"
+          grep -E 'libasound\.so.*=>' "$RUNNER_TEMP/linux-ldd.txt"
+          if grep -q 'not found' "$RUNNER_TEMP/linux-ldd.txt"; then exit 1; fi
+          alsa_config="$RUNNER_TEMP/linux-asound.conf"
+          printf '%s\n' 'pcm.!default { type null }' > "$alsa_config"
+          timeout 90s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 ALSA_CONFIG_PATH="$alsa_config" \
+            ./target/release/Anti_VS --profile-live --profile-wide 2>&1 | tee "$RUNNER_TEMP/linux-smoke.txt"
+          grep -E '20k horde, zoom 0\.25 \(Wide\).*visible: mobs=[1-9]' "$RUNNER_TEMP/linux-smoke.txt"
+          if grep -q 'panicked at' "$RUNNER_TEMP/linux-smoke.txt"; then exit 1; fi
+      - name: Build Linux LAN-only release
+        run: cargo build --locked --release --no-default-features
+      - name: Save Linux smoke logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-smoke
+          path: ${{ runner.temp }}/linux-*.txt
+
+  windows:
+    name: Windows release and ZIP
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc -Vv
+      - uses: Swatinem/rust-cache@v2
+      - name: Check tracked assets and release tests
+        run: |
+          python scripts/validate_assets.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --release
+      - name: Build and verify Windows ZIP
+        shell: pwsh
+        run: |
+          ./build_game.ps1
+          ./scripts/verify_windows_package.ps1 -PackageDirectory dist
+      - name: Save tested Windows binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          if-no-files-found: error
+          path: |
+            dist/Anti_VS-Windows.zip
+            dist/Anti_VS.exe
