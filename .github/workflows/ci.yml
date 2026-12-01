@@ -28,6 +28,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libgl1 libgl1-mesa-dri libglx-mesa0 libxi6 libxkbcommon0 xvfb xauth
           pkg-config --modversion alsa
+      - name: Test asset validator output encodings
+        run: python3 -m unittest discover -s scripts -p "test_*.py"
       - name: Check tracked assets and Rust targets
         run: |
           python3 scripts/validate_assets.py
@@ -68,6 +70,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           rustc -Vv
       - uses: Swatinem/rust-cache@v2
+      - name: Test asset validator output encodings
+        run: python -m unittest discover -s scripts -p "test_*.py"
       - name: Check tracked assets and release tests
         run: |
           python scripts/validate_assets.py

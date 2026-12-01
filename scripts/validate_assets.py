@@ -3,6 +3,7 @@
 import hashlib
 import re
 import subprocess
+import sys
 from collections import Counter
 from pathlib import Path
 
@@ -33,4 +34,8 @@ def main():
 
 
 if __name__ == "__main__":
+    # CI redirects output on Windows, where the default encoding can be cp1252.
+    # Keep Russian diagnostics (including missing asset paths) readable on both streams.
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     main()
