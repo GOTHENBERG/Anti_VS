@@ -251,6 +251,7 @@ impl Replay {
                         aim: Vec2::X,
                         dash: false,
                     },
+                    |_| {},
                     |world, summary| self.journal.record(world, summary),
                 );
             }
@@ -418,6 +419,7 @@ mod tests {
                                 aim: Vec2::X,
                                 dash: false,
                             },
+                            |_| {},
                             |_, _| ticks += 1,
                         );
                     }

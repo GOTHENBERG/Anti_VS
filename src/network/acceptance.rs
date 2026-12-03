@@ -13,6 +13,62 @@ struct InFlight {
     deliver_at: u32,
     destination: SocketAddr,
     payload: Vec<u8>,
+    duplicate: Option<Duplicate>,
+}
+
+#[derive(Clone, Copy)]
+enum Duplicate {
+    Snapshot,
+    Action,
+    Result,
+}
+
+struct BurstLoss {
+    rng: fastrand::Rng,
+    remaining: u32,
+    until_burst: u32,
+    consecutive: u32,
+    longest: u32,
+}
+
+impl BurstLoss {
+    fn new(seed: u64) -> Self {
+        let mut rng = fastrand::Rng::with_seed(seed);
+        let until_burst = rng.u32(8..16);
+        Self { rng, remaining: 0, until_burst, consecutive: 0, longest: 0 }
+    }
+
+    fn drops_packet(&mut self) -> bool {
+        if self.remaining == 0 {
+            if self.until_burst > 0 {
+                self.until_burst -= 1;
+                self.consecutive = 0;
+                return false;
+            }
+            self.remaining = self.rng.u32(3..6);
+            self.until_burst = self.rng.u32(24..40);
+        }
+        self.remaining -= 1;
+        self.consecutive += 1;
+        self.longest = self.longest.max(self.consecutive);
+        true
+    }
+}
+
+struct Impairments {
+    from_host: BurstLoss,
+    from_guest: BurstLoss,
+    delivered_duplicates: [u32; 3],
+}
+
+impl Impairments {
+    fn new(seed: u64) -> Self {
+        Self {
+            from_host: BurstLoss::new(seed),
+            from_guest: BurstLoss::new(seed ^ 0x6CD1_A9C8),
+            delivered_duplicates: [0; 3],
+        }
+    }
 }
 
 struct TestRoute {
@@ -30,13 +86,15 @@ struct TestRoute {
     lost: u32,
     server_bytes: usize,
     peak_pending: usize,
+    impairments: Option<Impairments>,
 }
 
 impl TestRoute {
     fn new(socket: UdpSocket, server: SocketAddr, guest: SocketAddr, loss: u32, seed: u64) -> Self {
         Self { socket, server, guest, incoming: Vec::new(), rng: fastrand::Rng::with_seed(seed),
             parity_rng: fastrand::Rng::with_seed(seed ^ 0x6A9512F3), loss, outage: false,
-            sent: 0, regular_sent: 0, parity_sent: 0, lost: 0, server_bytes: 0, peak_pending: 0 }
+            sent: 0, regular_sent: 0, parity_sent: 0, lost: 0, server_bytes: 0, peak_pending: 0,
+            impairments: None }
     }
 
     fn deliver(&mut self, elapsed: u32) {
@@ -44,6 +102,9 @@ impl TestRoute {
             if packet.deliver_at <= elapsed {
                 if !self.outage {
                     self.socket.send_to(&packet.payload, packet.destination).unwrap();
+                    if let Some(duplicate) = packet.duplicate {
+                        self.impairments.as_mut().unwrap().delivered_duplicates[duplicate as usize] += 1;
+                    }
                 }
                 false
             } else {
@@ -61,7 +122,8 @@ impl TestRoute {
                 Err(error) => panic!("proxy receive: {error}"),
             };
             assert!(len <= MAX_DATAGRAM);
-            let destination = if sender == self.server {
+            let from_host = sender == self.server;
+            let destination = if from_host {
                 self.server_bytes += len;
                 self.guest
             } else {
@@ -79,16 +141,39 @@ impl TestRoute {
                 self.regular_sent += 1;
                 (&mut self.rng, self.regular_sent)
             };
-            if self.outage || rng.u32(0..100) < self.loss {
+            let burst_drop = !self.outage && self.impairments.as_mut().is_some_and(|profile| {
+                if from_host { &mut profile.from_host } else { &mut profile.from_guest }.drops_packet()
+            });
+            if self.outage || rng.u32(0..100) < self.loss || burst_drop {
                 self.lost += 1;
                 continue;
             }
             // A deliberately broad delay distribution permutes a snapshot's fragments.
             let delay = 15 + rng.u32(0..31) + if position % 7 == 0 { 25 } else { 0 };
+            if self.impairments.is_some() {
+                let duplicate = if buffer[..len].starts_with(&SNAPSHOT_MAGIC) {
+                    (position % 7 == 0).then_some(Duplicate::Snapshot)
+                } else {
+                    match serde_json::from_slice::<ControlPacket>(&buffer[..len]) {
+                        Ok(ControlPacket::Action { .. }) => Some(Duplicate::Action),
+                        Ok(ControlPacket::Result { .. }) => Some(Duplicate::Result),
+                        _ => None,
+                    }
+                };
+                if let Some(kind) = duplicate {
+                    self.incoming.push(InFlight {
+                        deliver_at: elapsed + delay + 20,
+                        destination,
+                        payload: buffer[..len].to_vec(),
+                        duplicate: Some(kind),
+                    });
+                }
+            }
             self.incoming.push(InFlight {
                 deliver_at: elapsed + delay,
                 destination,
                 payload: buffer[..len].to_vec(),
+                duplicate: None,
             });
         }
         self.peak_pending = self.peak_pending.max(self.incoming.len());
@@ -108,13 +193,14 @@ struct Guest {
     stream_ages: Vec<u32>,
 }
 
-fn scenario_world() -> World {
+fn scenario_world(impairment_seed: Option<u64>) -> World {
     let mut world = World::new();
     world.is_headless = true;
     let center = world.bosses[0].boss_pos;
     // Spread varying fractional coordinates, live statuses and health values across a wide horde.
-    let mut rng = fastrand::Rng::with_seed(0x5581);
-    for i in 0..20_000 {
+    let mut rng = fastrand::Rng::with_seed(impairment_seed.unwrap_or(0x5581));
+    let mob_count = if impairment_seed.is_some() { 600 } else { 20_000 };
+    for i in 0..mob_count {
         let x = (rng.f32() - 0.5) * 7500.0;
         let y = (rng.f32() - 0.5) * 5200.0;
         let mut mob = MobEntity::new_test(100 + i, center + Vec2::new(x, y), (1 + i % 18) as u8);
@@ -145,10 +231,10 @@ fn percentile(values: &mut [u32], quantile: f32) -> u32 {
     values[((values.len() - 1) as f32 * quantile).round() as usize]
 }
 
-fn benchmark_scenario(guest_count: usize, loss: u32, adaptive: bool, parity: bool) {
+fn benchmark_scenario(guest_count: usize, loss: u32, adaptive: bool, parity: bool, impairment_seed: Option<u64>) {
     let wall = Instant::now();
     let base = wall + Duration::from_secs(2);
-    let mut world = scenario_world();
+    let mut world = scenario_world(impairment_seed);
     let mut host = UdpDriver::host("127.0.0.1:0").unwrap();
     let SessionMode::Host(server) = &mut host.mode else { unreachable!() };
     server.adaptive_detail = adaptive;
@@ -165,8 +251,9 @@ fn benchmark_scenario(guest_count: usize, loss: u32, adaptive: bool, parity: boo
             Link::Iroh(_) => panic!("LAN connection must use UDP"),
         };
         let local_addr = SocketAddr::from(([127, 0, 0, 1], socket.local_addr().unwrap().port()));
-        let seed = 0xAB25_0A01 + i as u64 + 257 * u64::from(loss);
-        let route = TestRoute::new(proxy, host_addr, local_addr, loss, seed);
+        let seed = impairment_seed.unwrap_or(0xAB25_0A01) + i as u64 + 257 * u64::from(loss);
+        let mut route = TestRoute::new(proxy, host_addr, local_addr, loss, seed);
+        route.impairments = impairment_seed.map(|_| Impairments::new(seed));
         Guest { driver, route, view: Default::default(), last_sequence: None, last_tick: None,
             snapshots: 0, min_visible: usize::MAX, peak_partial: 0, ages: Vec::new(), stream_ages: Vec::new() }
     }).collect();
@@ -179,6 +266,7 @@ fn benchmark_scenario(guest_count: usize, loss: u32, adaptive: bool, parity: boo
     let mut recovery_ms = None;
     let mut ready_ms = None;
     let mut before_slot = None;
+    let mut last_before_outage = None;
     let mut benchmark_failures = Vec::new();
 
     for elapsed in (0..=END_MS).step_by(FRAME_MS as usize) {
@@ -192,6 +280,7 @@ fn benchmark_scenario(guest_count: usize, loss: u32, adaptive: bool, parity: boo
             guest.route.outage = index == interrupted_index && (OUTAGE_START..OUTAGE_END).contains(&elapsed);
             if elapsed == OUTAGE_START && index == interrupted_index {
                 before_slot = guest.driver.assigned_player_id();
+                last_before_outage = guest.last_tick;
             }
             guest.route.deliver(elapsed);
         }
@@ -230,6 +319,9 @@ fn benchmark_scenario(guest_count: usize, loss: u32, adaptive: bool, parity: boo
 
         for (index, guest) in guests.iter_mut().enumerate() {
             let SessionMode::Client(client) = &mut guest.driver.mode else { unreachable!() };
+            if impairment_seed.is_some() && elapsed % 50 == 0 {
+                client.pending_input = Some((Input { move_dir: ZERO, aim_dir: ZERO }, now));
+            }
             if client.connected(now) && !guest.route.outage && (1_500..22_000).contains(&elapsed)
                 && (elapsed + index as u32 * 30) % 700 == 0
             {
@@ -263,6 +355,7 @@ fn benchmark_scenario(guest_count: usize, loss: u32, adaptive: bool, parity: boo
                 }
                 if index == interrupted_index && elapsed >= OUTAGE_END && recovery_ms.is_none() {
                     assert_eq!(before_slot, Some(slot));
+                    assert!(Some(guest.view.simulation_tick) > last_before_outage);
                     recovery_ms = Some(elapsed - OUTAGE_END);
                 }
             }
@@ -284,6 +377,17 @@ fn benchmark_scenario(guest_count: usize, loss: u32, adaptive: bool, parity: boo
     assert!(recovery_count <= 2000);
     let ready_count = ready_ms.expect("the interrupted guest never regained the controls");
     assert!(ready_count <= 2_500);
+    if let Some(seed) = impairment_seed {
+        for guest in &guests {
+            let profile = guest.route.impairments.as_ref().unwrap();
+            assert!(profile.from_host.longest >= 3);
+            assert!(profile.from_guest.longest >= 3);
+            assert!(profile.delivered_duplicates.iter().all(|&count| count > 0));
+            println!("seed={seed:#x} burst_host={} burst_guest={} duplicates_snapshot/action/result={:?}",
+                profile.from_host.longest, profile.from_guest.longest, profile.delivered_duplicates);
+        }
+        assert!(world.boss_by_id(before_slot.unwrap()).unwrap().human_controlled);
+    }
     let mut ages: Vec<_> = guests.iter().flat_map(|guest| guest.ages.iter().copied()).collect();
     let mut stream_ages: Vec<_> = guests.iter().flat_map(|guest| guest.stream_ages.iter().copied()).collect();
     let total_bytes: usize = guests.iter().map(|guest| guest.route.server_bytes).sum();
@@ -311,7 +415,7 @@ fn production_lan_loss_matrix() {
     for (adaptive, parity) in [(false, false), (true, false), (true, true)] {
         for guests in [1, 4, 8] {
             for loss in [1, 3, 5] {
-                benchmark_scenario(guests, loss, adaptive, parity);
+                benchmark_scenario(guests, loss, adaptive, parity, None);
             }
         }
     }
@@ -322,7 +426,14 @@ fn production_lan_loss_matrix() {
 fn production_lan_parity_sample() {
     for parity in [false, true] {
         for loss in [3, 5] {
-            benchmark_scenario(8, loss, true, parity);
+            benchmark_scenario(8, loss, true, parity, None);
         }
+    }
+}
+
+#[test]
+fn production_lan_v5_bursts_and_duplicates_recover_across_seeds() {
+    for seed in [0x1050_0011, 0x1050_00B2, 0x1050_0C03] {
+        benchmark_scenario(1, 3, true, true, Some(seed));
     }
 }

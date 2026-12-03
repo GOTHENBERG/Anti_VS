@@ -10,14 +10,16 @@ use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
+use super::session::MAX_DATAGRAM;
+
 const ALPN: &[u8] = b"anti-vs/2";
-const CONTROL_QUEUE: usize = 128;
-const SNAPSHOT_QUEUE: usize = 512;
+pub(super) const CONTROL_QUEUE: usize = 128;
+pub(super) const SNAPSHOT_QUEUE: usize = 512;
+pub(super) const BASELINE_TX_QUEUE: usize = 8;
+pub(super) const BASELINE_RX_QUEUE: usize = 2;
 const MAX_CONNECTIONS: usize = 12;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 const BASELINE_TIMEOUT: Duration = Duration::from_secs(3);
-const PACKET_LIMIT: usize =
-    super::session::SNAPSHOT_HEADER_LEN + super::session::SNAPSHOT_CHUNK_PAYLOAD;
 
 type Packet = (EndpointId, Bytes);
 type ReceivedPacket = (EndpointId, u64, Bytes);
@@ -37,6 +39,10 @@ pub(super) struct IrohLink {
 struct Metrics {
     #[cfg(test)]
     close_connection: std::sync::atomic::AtomicBool,
+    #[cfg(test)]
+    datagram_limit: std::sync::atomic::AtomicUsize,
+    #[cfg(test)]
+    datagrams_over_limit: std::sync::atomic::AtomicUsize,
     connections: std::sync::Mutex<HashMap<EndpointId, u64>>,
     routes: std::sync::Mutex<HashMap<EndpointId, &'static str>>,
     drops: std::sync::atomic::AtomicU64,
@@ -55,10 +61,11 @@ struct WorkerChannels {
 
 impl IrohLink {
     pub(super) fn start(secret: SecretKey, target: Option<EndpointAddr>) -> io::Result<Self> {
+        let relay_only = std::env::args().any(|arg| arg == "--iroh-relay-only");
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         let (link, channels) = Self::channels();
         std::thread::Builder::new().name("anti-vs-iroh".into()).spawn(move || {
-            runtime.block_on(run(secret, target, channels));
+            runtime.block_on(run(secret, target, channels, relay_only));
         })?;
         Ok(link)
     }
@@ -68,8 +75,8 @@ impl IrohLink {
         let (inbound_control, incoming_control) = mpsc::channel(CONTROL_QUEUE);
         let (outgoing_snapshots, outbound_snapshots) = mpsc::channel(SNAPSHOT_QUEUE);
         let (inbound_snapshots, incoming_snapshots) = mpsc::channel(SNAPSHOT_QUEUE);
-        let (outgoing_baselines, outbound_baselines) = mpsc::channel(8);
-        let (inbound_baselines, incoming_baselines) = mpsc::channel(2);
+        let (outgoing_baselines, outbound_baselines) = mpsc::channel(BASELINE_TX_QUEUE);
+        let (inbound_baselines, incoming_baselines) = mpsc::channel(BASELINE_RX_QUEUE);
         let status = Arc::new(AtomicU8::new(0));
         let metrics = Arc::new(Metrics::default());
         let worker_status = Arc::clone(&status);
@@ -82,7 +89,7 @@ impl IrohLink {
     }
 
     pub(super) fn send(&self, address: EndpointId, bytes: &[u8]) {
-        if bytes.len() > PACKET_LIMIT {
+        if bytes.len() > MAX_DATAGRAM {
             return;
         }
         let queue = if is_snapshot(bytes) { &self.outgoing_snapshots } else { &self.outgoing_control };
@@ -121,7 +128,7 @@ impl IrohLink {
     }
 
     pub(super) fn recv_baseline(&mut self) -> Option<Packet> {
-        for _ in 0..2 {
+        for _ in 0..BASELINE_RX_QUEUE {
             let packet = self.incoming_baselines.try_recv().ok()?;
             if let Some(current) = self.current_packet(packet) { return Some(current); }
         }
@@ -158,6 +165,16 @@ impl IrohLink {
     }
 
     #[cfg(test)]
+    pub(super) fn limit_datagrams(&self, limit: usize) {
+        self.metrics.datagram_limit.store(limit, Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    pub(super) fn datagrams_over_limit(&self) -> usize {
+        self.metrics.datagrams_over_limit.load(Ordering::Relaxed)
+    }
+
+    #[cfg(test)]
     pub(super) fn local_pair(relay_only: bool) -> io::Result<(Self, Self, EndpointId)> {
         let (host, host_channels) = Self::channels();
         let (client, client_channels) = Self::channels();
@@ -171,7 +188,7 @@ impl IrohLink {
             let client_builder = Endpoint::builder(presets::Minimal);
             let select_route = |builder: iroh::endpoint::Builder| {
                 if relay_only {
-                    builder.clear_ip_transports().relay_mode(iroh::RelayMode::Default)
+                    force_relay(builder)
                 } else {
                     builder.relay_mode(iroh::RelayMode::Disabled)
                 }
@@ -206,6 +223,39 @@ async fn next_datagram(
     }
 }
 
+#[cfg(test)]
+pub(super) struct TestQueues {
+    id: EndpointId,
+    channels: WorkerChannels,
+}
+
+#[cfg(test)]
+impl TestQueues {
+    pub(super) fn new(id: EndpointId, remote: EndpointId) -> (IrohLink, Self) {
+        let (link, channels) = IrohLink::channels();
+        channels.metrics.connections.lock().unwrap().insert(remote, 1);
+        (link, Self { id, channels })
+    }
+
+    /// Transfer queued messages with the same bounds as the QUIC reader.
+    pub(super) fn forward_to(&mut self, peer: &Self) {
+        let from = &mut self.channels;
+        let to = &peer.channels;
+        for (rx, tx) in [
+            (&mut from.outbound_control, &to.inbound_control),
+            (&mut from.outbound_snapshots, &to.inbound_snapshots),
+            (&mut from.outbound_baselines, &to.inbound_baselines),
+        ] {
+            while let Ok((address, bytes)) = rx.try_recv() {
+                assert_eq!(address, peer.id);
+                if tx.try_send((self.id, 1, bytes)).is_err() {
+                    to.metrics.drops.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        }
+    }
+}
+
 pub(super) fn new_secret() -> io::Result<SecretKey> {
     let mut bytes = [0; 32];
     getrandom::fill(&mut bytes).map_err(|error| io::Error::other(error.to_string()))?;
@@ -232,15 +282,26 @@ pub(super) fn parse_invitation(text: &str) -> io::Result<(EndpointAddr, [u8; 16]
     Ok((EndpointAddr::new(endpoint), token))
 }
 
+fn force_relay(builder: iroh::endpoint::Builder) -> iroh::endpoint::Builder {
+    builder.clear_ip_transports().relay_mode(iroh::RelayMode::Default)
+}
+
 async fn run(
     secret: SecretKey,
     target: Option<EndpointAddr>,
     channels: WorkerChannels,
+    relay_only: bool,
 ) {
-    let endpoint = match Endpoint::builder(presets::N0)
+    let builder = Endpoint::builder(presets::N0)
         .secret_key(secret)
-        .alpns(if target.is_none() { vec![ALPN.to_vec()] } else { Vec::new() })
-        .bind()
+        .alpns(if target.is_none() { vec![ALPN.to_vec()] } else { Vec::new() });
+    let builder = if relay_only {
+        eprintln!("[net] iroh policy=relay-only");
+        force_relay(builder)
+    } else {
+        builder
+    };
+    let endpoint = match builder.bind()
         .await
     {
         Ok(endpoint) => endpoint,
@@ -275,6 +336,14 @@ async fn run_endpoint(
             packet = next_datagram(&mut outbound_control, &mut outbound_snapshots) => {
                 let Some((address, bytes)) = packet else { break; };
                 if let Some(connection) = connections.get(&address) {
+                    #[cfg(test)]
+                    {
+                        let limit = metrics.datagram_limit.load(Ordering::Relaxed);
+                        if limit > 0 && bytes.len() > limit {
+                            metrics.datagrams_over_limit.fetch_add(1, Ordering::Relaxed);
+                            continue;
+                        }
+                    }
                     if connection.max_datagram_size().is_some_and(|limit| bytes.len() <= limit) {
                         let _ = connection.send_datagram(bytes);
                     }
@@ -330,7 +399,7 @@ async fn run_endpoint(
                     readers.spawn(async move {
                         let datagrams = async {
                             while let Ok(packet) = connection.read_datagram().await {
-                                if packet.len() <= PACKET_LIMIT {
+                                if packet.len() <= MAX_DATAGRAM {
                                     let queue = if is_snapshot(&packet) { &inbound_snapshots } else { &inbound_control };
                                     if let Err(error) = queue.try_send((address, serial, packet)) {
                                         if matches!(error, mpsc::error::TrySendError::Closed(_)) { break; }

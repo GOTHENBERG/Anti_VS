@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 pub const VERSION: u16 = 1;
 pub(super) const MAGIC: [u8; 4] = *b"AVSS";
+pub(super) const MAX_LIGHTNING_ARCS: usize = 256;
 
 #[cfg(test)]
 #[path = "snapshot_v1_tests.rs"]

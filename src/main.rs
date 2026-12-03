@@ -40,7 +40,7 @@ enum PlacementMode {
 use crate::core::{MAP_HEIGHT, MAP_WIDTH};
 use crate::ecs::world::{MAX_BOSSES, PRIMARY_BOSS_ID, PlayerId, World, valid_boss_id};
 use crate::network::driver::NetworkDriver;
-use crate::network::session::{GuestUpdate, UdpDriver};
+use crate::network::session::{GuestUpdate, UdpDriver, WindowNetwork};
 use crate::protocol::commands::{Command, MatchOutcome, PlayerAction};
 use crate::render::codex::draw_codex;
 use crate::render::cursor::draw_overlord_cursor;
@@ -208,6 +208,17 @@ fn main() {
 }
 
 async fn run_game(args: Vec<String>) {
+    if let Some(index) = args.iter().position(|arg| arg == "--audit-network-live") {
+        let Some(output) = args.get(index + 1).filter(|arg| !arg.starts_with("--")) else {
+            eprintln!("Usage: --audit-network-live REPORT.jsonl");
+            std::process::exit(2);
+        };
+        if let Err(error) = bench::network_live::run(std::path::Path::new(output)).await {
+            eprintln!("Live network acceptance: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if let Some(index) = args.iter().position(|arg| arg == "--profile-live-matrix") {
         #[cfg(feature = "allocation-profile")]
         {
@@ -440,6 +451,11 @@ async fn run_game(args: Vec<String>) {
     if host_boss {
         net_driver.reserve_primary_boss();
     }
+    let mut net_driver = match WindowNetwork::start(net_driver) {
+        Ok(session) => session,
+        Err(error) => { eprintln!("Не удалось запустить сетевую сессию: {error}"); return; }
+    };
+    let mut network_label = String::new();
     let mut scene = PlayScene::new(net_driver.is_network_client(), &menu.settings, game_role, rules, boss_model.as_ref());
     let mut clock = scene.clock();
     let mut invitation_copied_until = 0.0;
@@ -598,6 +614,9 @@ async fn run_game(args: Vec<String>) {
                     }
                 };
 
+                let launch = launch.and_then(|(role, driver, rules)| {
+                    WindowNetwork::start(driver).map(|session| (role, session, rules)).map_err(|error| error.to_string())
+                });
                 match launch {
                     Ok((role, driver, rules)) => {
                         net_driver = driver;
@@ -627,8 +646,7 @@ async fn run_game(args: Vec<String>) {
         }
 
         if let PlayScene::Guest(view) = &mut scene {
-            net_driver.poll_commands_into(&mut frame_commands);
-            let update = net_driver.present_guest(view, std::time::Instant::now());
+            let update = net_driver.lock().service_guest_frame(view, &mut frame_commands);
             if update != GuestUpdate::Unchanged {
                 clock = GameClock::from_ticks(view.simulation_tick, view.match_rules);
                 if update == GuestUpdate::Baseline {
@@ -643,12 +661,15 @@ async fn run_game(args: Vec<String>) {
                 }
             }
             if !view.ready() {
+                if auto_screenshot { frame_count = 0; }
                 set_default_camera();
                 clear_background(BLACK);
-                fonts.draw_heading(net_driver.network_label(), 24.0, 52.0, 16.0, WHITE);
+                network_label.clear();
+                network_label.push_str(net_driver.lock().network_label());
+                fonts.draw_heading(&network_label, 24.0, 52.0, 16.0, WHITE);
                 fonts.draw_text("Esc — в меню", 24.0, 84.0, 16.0, GRAY);
                 if is_key_pressed(KeyCode::Escape) {
-                    net_driver = UdpDriver::local();
+                    net_driver = WindowNetwork::local();
                     show_main_menu = true;
                     show_mouse(true);
                 }
@@ -784,7 +805,7 @@ async fn run_game(args: Vec<String>) {
                 audio.handle_event(crate::audio::AudioEvent::BookClose);
             } else {
                 let target_pause = !(is_paused || scene.paused());
-                request_match_pause(&mut scene, &mut net_driver, &mut is_paused, my_player_id, target_pause);
+                request_match_pause(&mut scene, &mut *net_driver.lock(), &mut is_paused, my_player_id, target_pause);
                 audio.handle_event(crate::audio::AudioEvent::UiClick);
             }
         }
@@ -796,7 +817,7 @@ async fn run_game(args: Vec<String>) {
 
         // Проверка окончания матча
         let boss_team_alive = scene.view().bosses.iter().any(|b| b.boss_health.is_alive());
-        let remote_outcome = net_driver.authoritative_match_outcome();
+        let remote_outcome = net_driver.lock().authoritative_match_outcome();
         let is_game_over = match &scene {
             PlayScene::Authority(world) => tick::match_finished(world),
             PlayScene::Guest(_) => remote_outcome.is_some(),
@@ -856,14 +877,14 @@ async fn run_game(args: Vec<String>) {
         if is_running {
             match game_role {
                 crate::render::main_menu::GameRole::Director => {
-                    if let PlayScene::Authority(world) = &scene { handle_player_input(world, &mut net_driver, &world_cam); }
+                    if let PlayScene::Authority(world) = &scene { handle_player_input(world, &mut *net_driver.lock(), &world_cam); }
                 }
                 crate::render::main_menu::GameRole::Boss => {
                     let dash_pressed;
                     (player_move_dir, player_aim_dir, dash_pressed) =
                         collect_boss_player_input(&menu.settings, &mut scene, &world_cam);
                     latched_boss_dash |= dash_pressed;
-                    if net_driver.is_network_client() && net_driver.is_network_connected() {
+                    if net_driver.is_network_client() && net_driver.lock().is_network_connected() {
                         if let Some(player_id) = net_driver.assigned_player_id() {
                             net_driver.send_command(Command::BossInput {
                                 player_id,
@@ -887,15 +908,20 @@ async fn run_game(args: Vec<String>) {
             }
         }
 
-        if let PlayScene::Authority(world) = &mut scene {
-            apply_pending_frame_commands(world, &mut net_driver, &mut is_paused, &mut frame_commands);
+        if let PlayScene::Authority(world) = &mut scene
+            && (!net_driver.is_networked() || !is_running) {
+            apply_pending_frame_commands(world, &mut *net_driver.lock(), &mut is_paused, &mut frame_commands);
         }
 
         // A pause from this batch stops the frame immediately. If the frame
         // started paused (is_running == false), unpause can advance only next frame.
         if let PlayScene::Authority(world) = &mut scene && is_running && !is_paused && !world.is_network_paused {
             let mut input = BossInput { movement: player_move_dir, aim: player_aim_dir, dash: latched_boss_dash };
-            advance_runtime_frame(world, &mut sim_accumulator, elapsed_frame_secs, game_role, &director_model, &mut input, |world, _| {
+            advance_runtime_frame(world, &mut sim_accumulator, elapsed_frame_secs, game_role, &director_model, &mut input, |world| {
+                if net_driver.is_networked() {
+                    apply_pending_frame_commands(world, &mut *net_driver.lock(), &mut is_paused, &mut frame_commands);
+                }
+            }, |world, _| {
                 clock.sync(world);
                 audio.process_events(world.drain_audio_events());
             });
@@ -905,7 +931,9 @@ async fn run_game(args: Vec<String>) {
             latched_boss_dash = false;
         }
         audio.update_music(frame_dt, cam_pos, scene.focus().boss_pos);
-        if let PlayScene::Authority(world) = &scene { net_driver.publish_snapshot(&world.replication_frame()); }
+        if net_driver.is_networked() && let PlayScene::Authority(world) = &scene {
+            net_driver.lock().publish_snapshot(&world.replication_frame());
+        }
 
         // 5. Отрисовка мира через камеру с Viewport Frustum Culling
         set_camera(&world_cam);
@@ -1018,7 +1046,7 @@ async fn run_game(args: Vec<String>) {
         if let Some(_perk) = ui_interaction.chosen_perk {
             let choice_idx = ui_interaction.chosen_perk_index.unwrap_or(0);
             if net_driver.is_network_client() {
-                if net_driver.is_network_connected() {
+                if net_driver.lock().is_network_connected() {
                     if let Some(player_id) = net_driver.assigned_player_id() {
                         net_driver.send_command(Command::SelectPerk { player_id, choice_index: choice_idx });
                     }
@@ -1062,7 +1090,7 @@ async fn run_game(args: Vec<String>) {
             }
             if ui_interaction.clicked_pause {
                 let target_pause = !(is_paused || scene.paused());
-                request_match_pause(&mut scene, &mut net_driver, &mut is_paused, my_player_id, target_pause);
+                request_match_pause(&mut scene, &mut *net_driver.lock(), &mut is_paused, my_player_id, target_pause);
                 audio.handle_event(crate::audio::AudioEvent::UiClick);
             }
             if ui_interaction.clicked_codex {
@@ -1091,7 +1119,7 @@ async fn run_game(args: Vec<String>) {
             }
             if let Some(tier) = ui_interaction.direct_summon_tier {
                 if let Some(director) = scene.view().directors.first() {
-                    try_summon_squad(director, tier, &mut net_driver);
+                    try_summon_squad(director, tier, &mut *net_driver.lock());
                 }
             }
             if let Some(tier) = ui_interaction.direct_summon_max_tier {
@@ -1205,7 +1233,7 @@ async fn run_game(args: Vec<String>) {
                     show_codex = true;
                     opened_item_from_codex = false;
                 } else if net_driver.is_networked() {
-                    request_match_pause(&mut scene, &mut net_driver, &mut is_paused, my_player_id, false);
+                    request_match_pause(&mut scene, &mut *net_driver.lock(), &mut is_paused, my_player_id, false);
                 }
             }
         } else if show_codex {
@@ -1225,7 +1253,7 @@ async fn run_game(args: Vec<String>) {
                     crate::render::codex::CodexResult::Close => {
                         audio.handle_event(crate::audio::AudioEvent::BookClose);
                         if net_driver.is_networked() {
-                            request_match_pause(&mut scene, &mut net_driver, &mut is_paused, my_player_id, false);
+                            request_match_pause(&mut scene, &mut *net_driver.lock(), &mut is_paused, my_player_id, false);
                         }
                     }
                 }
@@ -1239,22 +1267,22 @@ async fn run_game(args: Vec<String>) {
                     show_codex = true;
                     opened_dossier_from_codex = false;
                 } else if net_driver.is_networked() {
-                    request_match_pause(&mut scene, &mut net_driver, &mut is_paused, my_player_id, false);
+                    request_match_pause(&mut scene, &mut *net_driver.lock(), &mut is_paused, my_player_id, false);
                 }
             }
             if res.summon_requested {
                 if let Some(director) = scene.view().directors.first() {
-                    try_summon_squad(director, tier, &mut net_driver);
+                    try_summon_squad(director, tier, &mut *net_driver.lock());
                 }
             }
         } else if (is_paused || scene.paused()) && !is_game_over {
             let action = crate::render::settings::draw_pause_settings(&fonts, &textures, &mut audio, &mut menu);
             match action {
                 crate::render::settings::SettingsAction::Resume => {
-                    request_match_pause(&mut scene, &mut net_driver, &mut is_paused, my_player_id, false);
+                    request_match_pause(&mut scene, &mut *net_driver.lock(), &mut is_paused, my_player_id, false);
                 }
                 crate::render::settings::SettingsAction::Restart if !net_driver.is_network_client() => {
-                    scene.restart(&mut net_driver, &menu.settings, game_role, boss_model.as_ref());
+                    scene.restart(&mut *net_driver.lock(), &menu.settings, game_role, boss_model.as_ref());
                     clock = scene.clock();
                     sim_accumulator.reset();
                     latched_boss_dash = false;
@@ -1286,7 +1314,7 @@ async fn run_game(args: Vec<String>) {
                     if net_driver.is_networked() {
                         net_driver.send_command(Command::TogglePause { player_id: my_player_id, paused: false });
                     }
-                    net_driver = UdpDriver::local();
+                    net_driver = WindowNetwork::local();
                     show_main_menu = true;
                     show_mouse(true);
                 }
@@ -1296,7 +1324,7 @@ async fn run_game(args: Vec<String>) {
             let victory = remote_outcome.map_or(!boss_team_alive, |outcome| outcome == MatchOutcome::DirectorWon);
             draw_game_over(&scene, &clock, victory, &fonts);
             if is_key_pressed(KeyCode::Space) && !net_driver.is_network_client() {
-                scene.restart(&mut net_driver, &menu.settings, game_role, boss_model.as_ref());
+                scene.restart(&mut *net_driver.lock(), &menu.settings, game_role, boss_model.as_ref());
                 clock = scene.clock();
                 sim_accumulator.reset();
                 latched_boss_dash = false;
@@ -1312,6 +1340,7 @@ async fn run_game(args: Vec<String>) {
                 boss_death_sound_played = false;
                 audio.shuffle_start();
             } else if is_key_pressed(KeyCode::Escape) {
+                net_driver = WindowNetwork::local();
                 show_main_menu = true;
                 show_mouse(true);
             }
@@ -1334,7 +1363,9 @@ async fn run_game(args: Vec<String>) {
                     "Приглашение скопировано"
                 } else { "F10 · Скопировать приглашение" });
             }
-            let mut line = net_driver.network_label();
+            network_label.clear();
+            network_label.push_str(net_driver.lock().network_label());
+            let mut line = network_label.as_str();
             while !line.is_empty() {
                 let mut start = 0;
                 while fonts.measure_heading(&line[start..], 14.0).width > screen_w - 36.0 {
@@ -1663,9 +1694,11 @@ fn advance_runtime_frame(
     game_role: crate::render::main_menu::GameRole,
     director_model: &crate::ai::models::DirectorModel,
     input: &mut BossInput,
+    mut before_tick: impl FnMut(&mut World),
     mut on_tick: impl FnMut(&mut World, tick::TickSummary),
 ) {
     for _ in 0..accumulator.advance_frame(elapsed_secs) {
+        before_tick(world);
         let tick_input = BossInput { dash: std::mem::take(&mut input.dash), ..*input };
         let Some(summary) = step_runtime_world_tick(world, game_role, director_model, tick_input) else {
             accumulator.reset();
@@ -1679,9 +1712,8 @@ fn advance_runtime_frame(
     }
 }
 
-/// Drain one batch in driver order before any catch-up ticks. Service it even
-/// on a frame without a tick so unpause, joins and action replies can progress.
-/// Commands queued later by the UI wait until the next frame's poll.
+/// Drain one batch in driver order. A running network host does this immediately
+/// before each tick. Paused sessions still dispatch so they can resume.
 /// At this boundary simulation_tick is the last completed tick. Pause and perk
 /// changes apply here; held input and a latched dash are consumed by the next
 /// successful tick. A remote dash reply acknowledges the latch, not motion.

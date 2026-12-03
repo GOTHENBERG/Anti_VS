@@ -96,6 +96,27 @@ impl ProjectileSweep {
     }
 }
 
+pub(crate) fn projectile_boss_contact_time(
+    projectile: &ProjectileEntity,
+    boss_positions: &[Vec2],
+    horizon: f32,
+) -> Option<f32> {
+    if projectile.faction != Faction::Director || projectile.lifetime <= 0.0 {
+        return None;
+    }
+    let duration = projectile.lifetime.min(horizon);
+    let sweep = ProjectileSweep::new(projectile.pos, projectile.pos + projectile.vel * duration);
+    let radius = BOSS_BODY_RADIUS + projectile.radius;
+    let distance = boss_positions
+        .iter()
+        .filter_map(|&center| sweep.first_circle_contact(center, radius))
+        .min_by(f64::total_cmp)?;
+    if distance == 0.0 {
+        return Some(0.0);
+    }
+    Some((distance / sweep.length) as f32 * duration)
+}
+
 #[derive(Default)]
 pub(crate) struct CombatScratch {
     profiles: Vec<BossCombatProfile>,
@@ -1010,7 +1031,7 @@ fn apply_chain_lightning(world: &mut World, scratch: &mut CombatScratch) {
                     hit_count += 1;
                 }
                 if world.presentation_enabled() {
-                    world.emit_lightning_arc(curr_pos, t_pos, 0.22);
+                    world.emit_lightning_arc(curr_pos, t_pos, crate::ecs::world::LIGHTNING_ARC_LIFETIME);
                 }
                 if let Some(target_mob) = world.mobs.get_mut(idx) {
                     // Every jump carries the source Boss ID. A lethal jump credits that Boss's

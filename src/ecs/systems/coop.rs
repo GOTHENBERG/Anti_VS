@@ -308,6 +308,13 @@ pub fn tick_coop_boss_timers(world: &mut World, dt: f32) {
 pub fn update_all_boss_effects(world: &mut World, dt: f32) {
     for actor in 0..world.bosses.len() {
         apply_pending_level_ups(world, actor);
+        let boss = &mut world.bosses[actor];
+        if let Some((_, _, timer)) = &mut boss.death_ray_active {
+            *timer -= dt;
+            if *timer <= 0.0 {
+                boss.death_ray_active = None;
+            }
+        }
         if world.bosses[actor].boss_health.is_alive() {
             crate::ecs::systems::meditation::update_meditation(world, actor, dt);
             crate::ecs::systems::skills::update_skills(world, actor, dt);
@@ -320,6 +327,20 @@ pub fn update_all_boss_effects(world: &mut World, dt: f32) {
     update_soul_link(world, dt);
     crate::ecs::systems::skills::update_black_holes(world, dt);
     crate::ecs::systems::skills::update_heroes_and_clones(world, dt);
+}
+
+#[cfg(test)]
+#[test]
+fn death_ray_counts_down_after_its_boss_is_downed() {
+    let mut world = World::seeded(7, true);
+    let boss = &mut world.bosses[0];
+    boss.boss_health.current = 0.0;
+    boss.death_ray_active = Some((Vec2::ZERO, Vec2::X, 0.075));
+
+    update_all_boss_effects(&mut world, 0.05);
+    assert!(world.bosses[0].death_ray_active.is_some());
+    update_all_boss_effects(&mut world, 0.05);
+    assert!(world.bosses[0].death_ray_active.is_none());
 }
 
 /// Applies queued level-ups across the roster.

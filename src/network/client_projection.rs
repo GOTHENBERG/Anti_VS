@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use macroquad::prelude::Vec2;
 
-use super::snapshot::WorldSnapshot;
+use super::{client_effects::ClientEffects, snapshot::WorldSnapshot};
 use crate::core::{
     MAP_HEIGHT, MAP_WIDTH,
     spatial_grid::SpatialGrid,
@@ -29,10 +29,12 @@ pub(crate) struct ClientProjection {
     pub spatial_grid: SpatialGrid,
     soul_link_tension: f32,
     pub effects: PresentationState,
+    transient_effects: ClientEffects,
     pub simulation_tick: u32,
     pub match_rules: MatchRules,
     pub is_network_paused: bool,
     pub pause_initiator: Option<String>,
+    last_sequence: u32,
     received: Option<Instant>,
     interval: f32,
     boss_tracks: Tracks<PlayerId>,
@@ -56,10 +58,12 @@ impl Default for ClientProjection {
             spatial_grid: SpatialGrid::new(MAP_WIDTH, MAP_HEIGHT),
             soul_link_tension: 0.0,
             effects: Default::default(),
+            transient_effects: Default::default(),
             simulation_tick: 0,
             match_rules: MatchRules::default(),
             is_network_paused: false,
             pause_initiator: None,
+            last_sequence: 0,
             received: None,
             interval: 0.0,
             boss_tracks: Default::default(),
@@ -181,6 +185,9 @@ impl ClientProjection {
         let ticks = snapshot.simulation_tick.checked_sub(self.simulation_tick);
         let same_focus = self.ready() && self.bosses[0].id == local_id;
         let continuous = same_focus && matches!(ticks, Some(0..=4));
+        // A missed snapshot may have omitted a budgeted entity that is visible again.
+        let continuous_interest = continuous && snapshot.sequence == self.last_sequence.wrapping_add(1);
+        self.last_sequence = snapshot.sequence;
         let same_tick = continuous && ticks == Some(0);
         if !same_tick {
             self.interval = if continuous {
@@ -238,20 +245,20 @@ impl ClientProjection {
         self.black_holes.clear();
         self.black_holes
             .extend(snapshot.black_holes.into_iter().map(BlackHoleEntity::from));
-        self.effects.replace_replicated_arcs(
-            snapshot
-                .lightning_arcs
-                .into_iter()
-                .map(|(a, b, t)| (a.into(), b.into(), t)),
+        self.transient_effects.accept(
+            snapshot.simulation_tick,
+            received,
+            snapshot.lightning_arcs,
+            &self.bosses,
         );
         self.soul_link_tension = snapshot.soul_link_tension;
         self.mob_tracks.replace(
-            self.mobs.iter().map(|m| (m.id, m.pos, continuous)),
+            self.mobs.iter().map(|m| (m.id, m.pos, continuous_interest)),
             160.0,
             same_tick,
         );
         self.projectile_tracks.replace(
-            self.projectiles.iter().map(|p| (p.id, p.pos, continuous)),
+            self.projectiles.iter().map(|p| (p.id, p.pos, continuous_interest)),
             260.0,
             same_tick,
         );
@@ -267,6 +274,8 @@ impl ClientProjection {
         let Some(received) = self.received else {
             return;
         };
+        self.transient_effects
+            .sample(now, &mut self.bosses, &mut self.effects);
         let alpha = if self.interval > 0.0 {
             (now.saturating_duration_since(received).as_secs_f32() / self.interval).min(1.0)
         } else {
@@ -304,6 +313,111 @@ mod tests {
         Vec2::new(x, 512.0)
     }
 
+    #[test]
+    fn v1_lost_traces_stay_absent_and_coincident_arcs_share_one_visual() {
+        use crate::network::snapshot_codec::{SnapshotDecoder, SnapshotEncoder};
+
+        let mut host = World::new();
+        let start = Instant::now();
+        let mut view = ClientProjection::default();
+        let mut encoder = SnapshotEncoder::default();
+        let mut decoder = SnapshotDecoder::default();
+        let mut deliver = |host: &World, sequence, elapsed| {
+            let snapshot = WorldSnapshot::from_frame(&host.replication_frame(), sequence);
+            let decoded = decoder.decode(encoder.encode(&snapshot).unwrap()).unwrap();
+            assert!(view.accept(decoded, 1, start + Duration::from_millis(elapsed)));
+            (
+                view.render_frame().effects.lightning_arcs.len(),
+                view.bosses[0].death_ray_active.is_some(),
+            )
+        };
+        assert_eq!(deliver(&host, 1, 0), (0, false));
+
+        // The host cast exists entirely inside the lost interval. Only the
+        // subsequent authoritative state reaches the guest.
+        host.simulation_tick = 2;
+        let arc = (point(500.0), point(600.0), 0.22);
+        host.replace_replicated_arcs([arc]);
+        host.bosses[0].death_ray_active = Some((arc.0, arc.1, 0.28));
+        let lost = WorldSnapshot::from_frame(&host.replication_frame(), 2);
+        assert_eq!(lost.lightning_arcs.len(), 1);
+        assert!(lost.bosses[0].death_ray.is_some());
+        host.simulation_tick = 10;
+        host.replace_replicated_arcs([]);
+        host.bosses[0].death_ray_active = None;
+        assert_eq!(deliver(&host, 3, 500), (0, false));
+
+        // V1 has no arc event ID. Equal geometry and expiry produces one
+        // visual, including if that same sample is published again.
+        host.simulation_tick = 12;
+        host.replace_replicated_arcs([arc, arc]);
+        assert_eq!(deliver(&host, 4, 600), (1, false));
+        assert_eq!(deliver(&host, 5, 700), (1, false));
+        assert_eq!(deliver(&host, 6, 900), (0, false));
+    }
+
+    #[test]
+    fn traces_survive_snapshot_loss_once_and_expire_across_pause_and_late_frames() {
+        let mut host = World::new();
+        assert!(host.add_coop_boss(2, point(500.0), "ally", 0));
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut view = ClientProjection::default();
+        let mut snapshot = WorldSnapshot::from_frame(&host.replication_frame(), 1);
+        snapshot.simulation_tick = 10;
+        let line = (point(500.0).into(), point(600.0).into());
+        snapshot.lightning_arcs.push((line.0, line.1, 0.22));
+        snapshot.bosses[1].death_ray = Some((line.0, line.1, 0.28));
+        assert!(view.accept(snapshot.clone(), 1, start));
+        assert_eq!(view.render_frame().effects.lightning_arcs.len(), 1);
+        assert!(view.bosses[1].death_ray_active.is_some());
+
+        // No update for one interval. A newer snapshot also omits the traces.
+        view.advance(at(100));
+        assert!((view.render_frame().effects.lightning_arcs[0].2 - 0.12).abs() < 0.001);
+        let mut omitted = snapshot.clone();
+        omitted.sequence = 3;
+        omitted.simulation_tick = 12;
+        omitted.lightning_arcs.clear();
+        omitted.bosses[1].death_ray = None;
+        assert!(view.accept(omitted, 1, at(100)));
+        assert_eq!(view.render_frame().effects.lightning_arcs.len(), 1);
+        assert!(view.bosses[1].death_ray_active.is_some());
+
+        // A delayed older tick has no visual effect. The same cast from the
+        // current tick is still fading, despite that snapshot arriving late.
+        assert!(view.accept(snapshot.clone(), 1, at(160)));
+        snapshot.simulation_tick = 12;
+        snapshot.lightning_arcs[0].2 = 0.22 - 2.0 * FIXED_SIM_DT;
+        snapshot.bosses[1].death_ray.as_mut().unwrap().2 = 0.28 - 2.0 * FIXED_SIM_DT;
+        assert!(view.accept(snapshot.clone(), 1, at(170)));
+        assert!((view.render_frame().effects.lightning_arcs[0].2 - 0.05).abs() < 0.001);
+        view.advance(at(221));
+        assert!(view.render_frame().effects.lightning_arcs.is_empty());
+        assert!(view.bosses[1].death_ray_active.is_some());
+        view.advance(at(281));
+        snapshot.is_paused = true;
+        assert!(view.accept(snapshot.clone(), 1, at(470)));
+        assert!(view.render_frame().effects.lightning_arcs.is_empty());
+        assert!(view.bosses[1].death_ray_active.is_none());
+
+        // A new cast uses the same coordinates and distinct host expiry.
+        snapshot.is_paused = false;
+        snapshot.simulation_tick = 18;
+        snapshot.lightning_arcs[0].2 = 0.22;
+        snapshot.bosses[1].death_ray.as_mut().unwrap().2 = 0.28;
+        assert!(view.accept(snapshot.clone(), 1, at(600)));
+        assert_eq!(view.render_frame().effects.lightning_arcs.len(), 1);
+        assert!(view.bosses[1].death_ray_active.is_some());
+
+        // Receiving a sample on time and only rendering it much later
+        // consumes its remaining display time.
+        let mut late = ClientProjection::default();
+        assert!(late.accept_at(snapshot, 1, at(600), at(900)));
+        assert!(late.render_frame().effects.lightning_arcs.is_empty());
+        assert!(late.bosses[1].death_ray_active.is_none());
+    }
+
     fn shot(id: u64, x: f32) -> wire::Projectile {
         wire::Projectile {
             id,
@@ -323,11 +437,12 @@ mod tests {
         let mut host = World::new();
         host.mobs.push(MobEntity::new_test(1, point(500.0), 1));
         host.mobs.push(MobEntity::new_test(2, point(1300.0), 1));
-        let mut sample = WorldSnapshot::from_frame(&host.replication_frame(), 1);
+        let mut sample = WorldSnapshot::from_frame(&host.replication_frame(), u32::MAX);
         sample.projectiles = vec![shot(1, 600.0), shot(2, 800.0)];
         let mut view = ClientProjection::default();
         let t0 = Instant::now();
         assert!(view.accept(sample.clone(), 1, t0));
+        sample.sequence = 0;
         sample.simulation_tick = 2;
         sample.mobs.reverse();
         sample.mobs[0].pos = point(1600.0).into(); // teleport
@@ -350,6 +465,7 @@ mod tests {
         assert!(view.spatial_grid.covers_slice(&view.mobs, |m| m.pos));
 
         // Unchanged endpoints keep their original clock. Corrections at the same tick snap.
+        sample.sequence += 1;
         sample.mobs.reverse();
         sample.projectiles[0].pos = point(1210.0).into();
         assert!(view.accept(sample.clone(), 1, halfway));
@@ -358,10 +474,12 @@ mod tests {
         assert_eq!(view.projectiles[1].pos, point(650.0));
 
         let absent = sample.mobs.remove(0);
+        sample.sequence += 1;
         let t2 = t1 + Duration::from_millis(100);
         sample.simulation_tick += 2;
         view.accept(sample.clone(), 1, t2);
         assert_eq!(view.mobs.len(), 1);
+        sample.sequence += 1;
         sample.simulation_tick += 2;
         sample.mobs.push(wire::Mob {
             pos: point(620.0).into(),

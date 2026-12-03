@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use macroquad::prelude::Vec2;
 
 pub use super::snapshot_v1::World as WorldSnapshot;
@@ -10,6 +12,10 @@ use crate::ecs::world::{
     BossPlayerState, MAX_BOSSES, PlayerId,
     MatchView, ReplicationFrame, World, valid_boss_id,
 };
+use crate::ecs::systems::combat::projectile_boss_contact_time;
+use super::SNAPSHOT_INTERVAL;
+
+const PROJECTILE_RETENTION_MARGIN: f32 = 16.0;
 
 #[inline]
 fn min_dist_sq_to_focus(pos: Vec2, focus: &[Vec2]) -> f32 {
@@ -250,6 +256,14 @@ pub(crate) struct SnapshotBuilder {
 }
 
 impl SnapshotBuilder {
+    /// Retain each recipient's buffers while sharing the spatial selection scratch.
+    pub(crate) fn build_into(&mut self, target: &mut WorldSnapshot, frame: &ReplicationFrame<'_>,
+        recipient: PlayerId, detail: SnapshotDetail, count: usize, previously_sent: &HashSet<u64>) {
+        std::mem::swap(target, &mut self.snapshot);
+        self.build_snapshot(frame, 0, Some(recipient), detail, count, Some(previously_sent));
+        std::mem::swap(target, &mut self.snapshot);
+    }
+
     pub(crate) fn build(
         &mut self,
         frame: &ReplicationFrame<'_>,
@@ -257,6 +271,18 @@ impl SnapshotBuilder {
         recipient: Option<PlayerId>,
         detail: SnapshotDetail,
         recipient_count: usize,
+    ) -> &WorldSnapshot {
+        self.build_snapshot(frame, sequence, recipient, detail, recipient_count, None)
+    }
+
+    fn build_snapshot(
+        &mut self,
+        frame: &ReplicationFrame<'_>,
+        sequence: u32,
+        recipient: Option<PlayerId>,
+        detail: SnapshotDetail,
+        recipient_count: usize,
+        previously_sent: Option<&HashSet<u64>>,
     ) -> &WorldSnapshot {
         let world = frame.state();
         let snapshot = &mut self.snapshot;
@@ -292,7 +318,19 @@ impl SnapshotBuilder {
             }
         }));
 
-        select_nearest_indices(world.projectiles, projectile_cap, |p| min_dist_sq_to_focus(p.pos, focus), &mut self.scores);
+        select_nearest_indices(world.projectiles, projectile_cap, |p| {
+            let horizon = SNAPSHOT_INTERVAL.as_secs_f32();
+            // Imminent body contacts always beat ordinary distance and retention.
+            if let Some(contact_time) = projectile_boss_contact_time(p, focus, horizon) {
+                return contact_time - horizon - 1.0;
+            }
+            let distance = min_dist_sq_to_focus(p.pos, focus);
+            if previously_sent.is_some_and(|ids| ids.contains(&(p.id as u64))) {
+                (distance.sqrt() - PROJECTILE_RETENTION_MARGIN).max(0.0).powi(2)
+            } else {
+                distance
+            }
+        }, &mut self.scores);
         snapshot.projectiles.clear();
         snapshot.projectiles.extend(self.scores.iter().map(|&(_, index)| {
             let projectile = &world.projectiles[index];
@@ -351,7 +389,8 @@ impl SnapshotBuilder {
             spin_angle: bh.spin_angle,
         }));
         snapshot.lightning_arcs.clear();
-        snapshot.lightning_arcs.extend(frame.lightning_arcs.iter().take(256).map(|&(a, b, t)| (a.into(), b.into(), t)));
+        let first_arc = frame.lightning_arcs.len().saturating_sub(super::snapshot_v1::MAX_LIGHTNING_ARCS);
+        snapshot.lightning_arcs.extend(frame.lightning_arcs[first_arc..].iter().map(|&(a, b, t)| (a.into(), b.into(), t)));
 
         snapshot.sequence = sequence;
         snapshot.simulation_tick = frame.simulation_tick;
@@ -550,6 +589,17 @@ mod tests {
         assert!(guest.render_frame().effects.particles.is_empty());
         assert_eq!(host.drain_audio_events().collect::<Vec<_>>(), [AudioEvent::BossDash]);
         assert!(host.pending_audio_events().is_empty());
+    }
+
+    #[test]
+    fn snapshot_prioritizes_new_lightning_arcs_when_the_budget_is_full() {
+        let mut host = World::new();
+        let cap = crate::network::snapshot_v1::MAX_LIGHTNING_ARCS;
+        host.replace_replicated_arcs((0..=cap).map(|i| (Vec2::X * i as f32, Vec2::Y, 0.2)));
+        let snapshot = WorldSnapshot::from_frame(&host.replication_frame(), 1);
+        assert_eq!(snapshot.lightning_arcs.len(), cap);
+        assert_eq!(snapshot.lightning_arcs[0].0.x, 1.0);
+        assert_eq!(snapshot.lightning_arcs[cap - 1].0.x, cap as f32);
     }
 
     fn exact_mob_indices(world: &World, count: usize, focus: &[Vec2]) -> Vec<usize> {

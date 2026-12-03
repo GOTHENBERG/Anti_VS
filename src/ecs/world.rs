@@ -511,6 +511,9 @@ pub(crate) struct PresentationState {
 
 type LightningArc = (Vec2, Vec2, f32);
 
+pub(crate) const LIGHTNING_ARC_LIFETIME: f32 = 0.22;
+pub(crate) const DEATH_RAY_LIFETIME: f32 = 0.28;
+
 impl PresentationState {
     pub fn add_floating_text(&mut self, pos: Vec2, text: String, color: Color, scale: f32) {
         if self.floating_texts.len() < 300 {

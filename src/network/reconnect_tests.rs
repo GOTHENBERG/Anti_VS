@@ -21,7 +21,7 @@ fn resume_slot(
     world: &mut World,
     now: Instant,
     move_port: bool,
-) {
+) -> Option<Command> {
     let old = guest(client).credentials.unwrap();
     let existing_sequence = guest(client).last_sequence.unwrap();
     let peer = &server(host).peers[0];
@@ -117,20 +117,18 @@ fn resume_slot(
     assert!(!server(host).peers[0].ready);
     client.confirm_snapshot(baseline.sequence);
     guest(client).poll(published);
-    let commands = server(host).poll(published);
-    assert!(
-        matches!(commands.first(), Some(Command::JoinBoss { player_id, ready: true, .. }) if *player_id == slot)
-    );
-    for command in commands {
-        // Actions have a separate retry timer. Tests below exercise them after this handshake.
-        assert!(!matches!(command, Command::RemoteAction { .. }));
-        crate::execute_command(world, command);
-    }
+    let mut commands = server(host).poll(published).into_iter();
+    let ready = commands.next().expect("confirmation returns control");
+    assert!(matches!(ready, Command::JoinBoss { player_id, ready: true, .. } if player_id == slot));
+    crate::execute_command(world, ready);
+    let replay = commands.next();
+    assert!(commands.next().is_none());
     let h = server(host);
     assert_eq!(h.credentials_match(new_address, current), Some(0));
     assert_eq!(h.credentials_match(new_address, old), None);
     assert_eq!(h.credentials_match(old_address, old), None);
     assert!(h.peers[0].ready && world.boss_by_id(slot).unwrap().human_controlled);
+    replay
 }
 
 #[test]
@@ -144,7 +142,7 @@ fn reconnect_fences_input_on_same_and_changed_address() {
             } else {
                 SNAPSHOT_STALE
             };
-        resume_slot(&mut host, &mut client, &mut world, now, move_port);
+        assert!(resume_slot(&mut host, &mut client, &mut world, now, move_port).is_none());
         client.send_command(Command::BossInput {
             player_id: slot,
             move_dir: NetVec2 { x: 1.0, y: 0.0 },
@@ -199,7 +197,7 @@ fn lan_dash_is_accepted_between_ticks_and_applied_once_on_the_next_tick() {
         let retry_at = if matches!(delivery, DashDelivery::ReconnectAndRetry) {
             // Replace the UDP socket while the first Result is still unread.
             let resume_at = received_at + ACTION_RETRY;
-            resume_slot(&mut host, &mut client, &mut world, resume_at, true);
+            assert!(resume_slot(&mut host, &mut client, &mut world, resume_at, true).is_none());
             resume_at + SNAPSHOT_INTERVAL + ACTION_RETRY
         } else {
             received_at + ACTION_RETRY
@@ -213,7 +211,8 @@ fn lan_dash_is_accepted_between_ticks_and_applied_once_on_the_next_tick() {
         } else {
             // Delay reading the Result and let the guest retry while still on tick 40.
             guest(&mut client).send_updates(retry_at);
-            assert!(server(&mut host).poll(retry_at).is_empty(), "{delivery:?}");
+            assert!(server(&mut host).poll(retry_at).iter().all(|cmd| matches!(cmd,
+                    Command::BossInput { player_id, dash_pressed: false, .. } if *player_id == slot)), "{delivery:?}");
         }
 
         world.is_network_paused = true;
@@ -235,7 +234,8 @@ fn lan_dash_is_accepted_between_ticks_and_applied_once_on_the_next_tick() {
             let retry_after_tick = retry_at + ACTION_RETRY;
             guest(&mut client).send_updates(retry_after_tick);
             assert!(
-                server(&mut host).poll(retry_after_tick).is_empty(),
+                server(&mut host).poll(retry_after_tick).iter().all(|cmd| matches!(cmd,
+                    Command::BossInput { player_id, dash_pressed: false, .. } if *player_id == slot)),
                 "{delivery:?}"
             );
             guest(&mut client).poll(retry_after_tick);
@@ -310,7 +310,14 @@ fn reconnect_completes_or_replays_the_same_action_result() {
             }
             let old = guest(&mut client).credentials.unwrap();
             let resume_at = start + ACTION_RETRY;
-            resume_slot(&mut host, &mut client, &mut world, resume_at, true);
+            let replay = resume_slot(&mut host, &mut client, &mut world, resume_at, true);
+            if matches!(cut, BreakAt::Sent) {
+                // First delivery was lost. The retry arrives with the baseline confirmation.
+                assert!(replay.is_some());
+                in_flight = replay;
+            } else {
+                assert!(replay.is_none(), "duplicate dispatch at cutover: {cut:?}");
+            }
             guest(&mut client).receive_control(
                 ControlPacket::Result {
                     room: old.room,
@@ -324,12 +331,10 @@ fn reconnect_completes_or_replays_the_same_action_result() {
             assert_eq!(guest(&mut client).actions.front().unwrap().id, 1);
             let retry_at = resume_at + SNAPSHOT_INTERVAL + ACTION_RETRY;
             guest(&mut client).send_updates(retry_at);
-            let mut commands = server(&mut host).poll(retry_at);
-            if matches!(cut, BreakAt::Sent) {
-                assert_eq!(commands.len(), 1);
-                in_flight = commands.pop();
-            }
-            assert!(commands.is_empty(), "duplicate dispatch at {cut:?}");
+            assert!(
+                server(&mut host).poll(retry_at).is_empty(),
+                "duplicate dispatch at {cut:?}"
+            );
             if let Some(command) = in_flight {
                 assert_eq!(apply_dash(&mut world, &mut host, command), accepted);
                 applications += 1;

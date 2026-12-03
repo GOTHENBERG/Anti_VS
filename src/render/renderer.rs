@@ -282,7 +282,7 @@ fn render_world_inner<R>(
     }
 
     // 7. Луч Смерти (Death Ray)
-    if let Some((start, end, timer)) = world.bosses[0].death_ray_active {
+    for (start, end, timer) in world.bosses.iter().filter_map(|boss| boss.death_ray_active) {
         let alpha = (timer / 0.35).clamp(0.0, 1.0);
         let ray_color = Color::new(0.4, 0.8, 1.0, alpha);
         let core_color = Color::new(1.0, 1.0, 1.0, alpha);
@@ -293,7 +293,7 @@ fn render_world_inner<R>(
 
     // 7.1 Дуги цепных молний (TeslaCoil, StaticCore, UkuleleResonance, ChainLightning, StormGodWrath)
     for &(start, end, timer) in frame.effects.lightning_arcs {
-        let alpha = (timer / 0.22).clamp(0.0, 1.0);
+        let alpha = (timer / crate::ecs::world::LIGHTNING_ARC_LIFETIME).clamp(0.0, 1.0);
         draw_line(start.x, start.y, end.x, end.y, 4.5, Color::new(0.3, 0.8, 1.0, alpha * 0.75));
         draw_line(start.x, start.y, end.x, end.y, 2.0, Color::new(1.0, 1.0, 1.0, alpha));
     }

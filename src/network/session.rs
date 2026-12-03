@@ -1,7 +1,8 @@
 #[cfg(test)]
 use crate::ecs::world::World;
+use super::SNAPSHOT_INTERVAL;
 use super::client_projection::ClientProjection;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
@@ -9,6 +10,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::ecs::world::{MAX_BOSSES, PRIMARY_BOSS_ID, PlayerId, ReplicationFrame, valid_boss_id};
+use crate::network::driver::NetworkDriver;
 use crate::network::snapshot::{SnapshotBuilder, SnapshotDetail, WorldSnapshot};
 use crate::network::snapshot_codec::{MAX_SNAPSHOT_BYTES, SnapshotDecoder, SnapshotEncoder};
 use crate::protocol::commands::{Command, MatchOutcome, NetVec2, PlayerAction};
@@ -17,8 +19,19 @@ use crate::protocol::commands::{Command, MatchOutcome, NetVec2, PlayerAction};
 mod diagnostics;
 use diagnostics::{Flow, Monitor, Probe};
 
-const PROTOCOL_VERSION: u16 = 4;
-const SNAPSHOT_INTERVAL: Duration = Duration::from_millis(100);
+#[path = "window_service.rs"]
+mod window_service;
+pub(crate) use window_service::WindowNetwork;
+
+fn session_now() -> Instant {
+    #[cfg(test)]
+    if let Some(now) = frame_timing::now() {
+        return now;
+    }
+    Instant::now()
+}
+
+const PROTOCOL_VERSION: u16 = 5;
 const INPUT_INTERVAL: Duration = Duration::from_millis(50);
 const INPUT_TIMEOUT: Duration = Duration::from_millis(350);
 const ACTION_RETRY: Duration = Duration::from_millis(120);
@@ -33,10 +46,13 @@ const MAX_PARITY_DATA_CHUNKS: usize = 64;
 const COVERAGE_WINDOW: u32 = u16::BITS;
 const DETAIL_CHANGE_INTERVAL: Duration = Duration::from_millis(1500);
 const DETAIL_RECOVERY_INTERVAL: Duration = Duration::from_secs(8);
-pub(crate) const SNAPSHOT_CHUNK_PAYLOAD: usize = 1100;
+// The session version fixes the stride used for reassembly and XOR recovery.
+pub(crate) const SNAPSHOT_CHUNK_PAYLOAD: usize = 1024;
 pub(crate) const SNAPSHOT_HEADER_LEN: usize = 40;
 const HEADER_LEN: usize = SNAPSHOT_HEADER_LEN;
-const MAX_DATAGRAM: usize = HEADER_LEN + SNAPSHOT_CHUNK_PAYLOAD;
+const SNAPSHOT_DATAGRAM: usize = HEADER_LEN + SNAPSHOT_CHUNK_PAYLOAD;
+pub(super) const MAX_DATAGRAM: usize = 1140; // Control messages and shared receive buffers.
+const _: () = assert!(SNAPSHOT_DATAGRAM <= MAX_DATAGRAM);
 pub(super) const SNAPSHOT_MAGIC: [u8; 4] = *b"AVS3";
 #[cfg(feature = "iroh-net")]
 pub(super) const MAX_BASELINE_PACKET: usize = BASELINE_HEADER_LEN + MAX_SNAPSHOT_BYTES;
@@ -196,12 +212,18 @@ fn send_control(link: &Link, to: Address, packet: ControlPacket) -> u64 {
     0
 }
 
+// Preserve the phase on a late wake and send at most one update.
+fn advance_deadline(last: &mut Instant, now: Instant, period: Duration) {
+    let remainder = now.duration_since(*last).as_nanos() % period.as_nanos();
+    *last = now - Duration::from_nanos(remainder as u64);
+}
+
 fn newer_sequence(candidate: u32, previous: u32) -> bool {
     let distance = candidate.wrapping_sub(previous);
     distance > 0 && distance <= u32::MAX / 2
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Input {
     move_dir: NetVec2,
     aim_dir: NetVec2,
@@ -242,7 +264,10 @@ struct Peer {
     last_input: Option<Instant>,
     last_input_seq: Option<u32>,
     next_input: Option<Input>,
-    action_to_deliver: Option<(u64, PlayerAction)>,
+    action_to_deliver: Option<(u64, PlayerAction, Option<Input>)>,
+    prepared: Option<WorldSnapshot>,
+    sent_projectiles: HashSet<u64>,
+    can_capture: bool,
     in_flight: Option<u64>,
     // Stop-and-wait: the guest cannot issue the next ID until it consumes this result.
     // These two states (in_flight, last_result) belong to the slot and match across attachments.
@@ -276,6 +301,9 @@ impl Peer {
     fn require_baseline(&mut self) {
         self.ready = false;
         self.first_baseline = None;
+        self.prepared = None;
+        self.sent_projectiles.clear();
+        self.can_capture = false;
         self.good_coverage_since = None;
         #[cfg(feature = "iroh-net")]
         { self.last_baseline_sent = None; }
@@ -367,6 +395,8 @@ struct HostState {
     last_snapshot: Instant,
     sequence: u32,
     snapshot_builder: SnapshotBuilder,
+    last_capture: Option<Instant>,
+    outcome: Option<MatchOutcome>,
     encoder: Option<SnapshotEncoder>,
     adaptive_detail: bool,
     #[cfg(test)]
@@ -374,6 +404,16 @@ struct HostState {
 }
 
 impl HostState {
+    fn queue_slot_state(inbox: &mut Vec<Command>, slot: PlayerId, state: Command) {
+        // Preserve a pending spawn before a disconnect. A rejoin supersedes both.
+        inbox.retain(|command| match command {
+            Command::JoinBoss { player_id, .. } if matches!(state, Command::JoinBoss { .. }) => *player_id != slot,
+            Command::DisconnectBoss { player_id } => *player_id != slot,
+            _ => true,
+        });
+        inbox.push(state);
+    }
+
     fn result(&mut self, index: usize, id: u64, accepted: bool) {
         let to = self.peers[index].address;
         self.peers[index].flow.tx += send_control(
@@ -446,7 +486,7 @@ impl HostState {
                 peer.require_baseline();
                 peer.next_input = None;
                 peer.last_input = None;
-                self.inbox.push(peer.join());
+                Self::queue_slot_state(&mut self.inbox, peer.id, peer.join());
             }
             index
         } else {
@@ -472,6 +512,9 @@ impl HostState {
                 disconnected: false,
                 ready: false,
                 first_baseline: None,
+                prepared: None,
+                sent_projectiles: HashSet::new(),
+                can_capture: false,
                 #[cfg(feature = "iroh-net")]
                 last_baseline_sent: None,
                 last_input: None,
@@ -485,7 +528,7 @@ impl HostState {
                 last_feedback: None,
                 good_coverage_since: None,
             };
-            self.inbox.push(peer.join());
+            Self::queue_slot_state(&mut self.inbox, peer.id, peer.join());
             let index = self.peers.partition_point(|peer| peer.id < id);
             self.peers.insert(index, peer);
             index
@@ -511,7 +554,7 @@ impl HostState {
         );
     }
 
-    fn poll_into(&mut self, now: Instant, batch: &mut Vec<Command>) {
+    fn receive(&mut self, now: Instant) {
         for peer in &mut self.peers {
             let transport_changed = peer.transport_id != self.link.transport_id(peer.address);
             if !peer.disconnected && (now.duration_since(peer.last_seen) > CLIENT_TIMEOUT || transport_changed) {
@@ -520,7 +563,7 @@ impl HostState {
                 peer.next_input = None;
                 peer.last_input = None;
                 peer.action_to_deliver = None;
-                self.inbox.push(Command::DisconnectBoss { player_id: peer.id });
+                Self::queue_slot_state(&mut self.inbox, peer.id, Command::DisconnectBoss { player_id: peer.id });
             }
         }
         self.peers
@@ -588,7 +631,7 @@ impl HostState {
                     }
                     let expected = peer.last_result.map_or(1, |(previous, _)| previous.saturating_add(1));
                     if id == expected && peer.in_flight.is_none() && peer.action_to_deliver.is_none() {
-                        peer.action_to_deliver = Some((id, action));
+                        peer.action_to_deliver = Some((id, action, peer.next_input.take()));
                     }
                 }
                 ControlPacket::ConfirmSnapshot { credentials, sequence, coverage } => {
@@ -603,7 +646,7 @@ impl HostState {
                     {
                         peer.ready = true;
                         peer.confirmed_generation = Some(peer.generation);
-                        self.inbox.push(peer.join());
+                        Self::queue_slot_state(&mut self.inbox, peer.id, peer.join());
                     }
                     if peer.ready && self.adaptive_detail {
                         if let Some(coverage @ 0..=100) = coverage {
@@ -616,18 +659,34 @@ impl HostState {
         }
 
         for peer in &mut self.peers {
-            if let Some(input) = peer.next_input.take() {
-                self.inbox.push(input.command(peer.id));
-            } else if peer.last_input.is_some_and(|last| now.duration_since(last) > INPUT_TIMEOUT) {
+            if peer.last_input.is_some_and(|last| now.duration_since(last) > INPUT_TIMEOUT) {
                 peer.last_input = None;
-                self.inbox.push(Input { move_dir: ZERO, aim_dir: ZERO }.command(peer.id));
+                peer.next_input = Some(Input { move_dir: ZERO, aim_dir: ZERO });
             }
-            if let Some((id, action)) = peer.action_to_deliver.take() {
+        }
+    }
+
+    fn drain_commands(&mut self, batch: &mut Vec<Command>) {
+        for peer in &mut self.peers {
+            // The window applies lifecycle commands under the same session lock before capture.
+            peer.can_capture = !peer.disconnected;
+            if let Some((id, action, preceding_input)) = peer.action_to_deliver.take() {
+                if let Some(input) = preceding_input {
+                    self.inbox.push(input.command(peer.id));
+                }
                 peer.in_flight = Some(id);
                 self.inbox.push(Command::RemoteAction { player_id: peer.id, action_id: id, action });
             }
+            if let Some(input) = peer.next_input.take() {
+                self.inbox.push(input.command(peer.id));
+            }
         }
         std::mem::swap(&mut self.inbox, batch);
+    }
+
+    fn poll_into(&mut self, now: Instant, batch: &mut Vec<Command>) {
+        self.receive(now);
+        self.drain_commands(batch);
     }
 
     #[cfg(test)]
@@ -638,26 +697,42 @@ impl HostState {
     }
 
     fn publish(&mut self, frame: &ReplicationFrame<'_>, now: Instant) {
-        self.monitor.tick = Some(frame.simulation_tick);
-        if now.duration_since(self.last_snapshot) < SNAPSHOT_INTERVAL
-            || !self.peers.iter().any(|peer| !peer.disconnected)
-        {
-            return;
+        if now.duration_since(self.last_snapshot) >= SNAPSHOT_INTERVAL {
+            self.capture(frame, now);
+            self.publish_prepared(now);
         }
-        self.last_snapshot = now;
-        self.sequence = self.sequence.wrapping_add(1);
-        let mut packet = [0; MAX_DATAGRAM];
-        packet[..4].copy_from_slice(&SNAPSHOT_MAGIC);
-        packet[4..20].copy_from_slice(&self.room);
-        packet[20..24].copy_from_slice(&self.epoch.to_be_bytes());
-        packet[24..28].copy_from_slice(&self.sequence.to_be_bytes());
-        let outcome = if !frame.state().bosses.iter().any(|boss| boss.boss_health.is_alive()) {
+    }
+
+    fn capture(&mut self, frame: &ReplicationFrame<'_>, now: Instant) {
+        self.last_capture = Some(now);
+        self.monitor.tick = Some(frame.simulation_tick);
+        self.outcome = if !frame.state().bosses.iter().any(|boss| boss.boss_health.is_alive()) {
             Some(MatchOutcome::DirectorWon)
         } else if frame.simulation_tick >= frame.match_rules.cap_ticks() {
             Some(MatchOutcome::BossTeamWon)
         } else {
             None
         };
+        let count = self.peers.iter().filter(|p| !p.disconnected).count();
+        for peer in self.peers.iter_mut().filter(|p| p.can_capture && !p.disconnected) {
+            let target = peer.prepared.get_or_insert_with(WorldSnapshot::default);
+            self.snapshot_builder.build_into(target, frame, peer.id, peer.detail, count, &peer.sent_projectiles);
+        }
+    }
+
+    fn publish_prepared(&mut self, now: Instant) {
+        if now.duration_since(self.last_snapshot) < SNAPSHOT_INTERVAL
+            || !self.peers.iter().any(|p| !p.disconnected && p.prepared.is_some()) {
+            return;
+        }
+        if self.sequence == 0 { self.last_snapshot = now; }
+        else { advance_deadline(&mut self.last_snapshot, now, SNAPSHOT_INTERVAL); }
+        self.sequence = self.sequence.wrapping_add(1);
+        let mut packet = [0; SNAPSHOT_DATAGRAM];
+        packet[..4].copy_from_slice(&SNAPSHOT_MAGIC);
+        packet[4..20].copy_from_slice(&self.room);
+        packet[20..24].copy_from_slice(&self.epoch.to_be_bytes());
+        packet[24..28].copy_from_slice(&self.sequence.to_be_bytes());
         // Sequence lives in the snapshot and in each fragment header.
         #[cfg(test)]
         let parity_enabled = self.snapshot_parity;
@@ -674,10 +749,9 @@ impl HostState {
             }
             !peer.disconnected
         };
-        let recipient_count = self.peers.iter().filter(|peer| snapshot_due(peer)).count();
         for peer in self.peers.iter_mut().filter(|peer| !peer.disconnected) {
             packet[28..36].copy_from_slice(&peer.generation.to_be_bytes());
-            if let Some(outcome) = outcome {
+            if let Some(outcome) = self.outcome {
                 peer.flow.tx += send_control(&self.link, peer.address, ControlPacket::MatchFinished {
                     room: self.room, epoch: self.epoch, outcome,
                 });
@@ -685,9 +759,12 @@ impl HostState {
             if !snapshot_due(peer) {
                 continue;
             }
-            let snapshot = self.snapshot_builder.build(frame, self.sequence, Some(peer.id), peer.detail, recipient_count);
+            let Some(snapshot) = &mut peer.prepared else { continue; };
+            snapshot.sequence = self.sequence;
             let Some(compressed) = self.encoder.get_or_insert_with(SnapshotEncoder::default).encode(snapshot)
             else { continue; };
+            peer.sent_projectiles.clear();
+            peer.sent_projectiles.extend(snapshot.projectiles.iter().map(|projectile| projectile.id));
             if !peer.ready {
                 peer.first_baseline.get_or_insert(self.sequence);
                 #[cfg(feature = "iroh-net")]
@@ -729,6 +806,7 @@ struct PendingAction {
     id: u64,
     action: PlayerAction,
     sent: Option<Instant>,
+    dash_input: Option<Input>,
 }
 
 struct ClientState {
@@ -750,7 +828,8 @@ struct ClientState {
     player_id: Option<PlayerId>,
     last_hello: Instant,
     last_input: Instant,
-    pending_input: Option<Input>,
+    pending_input: Option<(Input, Instant)>,
+    last_sent_input: Option<Input>,
     input_seq: u32,
     next_action: u64,
     actions: VecDeque<PendingAction>,
@@ -787,7 +866,11 @@ impl ClientState {
         self.recovering = false;
         self.input_seq = 0;
         self.pending_input = None;
-        if let Some(action) = self.actions.front_mut() { action.sent = None; }
+        self.last_sent_input = None;
+        for action in &mut self.actions {
+            action.sent = None;
+            action.dash_input = None;
+        }
         self.local_offer = None;
         self.pending_snapshots.clear();
         self.latest_snapshot = None;
@@ -803,10 +886,14 @@ impl ClientState {
 
     fn enqueue_action(&mut self, action: PlayerAction) {
         if self.actions.len() >= MAX_PENDING_ACTIONS {
-            self.monitor.warn(Instant::now(), "Перегрузка · очередь действий заполнена");
+            self.monitor.warn(session_now(), "Перегрузка · очередь действий заполнена");
             return;
         }
-        self.actions.push_back(PendingAction { id: self.next_action, action, sent: None });
+        let dash_input = match action {
+            PlayerAction::Dash => self.pending_input.map(|(input, _)| input),
+            _ => None,
+        };
+        self.actions.push_back(PendingAction { id: self.next_action, action, sent: None, dash_input });
         self.next_action += 1;
     }
 
@@ -815,13 +902,13 @@ impl ClientState {
             Command::BossInput { player_id, move_dir, aim_dir, dash_pressed }
                 if Some(player_id) == self.player_id && move_dir.is_finite() && aim_dir.is_finite() =>
             {
-                self.pending_input = Some(Input { move_dir, aim_dir });
-                if dash_pressed && self.connected(Instant::now()) {
+                self.pending_input = Some((Input { move_dir, aim_dir }, session_now()));
+                if dash_pressed && self.connected(session_now()) {
                     self.enqueue_action(PlayerAction::Dash);
                 }
             }
             Command::TogglePause { player_id, paused } if Some(player_id) == self.player_id => {
-                if self.connected(Instant::now()) {
+                if self.connected(session_now()) {
                     self.enqueue_action(PlayerAction::Pause { paused });
                 }
             }
@@ -865,17 +952,29 @@ impl ClientState {
 
         let Some(credentials) = self.credentials else { return; };
         if self.recovering { return; }
-        if let Some(sequence) = self.applied_sequence {
-            if self.confirmed_at.is_none_or(|time| now.duration_since(time) >= Duration::from_millis(500)) {
-                self.confirmed_at = Some(now);
-                let coverage = (self.coverage_span == COVERAGE_WINDOW)
-                    .then(|| (self.coverage_bits.count_ones() * 100 / COVERAGE_WINDOW) as u8);
-                self.flow.tx += send_control(&self.link, self.host, ControlPacket::ConfirmSnapshot { credentials, sequence, coverage });
-            }
+        let input_due = now.duration_since(self.last_input) >= INPUT_INTERVAL;
+        if input_due {
+            advance_deadline(&mut self.last_input, now, INPUT_INTERVAL);
         }
-        if now.duration_since(self.last_input) >= INPUT_INTERVAL {
-            self.last_input = now;
-            if let Some(input) = self.pending_input.take() {
+        // A stalled guest frame can leave a decoded baseline waiting for projection.
+        // Send its confirmation before spending a retry on the new attachment.
+        let Some(sequence) = self.applied_sequence else { return; };
+        if self.confirmed_at.is_none_or(|time| now.duration_since(time) >= Duration::from_millis(500)) {
+            self.confirmed_at = Some(now);
+            let coverage = (self.coverage_span == COVERAGE_WINDOW)
+                .then(|| (self.coverage_bits.count_ones() * 100 / COVERAGE_WINDOW) as u8);
+            self.flow.tx += send_control(&self.link, self.host, ControlPacket::ConfirmSnapshot { credentials, sequence, coverage });
+        }
+        if input_due {
+            // On its first transmission, put the sampled dash direction on the wire
+            // before the action. Later frames may already have replaced the held input.
+            let dash_input = self.actions.front_mut().and_then(|action| action.dash_input.take());
+            let held = self.pending_input.map(|(sample, sampled_at)| {
+                if now.saturating_duration_since(sampled_at) < INPUT_TIMEOUT { sample }
+                else { Input { move_dir: ZERO, aim_dir: ZERO } }
+            });
+            if let Some(input) = dash_input.or(held) {
+                self.last_sent_input = Some(input);
                 self.input_seq = self.input_seq.wrapping_add(1);
                 self.flow.tx += send_control(
                     &self.link,
@@ -890,7 +989,10 @@ impl ClientState {
             }
         }
         if let Some(action) = self.actions.front_mut() {
-            if action.sent.is_none_or(|sent| now.duration_since(sent) >= ACTION_RETRY) {
+            if action.dash_input == self.last_sent_input {
+                action.dash_input = None;
+            }
+            if action.dash_input.is_none() && action.sent.is_none_or(|sent| now.duration_since(sent) >= ACTION_RETRY) {
                 action.sent = Some(now);
                 self.flow.tx += send_control(
                     &self.link,
@@ -1078,7 +1180,7 @@ impl ClientState {
         }
         #[cfg(feature = "iroh-net")]
         if let Link::Iroh(link) = &mut self.link {
-            for _ in 0..2 {
+            for _ in 0..super::iroh_link::BASELINE_RX_QUEUE {
                 let Some((address, data)) = link.recv_baseline() else { break; };
                 let Some(credentials) = self.credentials else { continue; };
                 if Address::Iroh(address) == self.host { self.flow.rx += data.len() as u64; }
@@ -1095,7 +1197,7 @@ impl ClientState {
                 }
             }
         }
-        // Decode at most one snapshot in each rendered frame and discard older assemblies.
+        // Decode only the newest complete snapshot in this service pass.
         if let Some((sequence, data)) = complete {
             if let Some(snapshot) = self.decoder.get_or_insert_with(SnapshotDecoder::default).decode(&data) {
                 if snapshot.sequence == sequence
@@ -1127,10 +1229,11 @@ enum SessionMode {
 
 pub struct UdpDriver {
     mode: SessionMode,
+    independent: bool,
 }
 
 impl UdpDriver {
-    pub fn local() -> Self { Self { mode: SessionMode::Local(Vec::new()) } }
+    pub fn local() -> Self { Self { independent: false, mode: SessionMode::Local(Vec::new()) } }
 
     pub fn host(bind: &str) -> io::Result<Self> {
         let socket = UdpSocket::bind(bind)?;
@@ -1165,7 +1268,7 @@ impl UdpDriver {
     }
 
     fn new_host(link: Link, invitation: Option<Capability>, invite_code: Option<String>) -> io::Result<Self> {
-        Ok(Self { mode: SessionMode::Host(Box::new(HostState {
+        Ok(Self { independent: false, mode: SessionMode::Host(Box::new(HostState {
             last_generation: 0,
             monitor: Monitor::default(),
             link,
@@ -1176,9 +1279,11 @@ impl UdpDriver {
             primary_reserved: false,
             peers: Vec::with_capacity(MAX_BOSSES),
             inbox: Vec::new(),
-            last_snapshot: Instant::now() - SNAPSHOT_INTERVAL,
+            last_snapshot: session_now() - SNAPSHOT_INTERVAL,
             sequence: 0,
             snapshot_builder: SnapshotBuilder::default(),
+            last_capture: None,
+            outcome: None,
             encoder: None,
             adaptive_detail: true,
             #[cfg(test)]
@@ -1210,15 +1315,15 @@ impl UdpDriver {
     }
 
     fn new_client(link: Link, host: Address, invitation: Option<Capability>, name: String, skin: u8) -> io::Result<Self> {
-        let now = Instant::now();
-        Ok(Self { mode: SessionMode::Client(Box::new(ClientState {
+        let now = session_now();
+        Ok(Self { independent: false, mode: SessionMode::Client(Box::new(ClientState {
             transport_id: None,
             recovering: false, awaiting_recovery_base: false,
             flow: Flow::default(), awaiting_echo: false, last_welcome: None,
             monitor: Monitor::default(),
             link, host, name: name.chars().take(32).collect(), skin: skin % 5,
             nonce: new_capability()?, invitation, credentials: None, retired_room: None, player_id: None,
-            last_hello: now - Duration::from_secs(2), last_input: now, pending_input: None, input_seq: 0,
+            last_hello: now - Duration::from_secs(2), last_input: now, pending_input: None, last_sent_input: None, input_seq: 0,
             next_action: 1, actions: VecDeque::new(), local_offer: None, pending_snapshots: HashMap::new(),
             latest_snapshot: None, last_sequence: None, last_snapshot_received: None,
             applied_sequence: None, confirmed_at: None,
@@ -1231,8 +1336,7 @@ impl UdpDriver {
         if let SessionMode::Host(host) = &self.mode { host.invite_code.as_deref() } else { None }
     }
 
-    #[cfg(test)]
-    fn host_local_addr(&self) -> Option<SocketAddr> {
+    pub(crate) fn host_local_addr(&self) -> Option<SocketAddr> {
         match &self.mode {
             SessionMode::Host(host) => match &host.link {
                 Link::Udp(socket) => socket.local_addr().ok(),
@@ -1252,6 +1356,24 @@ pub(crate) enum GuestUpdate {
 }
 
 impl UdpDriver {
+    fn service_network(&mut self, now: Instant) {
+        match &mut self.mode {
+            SessionMode::Host(host) => {
+                host.receive(now);
+                host.publish_prepared(now);
+            }
+            SessionMode::Client(client) => client.poll(now),
+            SessionMode::Local(_) => return,
+        }
+        self.record_diagnostics(now);
+    }
+
+    /// Service the connection and project its latest sample at the start of a guest frame.
+    pub(crate) fn service_guest_frame(&mut self, view: &mut ClientProjection, batch: &mut Vec<Command>) -> GuestUpdate {
+        self.poll_commands_into(batch);
+        self.present_guest(view, session_now())
+    }
+
     /// Apply the accepted sample before acknowledging it and before building the window's camera.
     pub(crate) fn present_guest(&mut self, view: &mut ClientProjection, now: Instant) -> GuestUpdate {
         let SessionMode::Client(client) = &mut self.mode else { return GuestUpdate::Unchanged; };
@@ -1267,7 +1389,13 @@ impl UdpDriver {
                 client.local_offer = boss.level_up_options.as_ref().map(|_| boss.perk_offer_id);
                 client.applied_sequence = Some(sequence);
                 client.interpolation_ms = view.window_ms();
-                return if baseline { GuestUpdate::Baseline } else { GuestUpdate::Snapshot };
+                if baseline {
+                    // The first visible arena frame must also show its current connection stage.
+                    client.monitor.request_sample();
+                    self.record_diagnostics(now);
+                    return GuestUpdate::Baseline;
+                }
+                return GuestUpdate::Snapshot;
             }
         }
         view.advance(now);
@@ -1275,12 +1403,13 @@ impl UdpDriver {
     }
 }
 
-impl super::driver::NetworkDriver for UdpDriver {
+impl NetworkDriver for UdpDriver {
     fn send_command(&mut self, command: Command) {
         match &mut self.mode {
             SessionMode::Local(inbox) => inbox.push(command),
             SessionMode::Host(host) => host.inbox.push(command),
-            SessionMode::Client(client) => client.send(command),
+            SessionMode::Client(client) if !self.independent || client.applied_sequence.is_some() => client.send(command),
+            SessionMode::Client(_) => {},
         }
     }
 
@@ -1288,10 +1417,12 @@ impl super::driver::NetworkDriver for UdpDriver {
         batch.clear();
         match &mut self.mode {
             SessionMode::Local(inbox) => std::mem::swap(inbox, batch),
-            SessionMode::Host(host) => host.poll_into(Instant::now(), batch),
-            SessionMode::Client(client) => client.poll(Instant::now()),
+            SessionMode::Host(host) if self.independent => host.drain_commands(batch),
+            SessionMode::Client(_) if self.independent => {},
+            SessionMode::Host(host) => host.poll_into(session_now(), batch),
+            SessionMode::Client(client) => client.poll(session_now()),
         }
-        self.record_diagnostics(Instant::now());
+        self.record_diagnostics(session_now());
     }
 
     fn is_network_client(&self) -> bool { matches!(self.mode, SessionMode::Client(_)) }
@@ -1299,7 +1430,7 @@ impl super::driver::NetworkDriver for UdpDriver {
     fn is_networked(&self) -> bool { !matches!(self.mode, SessionMode::Local(_)) }
     fn is_network_connected(&self) -> bool {
         match &self.mode {
-            SessionMode::Client(client) => client.connected(Instant::now()),
+            SessionMode::Client(client) => client.connected(session_now()),
             _ => true,
         }
     }
@@ -1327,7 +1458,14 @@ impl super::driver::NetworkDriver for UdpDriver {
 
     fn publish_snapshot(&mut self, frame: &ReplicationFrame<'_>) {
         if let SessionMode::Host(host) = &mut self.mode {
-            host.publish(frame, Instant::now());
+            let now = session_now();
+            if !self.independent {
+                host.publish(frame, now);
+            } else if host.monitor.tick != Some(frame.simulation_tick)
+                || host.last_capture.is_none_or(|last| now.duration_since(last) >= SNAPSHOT_INTERVAL)
+                || host.peers.iter().any(|p| p.can_capture && !p.disconnected && p.prepared.is_none()) {
+                host.capture(frame, now);
+            }
         }
     }
 
@@ -1358,11 +1496,14 @@ impl super::driver::NetworkDriver for UdpDriver {
         if let SessionMode::Host(host) = &mut self.mode {
             host.epoch = host.epoch.wrapping_add(1);
             host.sequence = 0;
+            host.last_capture = None;
+            host.inbox.clear();
             host.monitor.reset_match();
-            host.last_snapshot = Instant::now() - SNAPSHOT_INTERVAL;
+            host.last_snapshot = session_now() - SNAPSHOT_INTERVAL;
             for peer in &mut host.peers {
                 peer.reset_input_and_actions();
                 peer.require_baseline();
+                peer.can_capture = !peer.disconnected;
                 if !peer.disconnected {
                     peer.flow.tx += send_control(
                         &host.link, peer.address,
@@ -1396,8 +1537,24 @@ impl super::driver::NetworkDriver for UdpDriver {
 mod reconnect_tests;
 
 #[cfg(test)]
+#[path = "queue_budget_tests.rs"]
+mod queue_budget_tests;
+
+#[cfg(test)]
+#[path = "datagram_limit_tests.rs"]
+mod datagram_limit_tests;
+
+#[cfg(test)]
 #[path = "acceptance.rs"]
 mod acceptance;
+
+#[cfg(test)]
+#[path = "acceptance_v5.rs"]
+mod acceptance_v5;
+
+#[cfg(test)]
+#[path = "frame_timing.rs"]
+mod frame_timing;
 
 #[cfg(test)]
 mod tests {
@@ -1526,6 +1683,15 @@ mod tests {
             assert_eq!(world.bosses[0].boss_health.current, 713.0);
             assert_eq!(world.bosses[0].boss_inventory.current_xp, 19.0);
             assert!((world.structures[0].health.max / full_health - MAX_BOSSES as f32).abs() < 1e-5);
+
+            let retry = start + Duration::from_secs(2);
+            let SessionMode::Client(denied) = &mut clients[guests].mode else { unreachable!() };
+            denied.poll(retry);
+            assert!(server.poll(retry).is_empty());
+            denied.poll(retry);
+            assert_eq!(denied.notice.as_deref(), Some("В комнате нет свободных мест"));
+            assert!(denied.credentials.is_none() && denied.latest_snapshot.is_none());
+            assert!(server.peers.iter().all(|peer| peer.ready));
         }
     }
 
@@ -1642,33 +1808,44 @@ mod tests {
     }
 
     #[test]
-    fn lan_rejects_v3_before_assigning_a_slot() {
+    fn lan_rejects_old_session_versions_before_assigning_a_slot() {
         let mut host = UdpDriver::host("127.0.0.1:0").unwrap();
         let mut guest = UdpDriver::client(host.host_local_addr().unwrap(), "Old guest".into(), 0).unwrap();
         let SessionMode::Client(client) = &mut guest.mode else { unreachable!() };
-        send_control(&client.link, client.host, ControlPacket::Hello {
-            version: 3,
-            probe: Probe::default(),
-            generation: None,
-            need_baseline: false,
-            nonce: client.nonce,
-            resume: None,
-            invitation: None,
-            name: client.name.clone(),
-            skin: client.skin,
-        });
-        let now = Instant::now();
         let SessionMode::Host(server) = &mut host.mode else { unreachable!() };
-        assert!(server.poll(now).is_empty());
-        assert!(server.peers.is_empty());
-        let mut bytes = [0; MAX_DATAGRAM];
-        let (len, address) = client.link.recv(&mut bytes).expect("version rejection");
-        assert!(address == client.host);
-        assert!(matches!(
-            serde_json::from_slice(&bytes[..len]),
-            Ok(ControlPacket::RejectVersion { supported: 4, nonce }) if nonce == client.nonce
-        ));
-        assert_eq!(client.player_id, None);
+        let now = Instant::now();
+        client.last_hello = now;
+        for version in [3, 4] {
+            client.notice = None;
+            send_control(&client.link, client.host, ControlPacket::Hello {
+                version,
+                probe: Probe::default(),
+                generation: None,
+                need_baseline: false,
+                nonce: client.nonce,
+                resume: None,
+                invitation: None,
+                name: client.name.clone(),
+                skin: client.skin,
+            });
+            assert!(server.poll(now).is_empty());
+            assert!(server.peers.is_empty());
+            client.poll(now);
+            assert_eq!(
+                client.notice.as_deref(),
+                Some("Несовместимая версия сети. У хоста 5, у игрока 5.")
+            );
+            assert_eq!(client.player_id, None);
+            assert!(client.credentials.is_none() && client.latest_snapshot.is_none());
+        }
+        let now = now + Duration::from_millis(500);
+        client.poll(now);
+        assert!(matches!(server.poll(now).as_slice(), [
+            Command::JoinBoss { player_id: PRIMARY_BOSS_ID, ready: false, .. }
+        ]));
+        client.poll(now);
+        assert_eq!(client.player_id, Some(PRIMARY_BOSS_ID));
+        assert!(client.notice.is_none());
     }
 
     #[test]
@@ -1690,7 +1867,14 @@ mod tests {
         world.simulation_tick = 2;
         world.boss_by_id_mut(slot).unwrap().boss_pos = origin;
         world.mobs.push(MobEntity::new_test(77, origin, 1));
+        let ray = (origin, origin + Vec2::X * 450.0, 0.28);
+        world.boss_by_id_mut(slot).unwrap().death_ray_active = Some(ray);
+        world.replace_replicated_arcs([(origin, origin + Vec2::X * 30.0, 0.22)]);
         project(&mut host, &mut client, &world, &mut view, start);
+        assert!(view.bosses[0].death_ray_active.is_some());
+        assert_eq!(view.render_frame().effects.lightning_arcs.len(), 1);
+        world.boss_by_id_mut(slot).unwrap().death_ray_active.as_mut().unwrap().2 -= 0.1;
+        world.replace_replicated_arcs([(origin, origin + Vec2::X * 30.0, 0.12)]);
         world.boss_by_id_mut(slot).unwrap().boss_pos.x += 60.0;
         world.mobs[0].pos.x += 60.0;
         world.simulation_tick += 2;
@@ -1707,20 +1891,34 @@ mod tests {
         assert_eq!(client.present_guest(&mut view, now), GuestUpdate::Unchanged);
         assert!(!view.ready());
         assert!(view.mobs.is_empty());
+        assert!(view.render_frame().effects.lightning_arcs.is_empty());
+        assert!(view.bosses[0].death_ray_active.is_none());
 
         // Even at the same tick and within smoothing distance, this is a fresh baseline.
         let destination = origin + Vec2::X * 80.0;
         world.boss_by_id_mut(slot).unwrap().boss_pos = destination;
+        world.boss_by_id_mut(slot).unwrap().death_ray_active = Some(ray);
+        world.replace_replicated_arcs([]);
         world.mobs[0].pos = destination;
         assert_eq!(project(&mut host, &mut client, &world, &mut view, now), GuestUpdate::Baseline);
+        assert!(client.network_label().contains("В игре"));
         assert_eq!(view.window_ms(), 0);
         assert_eq!((view.bosses[0].id, view.bosses[0].boss_pos), (slot, destination));
         assert_eq!((view.mobs[0].id, view.mobs[0].pos), (77, destination));
         assert!(view.bosses[0].waypoints.is_empty());
         assert!(view.render_frame().effects.floating_texts.is_empty());
+        assert!(view.render_frame().effects.lightning_arcs.is_empty());
+        assert_eq!(view.bosses[0].death_ray_active, Some(ray));
         assert!(view.spatial_grid.covers_slice(&view.mobs, |m| m.pos));
         let SessionMode::Client(guest) = &client.mode else { unreachable!() };
         assert_eq!(guest.applied_sequence, Some(1));
+
+        // A fresh datagram at a paused tick still carries the original timer.
+        world.is_network_paused = true;
+        let repeated_at = now + 3 * SNAPSHOT_INTERVAL;
+        assert_eq!(project(&mut host, &mut client, &world, &mut view, repeated_at), GuestUpdate::Snapshot);
+        assert!(view.is_network_paused);
+        assert!(view.bosses[0].death_ray_active.is_none());
     }
 
     #[test]
@@ -1758,9 +1956,8 @@ mod tests {
         let SessionMode::Client(client) = &mut guest.mode else { unreachable!() };
         server.publish(&world.replication_frame(), now);
         client.poll(now);
-        let snapshot = guest.take_snapshot().expect("replicated V1 update");
         let mut view = ClientProjection::default();
-        view.accept(snapshot, slot, now);
+        assert_eq!(guest.present_guest(&mut view, now), GuestUpdate::Snapshot);
         let player = &view.bosses[0];
         assert_eq!((player.id, player.boss_health.current, player.boss_dash_cooldown), (slot, 713.0, 0.75));
         assert_eq!((player.pending_level_ups, player.pending_relic_choices, player.perk_offer_id), (2, 1, 300));
@@ -2060,35 +2257,39 @@ mod tests {
     }
 
     #[cfg(feature = "iroh-net")]
-    fn wait_for_iroh_match(mut host: UdpDriver, mut client: UdpDriver, expected_route: Option<&str>, timeout: Duration) {
+    fn wait_for_iroh_match(host: UdpDriver, client: UdpDriver, expected_route: Option<&str>, timeout: Duration) {
+        let host = WindowNetwork::start(host).unwrap();
+        let client = WindowNetwork::start(client).unwrap();
         let world = World::new();
+        let mut view = ClientProjection::default();
         let start = Instant::now();
         let mut prepared = false;
         let mut ready = false;
         let mut baseline_sequence = None;
         while start.elapsed() < timeout {
-            client.poll_commands();
-            for command in host.poll_commands() {
+            for command in host.lock().poll_commands() {
                 match command {
                     Command::JoinBoss { player_id: 1, ready: false, .. } => prepared = true,
                     Command::JoinBoss { player_id: 1, ready: true, .. } => ready = true,
                     _ => {}
                 }
             }
-            host.publish_snapshot(&world.replication_frame());
-            client.poll_commands();
-            if let Some(snapshot) = client.take_snapshot() {
+            host.lock().publish_snapshot(&world.replication_frame());
+            let mut client = client.lock();
+            if client.present_guest(&mut view, Instant::now()) != GuestUpdate::Unchanged {
                 assert!(prepared);
-                assert_eq!(snapshot.bosses[0].id, 1);
+                assert_eq!(view.render_frame().state.bosses[0].id, 1);
                 assert_eq!(client.assigned_player_id(), Some(1));
-                client.confirm_snapshot(snapshot.sequence);
-                let baseline = *baseline_sequence.get_or_insert(snapshot.sequence);
-                if ready && newer_sequence(snapshot.sequence, baseline) {
-                    if expected_route.is_none_or(|route| client.network_label().contains(route) && host.network_label().contains(route)) {
+                let SessionMode::Client(guest) = &client.mode else { unreachable!() };
+                let sequence = guest.applied_sequence.expect("projected iroh snapshot");
+                let baseline = *baseline_sequence.get_or_insert(sequence);
+                if ready && newer_sequence(sequence, baseline) {
+                    if expected_route.is_none_or(|route| client.network_label().contains(route) && host.lock().network_label().contains(route)) {
                         return;
                     }
                 }
             }
+            drop(client);
             std::thread::sleep(Duration::from_millis(5));
         }
         panic!("iroh guest did not reach the first authoritative snapshot");

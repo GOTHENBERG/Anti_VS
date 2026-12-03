@@ -64,6 +64,10 @@ impl Monitor {
     pub fn reset_match(&mut self) {
         self.tick = None;
         self.warning = None;
+        self.request_sample();
+    }
+
+    pub fn request_sample(&mut self) {
         self.last_sample = None;
     }
 

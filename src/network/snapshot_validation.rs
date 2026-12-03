@@ -53,7 +53,7 @@ impl World {
             || self.acid_pools.len() > 128
             || self.structures.len() > 2_048
             || self.black_holes.len() > 64
-            || self.lightning_arcs.len() > 256
+            || self.lightning_arcs.len() > MAX_LIGHTNING_ARCS
             || !(FIXED_SIM_DT..=max_seconds).contains(&self.match_duration_secs)
             || !(0.0..=max_seconds).contains(&self.game_time)
             || self.simulation_tick > MAX_CAP_TICKS

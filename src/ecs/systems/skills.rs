@@ -172,14 +172,6 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
         }
     }
 
-    // Таймер активного Луча Смерти
-    if let Some((_, _, ref mut timer)) = world.bosses[actor].death_ray_active {
-        *timer -= dt;
-        if *timer <= 0.0 {
-            world.bosses[actor].death_ray_active = None;
-        }
-    }
-
     // Выбор ближайшей цели для направленных атак босса (без тактических приоритетов)
     let tactical_target_pos = select_nearest_target(world, boss_pos, 380.0);
     // Кластерное наведение по центру массы толпы для разрушительных AoE атак
@@ -1577,7 +1569,7 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
 
         let beam_len = 450.0;
         let beam_end = boss_pos + target_dir * beam_len;
-        world.bosses[actor].death_ray_active = Some((boss_pos, beam_end, 0.28));
+        world.bosses[actor].death_ray_active = Some((boss_pos, beam_end, crate::ecs::world::DEATH_RAY_LIFETIME));
 
         let ray_norm = target_dir;
         if !world.spatial_grid.is_empty() && world.spatial_grid.len() == world.mobs.len() {

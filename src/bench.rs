@@ -22,6 +22,7 @@ use crate::render::textures::GameTextures;
 use crate::render::ui::render_director_ui;
 
 pub(crate) mod audit_io;
+pub(crate) mod network_live;
 #[cfg(feature = "allocation-profile")]
 pub(crate) mod audit_matrix;
 #[cfg(feature = "allocation-profile")]
