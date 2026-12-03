@@ -7,7 +7,7 @@ Oblivion) in clean RGBA PNG format with contact shadows, 1px contrast outlines
 
 Usage:
     python scripts/generate_legion.py
-    python scripts/generate_legion.py --out-root .
+    python scripts/generate_legion.py --out-root scratch/legion-preview
 """
 
 from __future__ import annotations
@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import Tuple
 
 from PIL import Image, ImageDraw
+
+from asset_output import parse_generation_args
 
 RGBA = Tuple[int, int, int, int]
 
@@ -775,16 +777,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Generate High Legion (Tiers 9–16) RGBA pixel-art sprites."
     )
-    parser.add_argument(
-        "--out-root",
-        type=Path,
-        default=Path("."),
-        help="Project root directory where assets/mobs/, assets/monsters/legion/ and assets/sprites/ will be written.",
-    )
-    args = parser.parse_args()
+    root = parse_generation_args(parser, Path(__file__).stem).out_root
 
-    files = generate_all(args.out_root)
-    print(f"Generated {len(files)} PNG files under {(args.out_root / 'assets').resolve()}")
+    files = generate_all(root)
+    print(f"Generated {len(files)} PNG files under {(root / 'assets').resolve()}")
 
 
 if __name__ == "__main__":

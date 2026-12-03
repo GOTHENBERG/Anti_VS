@@ -7,11 +7,14 @@ mod ai;
 mod allocation_profile;
 mod audio;
 mod bench;
+mod balance_audit;
 mod content;
 mod core;
 mod ecs;
 mod network;
 mod protocol;
+mod play_scene;
+use play_scene::PlayScene;
 mod replay;
 mod render;
 
@@ -37,7 +40,7 @@ enum PlacementMode {
 use crate::core::{MAP_HEIGHT, MAP_WIDTH};
 use crate::ecs::world::{MAX_BOSSES, PRIMARY_BOSS_ID, PlayerId, World, valid_boss_id};
 use crate::network::driver::NetworkDriver;
-use crate::network::session::UdpDriver;
+use crate::network::session::{GuestUpdate, UdpDriver};
 use crate::protocol::commands::{Command, MatchOutcome, PlayerAction};
 use crate::render::codex::draw_codex;
 use crate::render::cursor::draw_overlord_cursor;
@@ -58,6 +61,35 @@ fn window_conf() -> Conf {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--audit-balance") {
+        if let Err(error) = balance_audit::run(std::io::stdout().lock()) {
+            eprintln!("Аудит баланса — {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    let models = std::path::Path::new("models");
+    let package_models = match args.get(1).map(String::as_str) {
+        Some("--verify-release-models") if args.len() == 2 => Some(ai::verify_release_models(models)),
+        Some("--stage-release-models") if args.len() == 3 => {
+            Some(ai::stage_release_models(models, std::path::Path::new(&args[2])))
+        }
+        Some("--verify-release-models" | "--stage-release-models") => {
+            eprintln!("Usage: --verify-release-models or --stage-release-models DIRECTORY");
+            std::process::exit(2);
+        }
+        _ => None,
+    };
+    if let Some(result) = package_models {
+        match result {
+            Ok(generation) => println!("Release models verified: generation {generation}"),
+            Err(error) => {
+                eprintln!("Release models: {error}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     if args.iter().any(|arg| arg == "--audit-perf-snapshots") {
         bench::audit_io::run_snapshot_profile();
         return;
@@ -115,6 +147,31 @@ fn main() {
         }
         return;
     }
+    if let Some(index) = args.iter().position(|arg| arg == "--audit-fitness") {
+        let (Some(report), Some(previous)) = (args.get(index + 1), args.get(index + 2))
+        else {
+            eprintln!("Укажите путь к JSON-отчёту и каталог предыдущей пары после --audit-fitness.");
+            std::process::exit(2);
+        };
+        let default_threads = std::thread::available_parallelism().map_or(1, usize::from).min(8);
+        let threads = match args.get(index + 3) {
+            None => default_threads,
+            Some(text) => match text.parse::<usize>() {
+                Ok(count) if count > 0 => count,
+                _ => {
+                    eprintln!("Число потоков после каталога должно быть положительным целым числом.");
+                    std::process::exit(2);
+                }
+            },
+        };
+        if let Err(error) = ai::fitness_audit::run_fitness_audit(
+            std::path::Path::new(report), std::path::Path::new(previous), threads,
+        ) {
+            eprintln!("Аудит fitness завершился с ошибкой — {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     #[cfg(feature = "sensor-ablation")]
     if let Some(index) = args.iter().position(|arg| arg == "--audit-sensor-ablation") {
         let Some(path) = args.get(index + 1).filter(|path| !path.starts_with("--")) else {
@@ -143,10 +200,35 @@ fn main() {
         eprintln!("--audit-sensor-ablation требует сборки с --features sensor-ablation.");
         std::process::exit(2);
     }
-    macroquad::Window::from_config(window_conf(), run_game(args));
+    let mut config = window_conf();
+    if args.iter().any(|arg| arg == "--profile-live-matrix") {
+        config.window_resizable = false;
+    }
+    macroquad::Window::from_config(config, run_game(args));
 }
 
 async fn run_game(args: Vec<String>) {
+    if let Some(index) = args.iter().position(|arg| arg == "--profile-live-matrix") {
+        #[cfg(feature = "allocation-profile")]
+        {
+            let Some(output) = args.get(index + 1).filter(|arg| !arg.starts_with("--")) else {
+                eprintln!("Укажите путь к отчёту после --profile-live-matrix.");
+                std::process::exit(2);
+            };
+            let recorder = crate::render::gl_metrics::Recorder::install();
+            if let Err(error) = bench::live_matrix::run(std::path::Path::new(output), recorder.as_ref()).await {
+                eprintln!("Не удалось записать матрицу рендера — {error}");
+                std::process::exit(1);
+            }
+            return;
+        }
+        #[cfg(not(feature = "allocation-profile"))]
+        {
+            let _ = index;
+            eprintln!("--profile-live-matrix требует сборки с --features allocation-profile.");
+            std::process::exit(2);
+        }
+    }
     if args.iter().any(|arg| arg == "--audit-perf-audio") {
         bench::audit_io::run_audio_profile().await;
         return;
@@ -294,6 +376,7 @@ async fn run_game(args: Vec<String>) {
     }
 
     let (boss_model, director_policy) = crate::ai::load_trained_models();
+    let has_director_policy = director_policy.is_some();
     let director_model = director_policy.unwrap_or_default();
     let mut menu = crate::render::main_menu::MainMenu::load();
     let args: Vec<String> = std::env::args().collect();
@@ -313,19 +396,15 @@ async fn run_game(args: Vec<String>) {
             || a == "--host" || a == "--connect" || a == "--host-iroh" || a == "--join-iroh"
     });
     let mut show_main_menu = show_main_menu_at_start;
-    let mut world = World::interactive();
-    // Модель загружается один раз за сессию, а не на каждом создании мира.
-    world.boss_model = boss_model.clone();
-    apply_player_profile(&mut world, &menu.settings, game_role);
-    if has_host {
-        world.match_rules = args.iter()
-            .position(|arg| arg == "--match-minutes")
+    let rules = if has_host {
+        args.iter().position(|arg| arg == "--match-minutes")
             .and_then(|index| args.get(index + 1))
             .and_then(|value| value.parse::<f32>().ok())
             .and_then(MatchRules::from_host_minutes)
-            .unwrap_or_default();
-    }
-    let mut clock = GameClock::from_world(&world);
+            .unwrap_or_default()
+    } else { MatchRules::default() };
+    let mut director_hud = crate::render::ui::DirectorHudCache::default();
+    let mut boss_hud = crate::render::ui::BossHudCache::default();
     let mut net_driver = if host_iroh {
         match UdpDriver::host_iroh() {
             Ok(driver) => driver,
@@ -361,9 +440,8 @@ async fn run_game(args: Vec<String>) {
     if host_boss {
         net_driver.reserve_primary_boss();
     }
-    if let Some(code) = net_driver.invitation_code() {
-        println!("Приглашение iroh: {code}");
-    }
+    let mut scene = PlayScene::new(net_driver.is_network_client(), &menu.settings, game_role, rules, boss_model.as_ref());
+    let mut clock = scene.clock();
     let mut invitation_copied_until = 0.0;
     let fonts = GameFonts::load();
     let textures = GameTextures::load().await;
@@ -372,6 +450,33 @@ async fn run_game(args: Vec<String>) {
         return;
     }
     let mut audio = AudioManager::load().await;
+    if args.iter().any(|arg| arg == "--package-smoke") {
+        if boss_model.is_none() || !has_director_policy
+            || fonts.heading_font.is_none() || fonts.text_font.is_none()
+            || textures.skeleton.is_none() || textures.floor_dungeon_plain.is_none()
+            || audio.playlist.is_empty()
+        {
+            eprintln!("Packaged game initialization failed");
+            std::process::exit(1);
+        }
+        set_default_camera();
+        clear_background(BLACK);
+        menu.draw(&fonts);
+        next_frame().await;
+        let center = scene.focus().boss_pos;
+        let zoom = 0.95;
+        clear_background(BLACK);
+        set_camera(&Camera2D {
+            target: center,
+            zoom: Vec2::splat(2.0 * zoom) / vec2(screen_width(), screen_height()),
+            ..Default::default()
+        });
+        render_world(&scene.render_frame(), &fonts, &textures, center, zoom);
+        set_default_camera();
+        next_frame().await;
+        println!("Packaged game rendered menu and arena");
+        return;
+    }
     let auto_screenshot = std::env::args().any(|a| a == "--screenshot");
     let auto_codex = std::env::args().any(|a| a == "--codex");
     let auto_dossier = std::env::args().any(|a| a == "--dossier");
@@ -387,7 +492,7 @@ async fn run_game(args: Vec<String>) {
     show_mouse(show_main_menu || game_role == crate::render::main_menu::GameRole::Boss);
 
     // Камера свободной навигации по большой карте
-    let mut cam_pos = world.bosses[0].boss_pos;
+    let mut cam_pos = scene.focus().boss_pos;
     let mut cam_zoom: f32 = 0.95;
     let mut follow_boss = true;
     let mut show_codex = auto_codex;
@@ -411,10 +516,6 @@ async fn run_game(args: Vec<String>) {
     };
     let mut opened_item_from_codex = false;
 
-    // Начальный разрушаемый алтарь игрока и 4 древних угловых обелиска
-    spawn_blood_altar(&mut world, Vec2::new(MAP_WIDTH * 0.5 - 280.0, MAP_HEIGHT * 0.5));
-    spawn_corner_obelisks(&mut world);
-
     // Запуск динамичного джазового / симфонического плейлиста (со случайного трека)
     if !auto_screenshot && !auto_codex && !auto_dossier && !auto_recipe && !auto_settings {
         audio.shuffle_start();
@@ -431,7 +532,7 @@ async fn run_game(args: Vec<String>) {
             && game_role == crate::render::main_menu::GameRole::Director
             && (is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl))
         {
-            let page_offset = if let Some(director) = world.directors.first() {
+            let page_offset = if let Some(director) = scene.view().directors.first() {
                 director.mob_page * 8
             } else {
                 0
@@ -446,12 +547,14 @@ async fn run_game(args: Vec<String>) {
                 (KeyCode::D, 7 + page_offset),
                 (KeyCode::F, 8 + page_offset),
             ];
-            if let Some((_, tier)) = altar_tier_key.iter().find(|(key, _)| is_key_pressed(*key)) {
+            if let Some((_, tier)) = altar_tier_key.iter().find(|(key, tier)| {
+                *tier <= crate::content::structures::MAX_ALTAR_TIER && is_key_pressed(*key)
+            }) {
                 selected_altar_tier = *tier;
                 placement_mode = PlacementMode::Altar;
                 let mob_name = crate::content::mobs::get_squad_config(selected_altar_tier).name;
-                world.add_floating_text(
-                    world.bosses[0].boss_pos,
+                scene.add_floating_text(
+                    scene.focus().boss_pos,
                     format!("Выбран алтарь тира {} ({})", selected_altar_tier, mob_name),
                     GOLD,
                     1.1,
@@ -501,17 +604,13 @@ async fn run_game(args: Vec<String>) {
                         invitation_copied_until = 0.0;
                         game_role = role;
                         show_main_menu = false;
-                        world = World::interactive();
-                        world.boss_model = boss_model.clone();
-                        apply_player_profile(&mut world, &menu.settings, game_role);
-                        world.match_rules = rules;
-                        clock.sync(&world);
+                        scene = PlayScene::new(net_driver.is_network_client(), &menu.settings, role, rules, boss_model.as_ref());
+                        clock = scene.clock();
                         sim_accumulator.reset();
                         latched_boss_dash = false;
-                        cam_pos = world.bosses[0].boss_pos;
+                        cam_pos = scene.focus().boss_pos;
                         follow_boss = true;
-                        spawn_blood_altar(&mut world, Vec2::new(MAP_WIDTH * 0.5 - 280.0, MAP_HEIGHT * 0.5));
-                        spawn_corner_obelisks(&mut world);
+                        placement_mode = PlacementMode::None;
                         audio.shuffle_start();
                         show_mouse(game_role == crate::render::main_menu::GameRole::Boss);
                     }
@@ -527,13 +626,45 @@ async fn run_game(args: Vec<String>) {
             continue;
         }
 
-        if std::env::args().any(|a| a == "--boss-levelup") && frame_count == 10 {
+        if let PlayScene::Guest(view) = &mut scene {
+            net_driver.poll_commands_into(&mut frame_commands);
+            let update = net_driver.present_guest(view, std::time::Instant::now());
+            if update != GuestUpdate::Unchanged {
+                clock = GameClock::from_ticks(view.simulation_tick, view.match_rules);
+                if update == GuestUpdate::Baseline {
+                    follow_boss = true;
+                    boss_death_sound_played = false;
+                    is_dragging_map = false;
+                }
+                if view.is_network_paused && !show_codex && active_item_inspection.is_none() && active_dossier_tier.is_none() {
+                    is_paused = true;
+                } else if !view.is_network_paused && view.pause_initiator.is_none() {
+                    is_paused = false;
+                }
+            }
+            if !view.ready() {
+                set_default_camera();
+                clear_background(BLACK);
+                fonts.draw_heading(net_driver.network_label(), 24.0, 52.0, 16.0, WHITE);
+                fonts.draw_text("Esc — в меню", 24.0, 84.0, 16.0, GRAY);
+                if is_key_pressed(KeyCode::Escape) {
+                    net_driver = UdpDriver::local();
+                    show_main_menu = true;
+                    show_mouse(true);
+                }
+                last_mouse_pos = current_mpos;
+                next_frame().await;
+                continue;
+            }
+        }
+
+        if std::env::args().any(|a| a == "--boss-levelup") && frame_count == 10 && let PlayScene::Authority(world) = &mut scene {
             world.bosses[0].pending_level_ups = 1;
             world.bosses[0].perk_offer_id = world.bosses[0].perk_offer_id.wrapping_add(1);
             world.bosses[0].level_up_options = Some(crate::ecs::systems::boss_ai::generate_perk_choices(&world.bosses[0].boss_inventory));
         }
 
-        if auto_screenshot && frame_count == 10 {
+        if auto_screenshot && frame_count == 10 && let PlayScene::Authority(world) = &mut scene {
             world.bosses[0].boss_inventory.weapons.push(crate::ecs::components::inventory::WeaponSlot {
                 kind: crate::ecs::components::inventory::WeaponType::NetherBlaze,
                 level: 8,
@@ -581,15 +712,15 @@ async fn run_game(args: Vec<String>) {
                 level: 4,
             });
 
-            spawn_squad_perimeter(&mut world, 1);
-            spawn_squad_perimeter(&mut world, 3);
-            spawn_squad_perimeter(&mut world, 6);
-            spawn_squad_perimeter(&mut world, 7);
-            spawn_squad_perimeter(&mut world, 8);
+            spawn_squad_perimeter(world, 1);
+            spawn_squad_perimeter(world, 3);
+            spawn_squad_perimeter(world, 6);
+            spawn_squad_perimeter(world, 7);
+            spawn_squad_perimeter(world, 8);
 
             // Спавним отряды в радиусе слышимости джаза (240-320px) для демонстрации подтанцовки
-            crate::content::mobs::spawn_squad_at_dist(&mut world, 1, 230.0);
-            crate::content::mobs::spawn_squad_at_dist(&mut world, 2, 310.0);
+            crate::content::mobs::spawn_squad_at_dist(world, 1, 230.0);
+            crate::content::mobs::spawn_squad_at_dist(world, 2, 310.0);
         }
 
         // Переключение звука по M
@@ -652,8 +783,8 @@ async fn run_game(args: Vec<String>) {
                 show_codex = false;
                 audio.handle_event(crate::audio::AudioEvent::BookClose);
             } else {
-                let target_pause = !(is_paused || world.is_network_paused);
-                request_match_pause(&mut world, &mut net_driver, &mut is_paused, my_player_id, target_pause);
+                let target_pause = !(is_paused || scene.paused());
+                request_match_pause(&mut scene, &mut net_driver, &mut is_paused, my_player_id, target_pause);
                 audio.handle_event(crate::audio::AudioEvent::UiClick);
             }
         }
@@ -664,12 +795,11 @@ async fn run_game(args: Vec<String>) {
         }
 
         // Проверка окончания матча
-        let boss_team_alive = world.any_boss_alive();
+        let boss_team_alive = scene.view().bosses.iter().any(|b| b.boss_health.is_alive());
         let remote_outcome = net_driver.authoritative_match_outcome();
-        let is_game_over = if net_driver.is_network_client() {
-            remote_outcome.is_some()
-        } else {
-            tick::match_finished(&world)
+        let is_game_over = match &scene {
+            PlayScene::Authority(world) => tick::match_finished(world),
+            PlayScene::Guest(_) => remote_outcome.is_some(),
         };
         if !boss_team_alive && !boss_death_sound_played {
             audio.handle_event(crate::audio::AudioEvent::BossDeath);
@@ -693,7 +823,7 @@ async fn run_game(args: Vec<String>) {
                 crate::render::main_menu::BossControlScheme::DirectKeyboard => "Режим: Только WASD + Пробел",
                 crate::render::main_menu::BossControlScheme::MouseRts => "Режим: Движение на ПКМ (RTS) + 'S' Стоп",
             };
-            world.add_floating_text(world.bosses[0].boss_pos, mode_name.to_string(), GOLD, 1.4);
+            scene.add_floating_text(scene.focus().boss_pos, mode_name.to_string(), GOLD, 1.4);
             audio.handle_event(crate::audio::AudioEvent::UiClick);
         }
 
@@ -702,27 +832,23 @@ async fn run_game(args: Vec<String>) {
             &mut cam_pos,
             &mut cam_zoom,
             &mut follow_boss,
-            world.bosses[0].boss_pos,
+            scene.focus().boss_pos,
             frame_dt,
-            game_role == crate::render::main_menu::GameRole::Director,
         );
 
         let screen_w = screen_width();
         let screen_h = screen_height();
-        let world_cam = Camera2D {
-            target: cam_pos,
-            zoom: Vec2::new(cam_zoom / (screen_w / 2.0), cam_zoom / (screen_h / 2.0)),
-            ..Default::default()
-        };
+        let world_cam = scene.camera(cam_pos, cam_zoom, vec2(screen_w, screen_h), follow_boss);
+        cam_pos = world_cam.target;
 
         let is_running = !is_game_over
             && !is_paused
-            && !world.is_network_paused
+            && !scene.paused()
             && (net_driver.is_networked()
                 || (!show_codex
                     && active_dossier_tier.is_none()
                     && active_item_inspection.is_none()
-                    && world.bosses[0].level_up_options.is_none()));
+                    && scene.focus().level_up_options.is_none()));
 
         // 2. Сбор ввода игрока-директора -> генерация Команд
         let mut player_move_dir = Vec2::ZERO;
@@ -730,12 +856,12 @@ async fn run_game(args: Vec<String>) {
         if is_running {
             match game_role {
                 crate::render::main_menu::GameRole::Director => {
-                    handle_player_input(&world, &mut net_driver, &world_cam);
+                    if let PlayScene::Authority(world) = &scene { handle_player_input(world, &mut net_driver, &world_cam); }
                 }
                 crate::render::main_menu::GameRole::Boss => {
                     let dash_pressed;
                     (player_move_dir, player_aim_dir, dash_pressed) =
-                        collect_boss_player_input(&menu.settings, &mut world, &world_cam);
+                        collect_boss_player_input(&menu.settings, &mut scene, &world_cam);
                     latched_boss_dash |= dash_pressed;
                     if net_driver.is_network_client() && net_driver.is_network_connected() {
                         if let Some(player_id) = net_driver.assigned_player_id() {
@@ -755,42 +881,21 @@ async fn run_game(args: Vec<String>) {
                 net_driver.send_command(Command::BossInput {
                     player_id,
                     move_dir: Vec2::ZERO.into(),
-                    aim_dir: world.bosses[0].boss_facing.into(),
+                    aim_dir: scene.focus().boss_facing.into(),
                     dash_pressed: false,
                 });
             }
         }
 
-        apply_pending_frame_commands(&mut world, &mut net_driver, &mut is_paused, &mut frame_commands);
-        if net_driver.is_network_client() {
-            if let Some(snapshot) = net_driver.take_snapshot() {
-                let net_paused = snapshot.is_paused;
-                let sequence = snapshot.sequence;
-                let local_id = net_driver.assigned_player_id().unwrap_or(1);
-                crate::network::snapshot::apply_to_world(snapshot, &mut world, local_id);
-                net_driver.confirm_snapshot(sequence);
-                clock.sync(&world);
-
-                if net_paused && !is_paused && !show_codex && active_item_inspection.is_none() && active_dossier_tier.is_none() {
-                    is_paused = true;
-                } else if !net_paused && is_paused && world.pause_initiator.is_none() {
-                    is_paused = false;
-                }
-            }
-        }
-
-        if net_driver.is_network_client() {
-            net_driver.advance_presentation(&mut world);
-            if follow_boss {
-                cam_pos = world.bosses[0].boss_pos;
-            }
+        if let PlayScene::Authority(world) = &mut scene {
+            apply_pending_frame_commands(world, &mut net_driver, &mut is_paused, &mut frame_commands);
         }
 
         // A pause from this batch stops the frame immediately. If the frame
         // started paused (is_running == false), unpause can advance only next frame.
-        if is_running && !is_paused && !world.is_network_paused && !net_driver.is_network_client() {
+        if let PlayScene::Authority(world) = &mut scene && is_running && !is_paused && !world.is_network_paused {
             let mut input = BossInput { movement: player_move_dir, aim: player_aim_dir, dash: latched_boss_dash };
-            advance_runtime_frame(&mut world, &mut sim_accumulator, elapsed_frame_secs, game_role, &director_model, &mut input, |world, _| {
+            advance_runtime_frame(world, &mut sim_accumulator, elapsed_frame_secs, game_role, &director_model, &mut input, |world, _| {
                 clock.sync(world);
                 audio.process_events(world.drain_audio_events());
             });
@@ -799,16 +904,16 @@ async fn run_game(args: Vec<String>) {
             sim_accumulator.reset();
             latched_boss_dash = false;
         }
-        audio.update_music(frame_dt, cam_pos, world.bosses[0].boss_pos);
-        net_driver.publish_snapshot(&world.replication_frame());
+        audio.update_music(frame_dt, cam_pos, scene.focus().boss_pos);
+        if let PlayScene::Authority(world) = &scene { net_driver.publish_snapshot(&world.replication_frame()); }
 
         // 5. Отрисовка мира через камеру с Viewport Frustum Culling
         set_camera(&world_cam);
-        let frame = world.render_frame();
+        let frame = scene.render_frame();
         render_world(&frame, &fonts, &textures, cam_pos, cam_zoom);
 
         // Призрак Структуры при интерактивном режиме установки
-        if placement_mode != PlacementMode::None {
+        if placement_mode != PlacementMode::None && let PlayScene::Authority(world) = &scene {
             draw_build_grid_overlay(cam_pos, cam_zoom, screen_w, screen_h);
             let (mx, my) = mouse_position();
             let world_cursor = world_cam.screen_to_world(Vec2::new(mx, my));
@@ -816,7 +921,7 @@ async fn run_game(args: Vec<String>) {
             match placement_mode {
                 PlacementMode::Altar => {
                     let clamped = snap_altar_to_grid(world_cursor);
-                    let can_place = can_place_blood_altar(&world, clamped);
+                    let can_place = can_place_blood_altar(world, clamped);
                     let border_color = if can_place { Color::new(0.2, 1.0, 0.4, 0.9) } else { Color::new(1.0, 0.2, 0.2, 0.9) };
                     let fill_color = if can_place { Color::new(0.2, 0.9, 0.4, 0.25) } else { Color::new(0.9, 0.2, 0.2, 0.25) };
 
@@ -834,7 +939,7 @@ async fn run_game(args: Vec<String>) {
                         });
                     }
                     let cost = altar_cost(selected_altar_tier);
-                    let cooldown = world.directors.first().map_or(0.0, |d| d.altar_cooldown_for_tier(selected_altar_tier));
+                    let cooldown = scene.view().directors.first().map_or(0.0, |d| d.altar_cooldown_for_tier(selected_altar_tier));
                     fonts.draw_text(
                         &format!("T{}  {} souls  CD {:.1}s", selected_altar_tier, cost as u32, cooldown),
                         clamped.x + 55.0,
@@ -845,7 +950,7 @@ async fn run_game(args: Vec<String>) {
                 }
                 PlacementMode::Wall => {
                     let clamped = snap_to_build_grid(world_cursor);
-                    let can_place = can_place_wall(&world, clamped);
+                    let can_place = can_place_wall(world, clamped);
                     let border_color = if can_place { Color::new(0.4, 0.8, 1.0, 0.9) } else { Color::new(1.0, 0.2, 0.2, 0.9) };
                     let fill_color = if can_place { Color::new(0.2, 0.6, 0.9, 0.30) } else { Color::new(0.9, 0.2, 0.2, 0.30) };
 
@@ -868,36 +973,12 @@ async fn run_game(args: Vec<String>) {
         set_default_camera();
         let ui_interaction = match game_role {
             crate::render::main_menu::GameRole::Director => {
-                render_ui(&frame, &clock, &fonts, cam_pos, cam_zoom, &textures, audio.is_muted, audio.get_current_track_title())
+                render_ui(&frame, &clock, &fonts, cam_pos, cam_zoom, &textures, audio.is_muted, audio.get_current_track_title(), &mut director_hud)
             }
             crate::render::main_menu::GameRole::Boss => {
-                crate::render::ui::render_boss_ui(&frame.state, &clock, &fonts, &textures, audio.is_muted, audio.get_current_track_title(), menu.settings.control_scheme)
+                crate::render::ui::render_boss_ui(&frame.state, &clock, &fonts, &textures, audio.is_muted, audio.get_current_track_title(), menu.settings.control_scheme, cam_pos, cam_zoom, &mut boss_hud)
             }
         };
-
-        if net_driver.is_networked() {
-            let (label, color) = if net_driver.is_network_host() {
-                let label = if let Some(code) = net_driver.invitation_code() {
-                    if is_key_pressed(KeyCode::F10) {
-                        macroquad::miniquad::window::clipboard_set(code);
-                        invitation_copied_until = get_time() + 3.0;
-                    }
-                    if get_time() < invitation_copied_until {
-                        "СЕТЬ · ПРИГЛАШЕНИЕ СКОПИРОВАНО"
-                    } else {
-                        "СЕТЬ · IROH · F10 СКОПИРОВАТЬ ПРИГЛАШЕНИЕ"
-                    }
-                } else {
-                    "СЕТЬ · LAN/IP ХОСТ"
-                };
-                (label.to_string(), Color::new(0.55, 0.95, 0.75, 0.95))
-            } else if !net_driver.is_network_connected() {
-                ("СЕТЬ · ПОДКЛЮЧЕНИЕ К ХОСТУ…".to_string(), Color::new(1.0, 0.75, 0.3, 0.95))
-            } else {
-                (format!("СЕТЬ · БОСС #{}", net_driver.assigned_player_id().unwrap_or(0)), Color::new(0.55, 0.85, 1.0, 0.95))
-            };
-            fonts.draw_heading(&label, 18.0, screen_h - 18.0, 12.0, color);
-        }
 
         if placement_mode != PlacementMode::None {
             let banner_w = 490.0;
@@ -914,14 +995,14 @@ async fn run_game(args: Vec<String>) {
             fonts.draw_heading(text, banner_x + 16.0, banner_y + 21.0, 11.5, GOLD);
         }
 
-        if net_driver.is_networked() && world.is_network_paused {
+        if net_driver.is_networked() && scene.paused() {
             let banner_w = 540.0;
             let banner_h = 32.0;
             let banner_x = (screen_w - banner_w) * 0.5;
             let banner_y = if placement_mode != PlacementMode::None { 48.0 } else { 12.0 };
             draw_rectangle(banner_x, banner_y, banner_w, banner_h, Color::new(0.08, 0.08, 0.16, 0.95));
             draw_rectangle_lines(banner_x, banner_y, banner_w, banner_h, 2.0, GOLD);
-            let who = world.pause_initiator.as_deref().unwrap_or("Игрок");
+            let who = scene.pause_initiator().unwrap_or("Игрок");
             // Процедурные колонны знака Паузы ||
             let p_bar_x = banner_x + 18.0;
             let p_bar_y = banner_y + 8.0;
@@ -942,21 +1023,21 @@ async fn run_game(args: Vec<String>) {
                         net_driver.send_command(Command::SelectPerk { player_id, choice_index: choice_idx });
                     }
                 }
-            } else {
-                execute_command(&mut world, Command::SelectPerk { player_id: my_player_id, choice_index: choice_idx });
+            } else if let PlayScene::Authority(world) = &mut scene {
+                execute_command(world, Command::SelectPerk { player_id: my_player_id, choice_index: choice_idx });
             }
             audio.handle_event(crate::audio::AudioEvent::UiClick);
         }
 
         let modal_active = if net_driver.is_networked() {
-            is_paused || world.is_network_paused
+            is_paused || scene.paused()
         } else {
             show_codex
                 || active_dossier_tier.is_some()
                 || active_item_inspection.is_some()
                 || is_paused
-                || world.is_network_paused
-                || world.bosses[0].level_up_options.is_some()
+                || scene.paused()
+                || scene.focus().level_up_options.is_some()
         };
 
         if !modal_active {
@@ -966,7 +1047,7 @@ async fn run_game(args: Vec<String>) {
                     crate::render::main_menu::BossControlScheme::DirectKeyboard => "Режим: Только WASD + Пробел",
                     crate::render::main_menu::BossControlScheme::MouseRts => "Режим: Движение на ПКМ (RTS) + 'S' Стоп",
                 };
-                world.add_floating_text(world.bosses[0].boss_pos, mode_name.to_string(), GOLD, 1.4);
+                scene.add_floating_text(scene.focus().boss_pos, mode_name.to_string(), GOLD, 1.4);
                 audio.handle_event(crate::audio::AudioEvent::UiClick);
             }
 
@@ -980,8 +1061,8 @@ async fn run_game(args: Vec<String>) {
                 audio.handle_event(crate::audio::AudioEvent::UiClick);
             }
             if ui_interaction.clicked_pause {
-                let target_pause = !(is_paused || world.is_network_paused);
-                request_match_pause(&mut world, &mut net_driver, &mut is_paused, my_player_id, target_pause);
+                let target_pause = !(is_paused || scene.paused());
+                request_match_pause(&mut scene, &mut net_driver, &mut is_paused, my_player_id, target_pause);
                 audio.handle_event(crate::audio::AudioEvent::UiClick);
             }
             if ui_interaction.clicked_codex {
@@ -1009,27 +1090,27 @@ async fn run_game(args: Vec<String>) {
                 audio.handle_event(crate::audio::AudioEvent::BookOpen);
             }
             if let Some(tier) = ui_interaction.direct_summon_tier {
-                if let Some(director) = world.directors.first() {
+                if let Some(director) = scene.view().directors.first() {
                     try_summon_squad(director, tier, &mut net_driver);
                 }
             }
             if let Some(tier) = ui_interaction.direct_summon_max_tier {
-                if let Some(director) = world.directors.first() {
+                if let Some(director) = scene.view().directors.first() {
                     net_driver.send_command(Command::SpawnSquadMax { director_id: director.id, tier });
                 }
             }
             if let Some(grade) = ui_interaction.upgrade_grade {
-                if let Some(director) = world.directors.first() {
+                if let Some(director) = scene.view().directors.first() {
                     net_driver.send_command(Command::UpgradeDirectorGrade { director_id: director.id, grade_type: grade });
                 }
             }
             if let Some(grade) = ui_interaction.upgrade_grade_max {
-                if let Some(director) = world.directors.first() {
+                if let Some(director) = scene.view().directors.first() {
                     net_driver.send_command(Command::UpgradeDirectorGradeMax { director_id: director.id, grade_type: grade });
                 }
             }
             if let Some(page) = ui_interaction.set_mob_page {
-                if let Some(director) = world.directors.first() {
+                if let Some(director) = scene.view().directors.first() {
                     net_driver.send_command(Command::SetMobPage { director_id: director.id, page });
                 }
             }
@@ -1041,14 +1122,14 @@ async fn run_game(args: Vec<String>) {
                 placement_mode = PlacementMode::Altar;
                 audio.handle_event(crate::audio::AudioEvent::UiClick);
             }
-            if ui_interaction.start_wall_placement || is_key_pressed(KeyCode::B) {
+            if (ui_interaction.start_wall_placement || is_key_pressed(KeyCode::B)) && !net_driver.is_network_client() {
                 placement_mode = PlacementMode::Wall;
                 audio.handle_event(crate::audio::AudioEvent::UiClick);
             }
         }
 
         // Логика перемещения карты или подтверждения установки Структуры
-        if placement_mode != PlacementMode::None {
+        if placement_mode != PlacementMode::None && let PlayScene::Authority(world) = &mut scene {
             if is_key_pressed(KeyCode::Escape) || is_mouse_button_pressed(MouseButton::Right) {
                 placement_mode = PlacementMode::None;
                 audio.handle_event(crate::audio::AudioEvent::UiClick);
@@ -1061,7 +1142,7 @@ async fn run_game(args: Vec<String>) {
                         let clamped_click = snap_altar_to_grid(world_click);
                         let cost = altar_cost(selected_altar_tier);
                         let altar_type = structure_type_for_altar_tier(selected_altar_tier);
-                        if can_place_blood_altar(&world, clamped_click) {
+                        if can_place_blood_altar(world, clamped_click) {
                             if let Some(director) = world.directors.first() {
                                 if director.points >= cost && director.altar_cooldown_for_tier(selected_altar_tier) <= 0.0 {
                                     net_driver.send_command(Command::PlaceStructure {
@@ -1078,7 +1159,7 @@ async fn run_game(args: Vec<String>) {
                     }
                     PlacementMode::Wall => {
                         let clamped_click = snap_to_build_grid(world_click);
-                        if can_place_wall(&world, clamped_click) {
+                        if can_place_wall(world, clamped_click) {
                             if let Some(director) = world.directors.first() {
                                 if director.points >= WALL_COST && director.wall_cooldown <= 0.0 {
                                     net_driver.send_command(Command::PlaceStructure {
@@ -1116,7 +1197,7 @@ async fn run_game(args: Vec<String>) {
 
         // 7. Отрисовка модальных окон (Кодекс, Вики-досье, Осмотр предметов/рецептов, Пауза или Завершение игры)
         if let Some(target) = active_item_inspection {
-            let close = crate::render::item_dossier::draw_item_inspection_modal(target, &world, &fonts, &textures);
+            let close = crate::render::item_dossier::draw_item_inspection_modal(target, &scene.view(), &fonts, &textures);
             if close {
                 active_item_inspection = None;
                 audio.handle_event(crate::audio::AudioEvent::BookClose);
@@ -1124,7 +1205,7 @@ async fn run_game(args: Vec<String>) {
                     show_codex = true;
                     opened_item_from_codex = false;
                 } else if net_driver.is_networked() {
-                    request_match_pause(&mut world, &mut net_driver, &mut is_paused, my_player_id, false);
+                    request_match_pause(&mut scene, &mut net_driver, &mut is_paused, my_player_id, false);
                 }
             }
         } else if show_codex {
@@ -1144,13 +1225,13 @@ async fn run_game(args: Vec<String>) {
                     crate::render::codex::CodexResult::Close => {
                         audio.handle_event(crate::audio::AudioEvent::BookClose);
                         if net_driver.is_networked() {
-                            request_match_pause(&mut world, &mut net_driver, &mut is_paused, my_player_id, false);
+                            request_match_pause(&mut scene, &mut net_driver, &mut is_paused, my_player_id, false);
                         }
                     }
                 }
             }
         } else if let Some(tier) = active_dossier_tier {
-            let res = draw_mob_dossier(tier, &world, &fonts, &textures);
+            let res = draw_mob_dossier(tier, &scene.view(), &fonts, &textures);
             if res.close_requested {
                 active_dossier_tier = None;
                 audio.handle_event(crate::audio::AudioEvent::BookClose);
@@ -1158,40 +1239,28 @@ async fn run_game(args: Vec<String>) {
                     show_codex = true;
                     opened_dossier_from_codex = false;
                 } else if net_driver.is_networked() {
-                    request_match_pause(&mut world, &mut net_driver, &mut is_paused, my_player_id, false);
+                    request_match_pause(&mut scene, &mut net_driver, &mut is_paused, my_player_id, false);
                 }
             }
             if res.summon_requested {
-                if let Some(director) = world.directors.first() {
+                if let Some(director) = scene.view().directors.first() {
                     try_summon_squad(director, tier, &mut net_driver);
                 }
             }
-        } else if (is_paused || world.is_network_paused) && !is_game_over {
+        } else if (is_paused || scene.paused()) && !is_game_over {
             let action = crate::render::settings::draw_pause_settings(&fonts, &textures, &mut audio, &mut menu);
             match action {
                 crate::render::settings::SettingsAction::Resume => {
-                    request_match_pause(&mut world, &mut net_driver, &mut is_paused, my_player_id, false);
+                    request_match_pause(&mut scene, &mut net_driver, &mut is_paused, my_player_id, false);
                 }
                 crate::render::settings::SettingsAction::Restart if !net_driver.is_network_client() => {
-                    net_driver.begin_match();
-                    let rules = world.match_rules;
-                    world = World::interactive();
-                    world.boss_model = boss_model.clone();
-                    apply_player_profile(&mut world, &menu.settings, game_role);
-                    world.match_rules = rules;
-                    clock.sync(&world);
+                    scene.restart(&mut net_driver, &menu.settings, game_role, boss_model.as_ref());
+                    clock = scene.clock();
                     sim_accumulator.reset();
                     latched_boss_dash = false;
-                    cam_pos = world.bosses[0].boss_pos;
+                    cam_pos = scene.focus().boss_pos;
                     follow_boss = true;
-                    spawn_blood_altar(&mut world, Vec2::new(MAP_WIDTH * 0.5 - 280.0, MAP_HEIGHT * 0.5));
-                    spawn_corner_obelisks(&mut world);
-                    for command in net_driver.rejoin_commands() {
-                        execute_command(&mut world, command);
-                    }
                     is_paused = false;
-                    world.is_network_paused = false;
-                    world.pause_initiator = None;
                     if net_driver.is_networked() {
                         net_driver.send_command(Command::TogglePause { player_id: my_player_id, paused: false });
                     }
@@ -1212,8 +1281,6 @@ async fn run_game(args: Vec<String>) {
                 }
                 crate::render::settings::SettingsAction::MainMenu => {
                     is_paused = false;
-                    world.is_network_paused = false;
-                    world.pause_initiator = None;
                     sim_accumulator.reset();
                     latched_boss_dash = false;
                     if net_driver.is_networked() {
@@ -1226,25 +1293,15 @@ async fn run_game(args: Vec<String>) {
                 crate::render::settings::SettingsAction::None | crate::render::settings::SettingsAction::Restart => {}
             }
         } else if is_game_over {
-            let victory = remote_outcome.map_or(!world.any_boss_alive(), |outcome| outcome == MatchOutcome::DirectorWon);
-            draw_game_over(&world, &clock, victory, &fonts);
+            let victory = remote_outcome.map_or(!boss_team_alive, |outcome| outcome == MatchOutcome::DirectorWon);
+            draw_game_over(&scene, &clock, victory, &fonts);
             if is_key_pressed(KeyCode::Space) && !net_driver.is_network_client() {
-                net_driver.begin_match();
-                let rules = world.match_rules;
-                world = World::interactive();
-                world.boss_model = boss_model.clone();
-                apply_player_profile(&mut world, &menu.settings, game_role);
-                world.match_rules = rules;
-                clock.sync(&world);
+                scene.restart(&mut net_driver, &menu.settings, game_role, boss_model.as_ref());
+                clock = scene.clock();
                 sim_accumulator.reset();
                 latched_boss_dash = false;
-                cam_pos = world.bosses[0].boss_pos;
+                cam_pos = scene.focus().boss_pos;
                 follow_boss = true;
-                spawn_blood_altar(&mut world, Vec2::new(MAP_WIDTH * 0.5 - 280.0, MAP_HEIGHT * 0.5));
-                spawn_corner_obelisks(&mut world);
-                for command in net_driver.rejoin_commands() {
-                    execute_command(&mut world, command);
-                }
                 is_paused = false;
                 placement_mode = PlacementMode::None;
                 show_codex = false;
@@ -1260,9 +1317,38 @@ async fn run_game(args: Vec<String>) {
             }
         }
 
+        if net_driver.is_networked() {
+            let mut y = screen_h - 14.0;
+            let mut draw_status = |line: &str| {
+                let w = fonts.measure_heading(line, 14.0).width;
+                draw_rectangle(10.0, y - 16.0, w + 16.0, 21.0, Color::new(0.04, 0.06, 0.09, 0.92));
+                fonts.draw_heading(line, 18.0, y, 14.0, WHITE);
+                y -= 21.0;
+            };
+            if let Some(code) = net_driver.invitation_code() {
+                if is_key_pressed(KeyCode::F10) {
+                    macroquad::miniquad::window::clipboard_set(code);
+                    invitation_copied_until = get_time() + 3.0;
+                }
+                draw_status(if get_time() < invitation_copied_until {
+                    "Приглашение скопировано"
+                } else { "F10 · Скопировать приглашение" });
+            }
+            let mut line = net_driver.network_label();
+            while !line.is_empty() {
+                let mut start = 0;
+                while fonts.measure_heading(&line[start..], 14.0).width > screen_w - 36.0 {
+                    let Some(space) = line[start..].find(' ') else { break; };
+                    start += space + 1;
+                }
+                draw_status(&line[start..]);
+                line = line[..start].trim_end();
+            }
+        }
+
         // 8. Отрисовка тематичного курсора Повелителя поверх всех окон
         menu.draw_settings_notice(&fonts);
-        let is_hovering = ui_interaction.is_mouse_over_ui || show_codex || active_dossier_tier.is_some() || active_item_inspection.is_some() || is_paused || world.bosses[0].level_up_options.is_some();
+        let is_hovering = ui_interaction.is_mouse_over_ui || show_codex || active_dossier_tier.is_some() || active_item_inspection.is_some() || is_paused || scene.focus().level_up_options.is_some();
         draw_overlord_cursor(
             current_mpos,
             is_mouse_button_down(MouseButton::Left),
@@ -1300,7 +1386,6 @@ fn handle_camera_input(
     follow_boss: &mut bool,
     boss_pos: Vec2,
     dt: f32,
-    _is_director: bool,
 ) {
     let mut move_dir = Vec2::ZERO;
 
@@ -1369,7 +1454,7 @@ fn draw_build_grid_overlay(cam_pos: Vec2, cam_zoom: f32, screen_w: f32, screen_h
 
 fn collect_boss_player_input(
     settings: &crate::render::main_menu::PlayerSettings,
-    world: &mut World,
+    scene: &mut PlayScene,
     world_cam: &Camera2D,
 ) -> (Vec2, Vec2, bool) {
     use crate::render::main_menu::{BossControlScheme, PlayerControl};
@@ -1379,8 +1464,8 @@ fn collect_boss_player_input(
     match settings.control_scheme {
         BossControlScheme::DirectKeyboard => {
             // Режим 1: только WASD и пробел
-            if !world.bosses[0].waypoints.is_empty() {
-                world.bosses[0].waypoints.clear();
+            if !scene.focus().waypoints.is_empty() {
+                scene.focus_mut().waypoints.clear();
             }
 
             let mut move_dir = Vec2::ZERO;
@@ -1403,7 +1488,7 @@ fn collect_boss_player_input(
             let aim_dir = if move_dir.length_squared() > 0.01 {
                 move_dir.normalize()
             } else {
-                world.bosses[0].boss_facing
+                scene.focus().boss_facing
             };
 
             (move_dir, aim_dir, dash_pressed)
@@ -1411,48 +1496,34 @@ fn collect_boss_player_input(
         BossControlScheme::MouseRts => {
             // Режим 2: Движение на ПКМ, 'S' стоп, Shift — очередь приказов
             if is_key_pressed(settings.key_for(PlayerControl::Stop)) {
-                world.bosses[0].waypoints.clear();
+                scene.focus_mut().waypoints.clear();
             }
 
             let (mx, my) = mouse_position();
             let screen_w = screen_width();
             let screen_h = screen_height();
 
-            // Координаты миникарты в нижнем левом углу
-            let mini_w = 185.0;
-            let mini_h = 124.0;
-            let mini_x = 20.0;
-            let mini_y = screen_h - mini_h - 18.0;
-
-            let in_minimap = mx >= mini_x && mx <= mini_x + mini_w && my >= mini_y && my <= mini_y + mini_h;
-            let top_panel_w = 680.0f32.min(screen_w - 240.0);
-            let top_panel_x = (screen_w - top_panel_w) / 2.0;
-            let in_top_hud = mx >= top_panel_x && mx <= top_panel_x + top_panel_w && my >= 12.0 && my <= 120.0;
-            let in_side_hud = mx >= screen_w - 185.0 && my >= 10.0 && my <= 105.0;
-
-            if is_mouse_button_pressed(MouseButton::Right) && !in_top_hud && !in_side_hud {
-                let target_point = if in_minimap {
-                    Vec2::new(
-                        ((mx - mini_x) / mini_w) * crate::core::MAP_WIDTH,
-                        ((my - mini_y) / mini_h) * crate::core::MAP_HEIGHT,
-                    )
-                } else {
-                    world_cam.screen_to_world(Vec2::new(mx, my))
-                };
+            let size = vec2(screen_w, screen_h);
+            let mouse = vec2(mx, my);
+            if is_mouse_button_pressed(MouseButton::Right)
+                && !crate::render::ui::boss_hud_blocks_pointer(size, mouse, scene.focus().level_up_options.is_some())
+            {
+                let target_point = crate::render::ui::minimap_target(size, mouse)
+                    .unwrap_or_else(|| world_cam.screen_to_world(mouse));
 
                 let is_shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
-                world.queue_boss_waypoint(target_point, is_shift);
+                scene.queue_boss_waypoint(target_point, is_shift);
             }
 
             let mut move_dir = Vec2::ZERO;
-            let max_speed = world.bosses[0].boss_inventory.get_movement_speed(160.0);
+            let max_speed = scene.focus().boss_inventory.get_movement_speed(160.0);
             let arrival_r = 22.0f32.max(max_speed * 0.08);
 
-            while let Some(&target) = world.bosses[0].waypoints.front() {
-                let to_target = target - world.bosses[0].boss_pos;
+            while let Some(&target) = scene.focus().waypoints.front() {
+                let to_target = target - scene.focus().boss_pos;
                 let dist = to_target.length();
                 if dist <= arrival_r {
-                    world.bosses[0].waypoints.pop_front();
+                    scene.focus_mut().waypoints.pop_front();
                 } else {
                     move_dir = to_target / dist;
                     break;
@@ -1462,7 +1533,7 @@ fn collect_boss_player_input(
             let aim_dir = if move_dir.length_squared() > 0.01 {
                 move_dir.normalize()
             } else {
-                world.bosses[0].boss_facing
+                scene.focus().boss_facing
             };
 
             (move_dir, aim_dir, dash_pressed)
@@ -1628,7 +1699,7 @@ fn apply_pending_frame_commands(
                 *local_pause = paused;
             }
             Command::RemoteAction { player_id, action_id, action } => {
-                let accepted = apply_remote_action(world, player_id, action);
+                let accepted = apply_remote_action(world, player_id, action_id, action);
                 if accepted && let PlayerAction::Pause { paused } = action {
                     *local_pause = paused;
                 }
@@ -1640,7 +1711,7 @@ fn apply_pending_frame_commands(
 }
 
 fn request_match_pause(
-    world: &mut World,
+    scene: &mut PlayScene,
     driver: &mut impl NetworkDriver,
     local_pause: &mut bool,
     player_id: u8,
@@ -1650,7 +1721,7 @@ fn request_match_pause(
         if driver.is_network_connected() {
             driver.send_command(Command::TogglePause { player_id, paused });
         }
-    } else {
+    } else if let PlayScene::Authority(world) = scene {
         apply_match_pause(world, player_id, paused);
         *local_pause = paused;
     }
@@ -1669,11 +1740,8 @@ fn apply_match_pause(world: &mut World, player_id: u8, paused: bool) {
     });
 }
 
-fn apply_remote_action(world: &mut World, player_id: PlayerId, action: PlayerAction) -> bool {
-    if tick::match_finished(world) {
-        return false;
-    }
-    world.run_authoritative(|world| match action {
+fn apply_remote_action(world: &mut World, player_id: PlayerId, action_id: u64, action: PlayerAction) -> bool {
+    let accepted = !tick::match_finished(world) && world.run_authoritative(|world| match action {
         PlayerAction::Pause { paused } => {
             apply_match_pause(world, player_id, paused);
             true
@@ -1689,14 +1757,27 @@ fn apply_remote_action(world: &mut World, player_id: PlayerId, action: PlayerAct
             if let Some(player) = world.boss_by_id_mut(player_id).filter(|boss| {
                 boss.human_controlled && boss.boss_health.is_alive()
                     && boss.boss_dash_cooldown <= FIXED_SIM_DT && !boss.input_dash_pressed
+                    && boss.accepted_remote_dash.is_none()
             }) {
-                player.input_dash_pressed = true;
+                player.accepted_remote_dash = Some(tick::AcceptedRemoteDash {
+                    action_id,
+                    input: BossInput {
+                        movement: player.input_move_dir,
+                        aim: player.input_aim_dir,
+                        dash: true,
+                    },
+                });
                 true
             } else {
                 false
             }
         }
-    })
+    });
+    if matches!(action, PlayerAction::Dash) {
+        let event = if accepted { "accepted" } else { "rejected" };
+        tick::log_remote_dash(event, player_id, action_id, world.simulation_tick);
+    }
+    accepted
 }
 
 fn execute_command(world: &mut World, cmd: Command) {
@@ -1972,7 +2053,7 @@ fn execute_command_inner(world: &mut World, cmd: Command) {
     }
 }
 
-fn draw_game_over(world: &World, clock: &GameClock, victory: bool, fonts: &GameFonts) {
+fn draw_game_over(scene: &PlayScene, clock: &GameClock, victory: bool, fonts: &GameFonts) {
     let screen_w = screen_width();
     let screen_h = screen_height();
 
@@ -1990,6 +2071,11 @@ fn draw_game_over(world: &World, clock: &GameClock, victory: bool, fonts: &GameF
     fonts.draw_text(title, (screen_w - tw) / 2.0, screen_h * 0.25, title_font_size, title_color);
 
     // Статистика сражения
+    let world = scene.view();
+    let damage = match scene {
+        PlayScene::Authority(world) => format!("{:.0}", world.total_damage_dealt_to_boss),
+        PlayScene::Guest(_) => "—".to_owned(),
+    };
     let director = world.directors.first();
     let total_spawned = director.map(|d| d.total_mobs_spawned).unwrap_or(0);
     let total_spent = director.map(|d| d.total_points_spent).unwrap_or(0.0);
@@ -1998,7 +2084,7 @@ fn draw_game_over(world: &World, clock: &GameClock, victory: bool, fonts: &GameF
     let stats = [
         format!("Время выживания босса: {}", clock.formatted_elapsed()),
         format!("Финальный уровень босса: {}", world.bosses[0].boss_inventory.level),
-        format!("Суммарный нанесенный урон: {:.0}", world.total_damage_dealt_to_boss),
+        format!("Суммарный нанесенный урон: {damage}"),
         format!("Призвано монстров: {}", total_spawned),
         format!("Потрачено очков душ: {:.0}", total_spent),
         format!("Финальный доход: +{:.1} каждые 2 сек", final_income),

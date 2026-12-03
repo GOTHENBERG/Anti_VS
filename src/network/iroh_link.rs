@@ -20,25 +20,37 @@ const PACKET_LIMIT: usize =
     super::session::SNAPSHOT_HEADER_LEN + super::session::SNAPSHOT_CHUNK_PAYLOAD;
 
 type Packet = (EndpointId, Bytes);
+type ReceivedPacket = (EndpointId, u64, Bytes);
 
 pub(super) struct IrohLink {
     outgoing_control: mpsc::Sender<Packet>,
-    incoming_control: mpsc::Receiver<Packet>,
+    incoming_control: mpsc::Receiver<ReceivedPacket>,
     outgoing_snapshots: mpsc::Sender<Packet>,
-    incoming_snapshots: mpsc::Receiver<Packet>,
+    incoming_snapshots: mpsc::Receiver<ReceivedPacket>,
     outgoing_baselines: mpsc::Sender<Packet>,
-    incoming_baselines: mpsc::Receiver<Packet>,
+    incoming_baselines: mpsc::Receiver<ReceivedPacket>,
     status: Arc<AtomicU8>,
+    metrics: Arc<Metrics>,
+}
+
+#[derive(Default)]
+struct Metrics {
+    #[cfg(test)]
+    close_connection: std::sync::atomic::AtomicBool,
+    connections: std::sync::Mutex<HashMap<EndpointId, u64>>,
+    routes: std::sync::Mutex<HashMap<EndpointId, &'static str>>,
+    drops: std::sync::atomic::AtomicU64,
 }
 
 struct WorkerChannels {
     outbound_control: mpsc::Receiver<Packet>,
-    inbound_control: mpsc::Sender<Packet>,
+    inbound_control: mpsc::Sender<ReceivedPacket>,
     outbound_snapshots: mpsc::Receiver<Packet>,
-    inbound_snapshots: mpsc::Sender<Packet>,
+    inbound_snapshots: mpsc::Sender<ReceivedPacket>,
     outbound_baselines: mpsc::Receiver<Packet>,
-    inbound_baselines: mpsc::Sender<Packet>,
+    inbound_baselines: mpsc::Sender<ReceivedPacket>,
     status: Arc<AtomicU8>,
+    metrics: Arc<Metrics>,
 }
 
 impl IrohLink {
@@ -59,12 +71,13 @@ impl IrohLink {
         let (outgoing_baselines, outbound_baselines) = mpsc::channel(8);
         let (inbound_baselines, incoming_baselines) = mpsc::channel(2);
         let status = Arc::new(AtomicU8::new(0));
+        let metrics = Arc::new(Metrics::default());
         let worker_status = Arc::clone(&status);
         (
             Self { outgoing_control, incoming_control, outgoing_snapshots, incoming_snapshots,
-                outgoing_baselines, incoming_baselines, status },
+                outgoing_baselines, incoming_baselines, metrics: metrics.clone(), status },
             WorkerChannels { outbound_control, inbound_control, outbound_snapshots, inbound_snapshots,
-                outbound_baselines, inbound_baselines, status: worker_status },
+                outbound_baselines, inbound_baselines, metrics, status: worker_status },
         )
     }
 
@@ -75,15 +88,32 @@ impl IrohLink {
         let queue = if is_snapshot(bytes) { &self.outgoing_snapshots } else { &self.outgoing_control };
         if let Ok(permit) = queue.try_reserve() {
             permit.send((address, Bytes::copy_from_slice(bytes)));
+        } else {
+            self.metrics.drops.fetch_add(1, Ordering::Relaxed);
         }
     }
 
+    pub(super) fn connection_id(&self, address: EndpointId) -> Option<u64> {
+        self.metrics.connections.lock().unwrap().get(&address).copied()
+    }
+
+    fn current_packet(&self, (address, connection, bytes): ReceivedPacket) -> Option<Packet> {
+        (self.connection_id(address) == Some(connection)).then_some((address, bytes))
+    }
+
     pub(super) fn recv(&mut self) -> Option<Packet> {
-        self.incoming_control.try_recv().or_else(|_| self.incoming_snapshots.try_recv()).ok()
+        for _ in 0..CONTROL_QUEUE + SNAPSHOT_QUEUE {
+            let packet = self.incoming_control.try_recv().or_else(|_| self.incoming_snapshots.try_recv()).ok()?;
+            if let Some(current) = self.current_packet(packet) { return Some(current); }
+        }
+        None
     }
 
     pub(super) fn send_baseline(&self, address: EndpointId, header: &[u8], compressed: &[u8]) {
-        let Ok(permit) = self.outgoing_baselines.try_reserve() else { return; };
+        let Ok(permit) = self.outgoing_baselines.try_reserve() else {
+            self.metrics.drops.fetch_add(1, Ordering::Relaxed);
+            return;
+        };
         let mut data = Vec::with_capacity(header.len() + compressed.len());
         data.extend_from_slice(header);
         data.extend_from_slice(compressed);
@@ -91,8 +121,25 @@ impl IrohLink {
     }
 
     pub(super) fn recv_baseline(&mut self) -> Option<Packet> {
-        self.incoming_baselines.try_recv().ok()
+        for _ in 0..2 {
+            let packet = self.incoming_baselines.try_recv().ok()?;
+            if let Some(current) = self.current_packet(packet) { return Some(current); }
+        }
+        None
     }
+
+    pub(super) fn queues(&self) -> ([usize; 6], u64) {
+        ([self.incoming_control.len(), self.incoming_snapshots.len(), self.incoming_baselines.len(),
+          CONTROL_QUEUE - self.outgoing_control.capacity(), SNAPSHOT_QUEUE - self.outgoing_snapshots.capacity(),
+          self.outgoing_baselines.max_capacity() - self.outgoing_baselines.capacity()],
+          self.metrics.drops.load(Ordering::Relaxed))
+    }
+
+    pub(super) fn route(&self, id: EndpointId) -> &'static str {
+        self.metrics.routes.lock().unwrap().get(&id).copied().unwrap_or("iroh")
+    }
+
+    pub(super) fn failed(&self) -> bool { self.status.load(Ordering::Relaxed) == 3 }
 
     pub(super) fn status(&self) -> &'static str {
         match self.status.load(Ordering::Relaxed) {
@@ -103,6 +150,11 @@ impl IrohLink {
             5 => "iroh: соединение через relay",
             _ => "iroh: запуск транспорта",
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn close_connection(&self) {
+        self.metrics.close_connection.store(true, Ordering::Relaxed);
     }
 
     #[cfg(test)]
@@ -207,7 +259,7 @@ async fn run_endpoint(
     channels: WorkerChannels,
 ) {
     let WorkerChannels { mut outbound_control, inbound_control, mut outbound_snapshots, inbound_snapshots,
-        mut outbound_baselines, inbound_baselines, status } = channels;
+        mut outbound_baselines, inbound_baselines, metrics, status } = channels;
     let is_client = target.is_some();
     status.store(1, Ordering::Relaxed);
     let mut retry = tokio::time::interval(Duration::from_millis(500));
@@ -216,6 +268,7 @@ async fn run_endpoint(
     let mut readers = JoinSet::new();
     let mut baseline_transfers = JoinSet::new();
     let mut active_baselines = HashSet::new();
+    let mut connection_serial = 0_u64;
     let mut connections = HashMap::<EndpointId, Connection>::new();
     loop {
         tokio::select! {
@@ -262,6 +315,9 @@ async fn run_endpoint(
                 if let Some(Ok(Some(connection))) = result {
                     let address = connection.remote_id();
                     let id = connection.stable_id();
+                    connection_serial += 1;
+                    let serial = connection_serial;
+                    metrics.connections.lock().unwrap().insert(address, serial);
                     if let Some(old) = connections.insert(address, connection.clone()) {
                         old.close(0_u32.into(), b"reconnected");
                     }
@@ -269,13 +325,16 @@ async fn run_endpoint(
                     let inbound_control = inbound_control.clone();
                     let inbound_snapshots = inbound_snapshots.clone();
                     let inbound_baselines = inbound_baselines.clone();
+                    metrics.routes.lock().unwrap().remove(&address);
+                    let metrics = metrics.clone();
                     readers.spawn(async move {
                         let datagrams = async {
                             while let Ok(packet) = connection.read_datagram().await {
                                 if packet.len() <= PACKET_LIMIT {
                                     let queue = if is_snapshot(&packet) { &inbound_snapshots } else { &inbound_control };
-                                    if let Err(mpsc::error::TrySendError::Closed(_)) = queue.try_send((address, packet)) {
-                                        break;
+                                    if let Err(error) = queue.try_send((address, serial, packet)) {
+                                        if matches!(error, mpsc::error::TrySendError::Closed(_)) { break; }
+                                        metrics.drops.fetch_add(1, Ordering::Relaxed);
                                     }
                                 }
                             }
@@ -286,7 +345,9 @@ async fn run_endpoint(
                                     if let Ok(Ok(data)) = tokio::time::timeout(
                                         BASELINE_TIMEOUT, stream.read_to_end(super::session::MAX_BASELINE_PACKET)
                                     ).await {
-                                        let _ = inbound_baselines.try_send((address, Bytes::from(data)));
+                                        if inbound_baselines.try_send((address, serial, Bytes::from(data))).is_err() {
+                                            metrics.drops.fetch_add(1, Ordering::Relaxed);
+                                        }
                                     }
                                 }
                             };
@@ -305,6 +366,8 @@ async fn run_endpoint(
                 if let Some(Ok((address, id))) = result {
                     if connections.get(&address).is_some_and(|connection| connection.stable_id() == id) {
                         connections.remove(&address);
+                        metrics.connections.lock().unwrap().remove(&address);
+                        metrics.routes.lock().unwrap().remove(&address);
                         if connections.is_empty() {
                             status.store(1, Ordering::Relaxed);
                         }
@@ -312,15 +375,23 @@ async fn run_endpoint(
                 }
             }
             _ = retry.tick() => {
-                if let Some(connection) = connections.values().next() {
+                #[cfg(test)]
+                if metrics.close_connection.swap(false, Ordering::Relaxed) {
+                    for connection in connections.values() { connection.close(0_u32.into(), b"test disconnect"); }
+                }
+                for (&address, connection) in &connections {
                     let paths = connection.paths();
                     let route = match paths.iter().find(|path| path.is_selected()) {
                         Some(path) if path.is_relay() => 5,
                         Some(path) if path.is_ip() => 4,
                         _ => 2,
                     };
-                    status.store(route, Ordering::Relaxed);
-                } else if let Some(addr) = target.clone() {
+                    metrics.routes.lock().unwrap().insert(address, match route {
+                        4 => "direct", 5 => "relay", _ => "iroh",
+                    });
+                    if is_client { status.store(route, Ordering::Relaxed); }
+                }
+                if let Some(addr) = target.clone().filter(|_| connections.is_empty()) {
                     if handshakes.is_empty() {
                         let endpoint = endpoint.clone();
                         handshakes.spawn(async move {
@@ -352,19 +423,36 @@ mod tests {
     }
 
     #[test]
+    fn queued_packets_from_retired_quic_connection_are_discarded() {
+        let (mut link, worker) = IrohLink::channels();
+        let id = new_secret().unwrap().public();
+        worker.metrics.connections.lock().unwrap().insert(id, 2);
+        for queue in [&worker.inbound_control, &worker.inbound_baselines] {
+            for serial in [1, 2] {
+                queue.try_send((id, serial, Bytes::from(vec![serial as u8]))).unwrap();
+            }
+        }
+        assert_eq!(link.recv(), Some((id, Bytes::from_static(&[2]))));
+        assert_eq!(link.recv_baseline(), Some((id, Bytes::from_static(&[2]))));
+    }
+
+    #[test]
     fn datagram_budgets_prioritize_control_over_snapshots() {
         let (mut link, mut worker) = IrohLink::channels();
         let id = new_secret().unwrap().public();
+        worker.metrics.connections.lock().unwrap().insert(id, 1);
         let snapshot = Bytes::from_static(&super::super::session::SNAPSHOT_MAGIC);
         let control = Bytes::from_static(b"control");
         for _ in 0..SNAPSHOT_QUEUE {
             link.send(id, &snapshot);
-            worker.inbound_snapshots.try_send((id, snapshot.clone())).unwrap();
+            worker.inbound_snapshots.try_send((id, 1, snapshot.clone())).unwrap();
         }
+        link.send(id, &snapshot);
+        assert_eq!(link.queues(), ([0, SNAPSHOT_QUEUE, 0, 0, SNAPSHOT_QUEUE, 0], 1));
         assert_eq!(worker.outbound_snapshots.len(), SNAPSHOT_QUEUE);
         assert_eq!(link.incoming_snapshots.len(), SNAPSHOT_QUEUE);
         link.send(id, &control);
-        worker.inbound_control.try_send((id, control.clone())).unwrap();
+        worker.inbound_control.try_send((id, 1, control.clone())).unwrap();
         assert_eq!(link.recv(), Some((id, control.clone())));
 
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();

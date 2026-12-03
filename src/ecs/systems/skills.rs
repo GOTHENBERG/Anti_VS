@@ -1515,49 +1515,28 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
                     }
                 }
 
-                // 1.53 Хроно-Стазис: кольцо заморозки времени
-                WeaponType::ChronoStasis => {
-                    let radius = 240.0 * aoe_mult;
+                // Одна семья стазиса с разными радиусами и правилами расчёта урона.
+                WeaponType::ChronoStasis | WeaponType::InfiniteDilation => {
+                    let evolved = weapon.kind == WeaponType::InfiniteDilation;
+                    let (radius, freeze, kind, penetration, particles, color) = if evolved {
+                        (420.0, 4.0, DamageType::True, 1.0, 70, SKYBLUE)
+                    } else {
+                        (240.0 * aoe_mult, 3.0, DamageType::Ice, armor_pen + 0.3, 30, BLUE)
+                    };
                     world.spatial_grid.query_nearby_into(boss_pos, radius, &mut nearby_mobs);
                     for &idx in &nearby_mobs {
-                        if let Some(mob) = world.mobs.get_mut(idx) {
-                            if mob.pos.distance_squared(boss_pos) < radius * radius {
-                                mob.status.apply_freeze(3.0);
-                                world.damage_queue.push(DamagePacket::mob(
-                                    Some(0),
-                                    idx,
-                                    mob.id,
-                                    effective_damage,
-                                    DamageType::Ice,
-                                    armor_pen + 0.3,
-                                ).with_owner(owner_boss_id));
-                            }
+                        if let Some(mob) = world.mobs.get_mut(idx)
+                            && (!evolved || mob.health.is_alive())
+                            && mob.pos.distance_squared(boss_pos) < radius * radius
+                        {
+                            let damage = if evolved { (mob.health.current * 0.35).max(effective_damage) } else { effective_damage };
+                            mob.status.apply_freeze(freeze);
+                            world.damage_queue.push(DamagePacket::mob(
+                                Some(0), idx, mob.id, damage, kind, penetration,
+                            ).with_owner(owner_boss_id));
                         }
                     }
-                    world.spawn_particles(boss_pos, 30, BLUE, radius);
-                }
-
-                // 1.54 Бесконечная Дилатация (ЭВОЛЮЦИЯ): глобальный срез 35% HP всех мобов и тотальный стазис
-                WeaponType::InfiniteDilation => {
-                    let combat_radius = 420.0;
-                    world.spatial_grid.query_nearby_into(boss_pos, combat_radius, &mut nearby_mobs);
-                    for &idx in &nearby_mobs {
-                        if let Some(mob) = world.mobs.get_mut(idx) {
-                            if mob.health.is_alive() && mob.pos.distance_squared(boss_pos) < combat_radius * combat_radius {
-                                let cut_damage = (mob.health.current * 0.35).max(effective_damage);
-                                mob.status.apply_freeze(4.0);
-                                world.damage_queue.push(DamagePacket::mob(
-                                    Some(0),
-                                    idx,
-                                    mob.id,
-                                    cut_damage,
-                                    DamageType::True,
-                                    1.0,
-                                ).with_owner(owner_boss_id));
-                            }
-                        }
-                    }
-                    world.spawn_particles(boss_pos, 70, SKYBLUE, combat_radius);
+                    world.spawn_particles(boss_pos, particles, color, radius);
                 }
 
                 // 1.55 Астральный Саван: генерация защитных барьеров
@@ -2381,3 +2360,34 @@ pub fn update_heroes_and_clones(world: &mut World, dt: f32) {
     world.scratch.skills.hero = scratch;
 }
 
+
+#[cfg(test)]
+mod stasis_tests {
+    use super::*;
+    use crate::content::weapons::get_weapon_def;
+    use crate::core::random::{Pcg32, with_game_rng};
+
+    #[test]
+    fn stasis_variants_use_distinct_radii_and_damage_without_consuming_rng() {
+        for (weapon, radius, time, damage, kind) in [
+            (WeaponType::ChronoStasis, 240.0, 3.0, 25.0, DamageType::Ice),
+            (WeaponType::InfiniteDilation, 420.0, 4.0, 35.0, DamageType::True),
+        ] {
+            let mut world = World::seeded(23, true);
+            let origin = world.bosses[0].boss_pos;
+            world.bosses[0].boss_inventory.weapons = vec![get_weapon_def(weapon).initial_slot()];
+            world.bosses[0].boss_inventory.weapons[0].damage = 25.0;
+            world.mobs.push(crate::ecs::world::MobEntity::new_test(40, origin + vec2(radius - 1.0, 0.0), 1));
+            world.mobs.push(crate::ecs::world::MobEntity::new_test(41, origin + vec2(radius, 0.0), 1));
+            world.rebuild_spatial_grid();
+            let mut rng = Pcg32::new(27);
+            let (_, mut after) = with_game_rng(rng, || update_skills(&mut world, 0, 0.05));
+            assert_eq!(after.next_u32(), rng.next_u32());
+            assert_eq!(world.damage_queue.len(), 1);
+            assert_eq!(world.damage_queue[0].amount, damage);
+            assert_eq!(world.damage_queue[0].damage_type, kind);
+            assert_eq!(world.mobs[0].status.freeze_timer, time);
+            assert_eq!(world.mobs[1].status.freeze_timer, 0.0);
+        }
+    }
+}

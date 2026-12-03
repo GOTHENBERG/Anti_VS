@@ -20,65 +20,74 @@ pub fn quantize_font_size(size: f32) -> (u16, f32) {
     }
 }
 
-fn sanitize_text(text: &str) -> Cow<'_, str> {
-    // If text only contains standard chars, avoid unnecessary allocations
-    if text.chars().all(|c| {
-        c < '\u{2000}'
-            || c == '•'
-            || c == '—'
-            || c == '–'
-            || c == '«'
-            || c == '»'
-            || c == '…'
-            || c == '№'
-    }) {
-        return Cow::Borrowed(text);
-    }
+// Some UI symbols are absent from the bundled Cyrillic font.
+fn replacement(c: char) -> Option<&'static str> {
+    Some(match c {
+        '➔' | '→' | '↳' => "->",
+        '▶' => ">",
+        '◀' => "<",
+        '▲' | '▴' => "^",
+        '▼' | '▾' => "v",
+        '⏸' => "||",
+        '⟲' | '🔄' => "↺",
+        '⚙' | '👑' => "[*]",
+        '⚡' => "!",
+        '⭐' | '🔥' | '✨' | '🔮' | '💡' => "*",
+        '⚔' => "X",
+        '🛡' => "[#]",
+        '📈' => "+",
+        '📖' | '📜' => "[i]",
+        '⏱' => "T:",
+        '🔊' | '🔈' | '🔉' => "))",
+        '🔇' => "[X]",
+        '🎵' | '🎶' | '🔀' => "~",
+        '⚠' => "[!]",
+        '🔒' => "[L]",
+        '\u{fe0f}' | '🎮' | '🚪' | '🏛' | '🧱' => "",
+        c if c as u32 >= 0x1F000 => "",
+        _ => return None,
+    })
+}
 
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '\u{fe0f}' => {} // strip emoji variation selector
-            '➔' | '→' => out.push_str("->"),
-            '▶' => out.push('>'),
-            '◀' => out.push('<'),
-            '▲' | '▴' => out.push('^'),
-            '▼' | '▾' => out.push('v'),
-            '⏸' => out.push_str("||"),
-            '⟲' | '🔄' => out.push_str("↺"),
-            '⚙' => out.push_str("[*]"),
-            '⚡' => out.push('!'),
-            '⭐' => out.push('*'),
-            '⚔' => out.push_str("X"),
-            '🛡' => out.push_str("[#]"),
-            '👑' => out.push_str("[*]"),
-            '🔥' => out.push('*'),
-            '✨' => out.push('*'),
-            '🔮' => out.push('*'),
-            '💡' => out.push('*'),
-            '📈' => out.push('+'),
-            '📖' | '📜' => out.push_str("[i]"),
-            '⏱' => out.push_str("T:"),
-            '🔊' | '🔈' | '🔉' => out.push_str("))"),
-            '🔇' => out.push_str("[X]"),
-            '🎵' | '🎶' => out.push('~'),
-            '🔀' => out.push('~'),
-            '🎮' => {}
-            '🚪' => {}
-            '🏛' => {}
-            '🧱' => {}
-            '⚠' => out.push_str("[!]"),
-            '🔒' => out.push_str("[L]"),
-            '↳' => out.push_str("->"),
-            // Filter out SMP emoji characters (> 0xFFFF) that cause missing glyph boxes
-            c if (c as u32) >= 0x1F000 => {}
-            _ => out.push(c),
+const CLEAN_CACHE_LIMIT: usize = 96;
+
+#[derive(Default)]
+struct CleanText {
+    labels: std::collections::HashMap<Box<str>, String>,
+}
+
+impl CleanText {
+    fn get<'a>(&'a mut self, text: &'a str) -> Cow<'a, str> {
+        let Some(start) = text.find(|c| c >= '\u{2000}' && replacement(c).is_some()) else {
+            return Cow::Borrowed(text);
+        };
+        let clean = || {
+            let mut out = String::with_capacity(text.len());
+            out.push_str(&text[..start]);
+            for c in text[start..].chars() {
+                if let Some(symbol) = replacement(c) {
+                    out.push_str(symbol);
+                } else {
+                    out.push(c);
+                }
+            }
+            out
+        };
+        if text.len() > 512 {
+            return Cow::Owned(clean());
         }
+        if !self.labels.contains_key(text) {
+            if self.labels.len() == CLEAN_CACHE_LIMIT {
+                self.labels.clear();
+            }
+            self.labels.insert(text.into(), clean());
+        }
+        Cow::Borrowed(&self.labels[text])
     }
-    Cow::Owned(out)
 }
 
 pub struct GameFonts {
+    cleaned: std::cell::RefCell<CleanText>,
     pub heading_font: Option<Font>,
     pub text_font: Option<Font>,
 }
@@ -160,13 +169,15 @@ impl GameFonts {
         }
 
         Self {
+            cleaned: Default::default(),
             heading_font,
             text_font,
         }
     }
 
     pub fn draw_text(&self, text: &str, x: f32, y: f32, size: f32, color: Color) {
-        let clean = sanitize_text(text);
+        let mut cleaned = self.cleaned.borrow_mut();
+        let clean = cleaned.get(text);
         let font_ref = self.text_font.as_ref().or(self.heading_font.as_ref());
         if let Some(font) = font_ref {
             let (raster_size, scale) = quantize_font_size(size);
@@ -189,7 +200,8 @@ impl GameFonts {
     }
 
     pub fn draw_heading(&self, text: &str, x: f32, y: f32, size: f32, color: Color) {
-        let clean = sanitize_text(text);
+        let mut cleaned = self.cleaned.borrow_mut();
+        let clean = cleaned.get(text);
         let font_ref = self.heading_font.as_ref().or(self.text_font.as_ref());
         if let Some(font) = font_ref {
             let (raster_size, scale) = quantize_font_size(size);
@@ -212,18 +224,24 @@ impl GameFonts {
     }
 
     pub fn measure_text(&self, text: &str, size: f32) -> TextDimensions {
-        let clean = sanitize_text(text);
+        let mut cleaned = self.cleaned.borrow_mut();
+        let clean = cleaned.get(text);
+        self.measure_clean_text(&clean, size)
+    }
+
+    fn measure_clean_text(&self, clean: &str, size: f32) -> TextDimensions {
         let font_ref = self.text_font.as_ref().or(self.heading_font.as_ref());
         if let Some(font) = font_ref {
             let (raster_size, scale) = quantize_font_size(size);
-            measure_text(&clean, Some(font), raster_size, scale)
+            measure_text(clean, Some(font), raster_size, scale)
         } else {
             measure_text(&clean, None, size.round() as u16, 1.0)
         }
     }
 
     pub fn measure_heading(&self, text: &str, size: f32) -> TextDimensions {
-        let clean = sanitize_text(text);
+        let mut cleaned = self.cleaned.borrow_mut();
+        let clean = cleaned.get(text);
         let font_ref = self.heading_font.as_ref().or(self.text_font.as_ref());
         if let Some(font) = font_ref {
             let (raster_size, scale) = quantize_font_size(size);
@@ -235,27 +253,24 @@ impl GameFonts {
 
     /// Разбивает текст на строки так, чтобы ни одна строка не превышала max_width
     pub fn wrap_text(&self, text: &str, size: f32, max_width: f32) -> Vec<String> {
-        let clean = sanitize_text(text);
+        let mut cleaned = self.cleaned.borrow_mut();
+        let clean = cleaned.get(text);
         let mut lines = Vec::new();
         for paragraph in clean.split('\n') {
             let mut current_line = String::new();
             for word in paragraph.split_whitespace() {
-                let test_line = if current_line.is_empty() {
-                    word.to_string()
-                } else {
-                    format!("{} {}", current_line, word)
-                };
-                let w = self.measure_text(&test_line, size).width;
-                if w <= max_width {
-                    current_line = test_line;
-                } else {
-                    if !current_line.is_empty() {
-                        lines.push(current_line);
-                        current_line = word.to_string();
+                let end = current_line.len();
+                if end != 0 {
+                    current_line.push(' ');
+                }
+                current_line.push_str(word);
+                if self.measure_clean_text(&current_line, size).width > max_width {
+                    if end == 0 {
+                        lines.push(std::mem::take(&mut current_line));
                     } else {
-                        // Слово длиннее всей строки - добавляем как есть
-                        lines.push(word.to_string());
-                        current_line.clear();
+                        current_line.truncate(end);
+                        lines.push(std::mem::take(&mut current_line));
+                        current_line.push_str(word);
                     }
                 }
             }
@@ -316,12 +331,13 @@ mod tests {
 
     #[test]
     fn test_sanitize_text_filters_emojis_and_keeps_cyrillic() {
+        let mut cache = CleanText::default();
         let plain = "Привет, мир! 100% — №1 «Бой»…";
-        assert!(matches!(sanitize_text(plain), Cow::Borrowed(s) if s == plain));
+        assert!(matches!(cache.get(plain), Cow::Borrowed(s) if s == plain));
 
         let input = "⚙ НАСТРОЙКИ ЗВУКА: 100% | ⚔️ БОЙ ➔ ПОБЕДА! • Привет мир";
-        let cleaned = sanitize_text(input);
-        assert!(matches!(cleaned, Cow::Owned(_)));
+        let cleaned = cache.get(input);
+
 
         // Должен сохранить кириллицу, проценты, двоеточие, буллеты
         assert!(cleaned.contains("НАСТРОЙКИ ЗВУКА: 100%"));
@@ -331,6 +347,18 @@ mod tests {
         assert!(cleaned.contains("->"));
         assert!(!cleaned.contains('➔'));
         assert!(!cleaned.contains('\u{fe0f}'));
+    }
+
+    #[test]
+    fn repeated_symbol_labels_reuse_storage_and_bound_memory() {
+        let mut cache = CleanText::default();
+        let first = cache.get("⚔ Босс").as_ptr();
+        assert_eq!(cache.get("⚔ Босс").as_ptr(), first);
+        for i in 0..CLEAN_CACHE_LIMIT * 2 {
+            assert_eq!(cache.get(&format!("▶ {i}")), format!("> {i}"));
+        }
+        assert!(cache.labels.len() <= CLEAN_CACHE_LIMIT);
+        assert_eq!(cache.get("↺ возврат"), "↺ возврат");
     }
 
     #[test]

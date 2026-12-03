@@ -8,7 +8,7 @@ Generates 34 crisp 32x32 RGBA pixel-art icons in Dark Fantasy Gothic style:
 
 Usage:
     python scripts/generate_passives.py
-    python scripts/generate_passives.py --out-root .
+    python scripts/generate_passives.py --out-root scratch/passives-preview
 """
 
 from __future__ import annotations
@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Callable, Tuple
 
 from PIL import Image, ImageDraw
+
+from asset_output import parse_generation_args
 
 RGBA = Tuple[int, int, int, int]
 
@@ -837,16 +839,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Generate 28 Passive Relics + 6 Limit Break 32x32 RGBA icons (Group 9)."
     )
-    parser.add_argument(
-        "--out-root",
-        type=Path,
-        default=Path("."),
-        help="Project root directory where assets/icons/ and subfolders will be written.",
-    )
-    args = parser.parse_args()
+    root = parse_generation_args(parser, Path(__file__).stem).out_root
 
-    files = generate_all(args.out_root)
-    print(f"Generated {len(files)} PNG files under {(args.out_root / 'assets' / 'icons').resolve()}")
+    files = generate_all(root)
+    print(f"Generated {len(files)} PNG files under {(root / 'assets' / 'icons').resolve()}")
 
 
 if __name__ == "__main__":

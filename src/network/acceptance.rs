@@ -70,7 +70,7 @@ impl TestRoute {
             };
             self.sent += 1;
             let is_parity = len >= HEADER_LEN && buffer.starts_with(&SNAPSHOT_MAGIC)
-                && buffer[28..30] >= buffer[30..32];
+                && buffer[36..38] >= buffer[38..40];
             // Optional parity has its own random stream and leaves the regular packet schedule intact.
             let (rng, position) = if is_parity {
                 self.parity_sent += 1;
@@ -98,7 +98,7 @@ impl TestRoute {
 struct Guest {
     driver: UdpDriver,
     route: TestRoute,
-    view: World,
+    view: crate::network::client_projection::ClientProjection,
     last_sequence: Option<u32>,
     last_tick: Option<u32>,
     snapshots: usize,
@@ -167,7 +167,7 @@ fn benchmark_scenario(guest_count: usize, loss: u32, adaptive: bool, parity: boo
         let local_addr = SocketAddr::from(([127, 0, 0, 1], socket.local_addr().unwrap().port()));
         let seed = 0xAB25_0A01 + i as u64 + 257 * u64::from(loss);
         let route = TestRoute::new(proxy, host_addr, local_addr, loss, seed);
-        Guest { driver, route, view: World::new(), last_sequence: None, last_tick: None,
+        Guest { driver, route, view: Default::default(), last_sequence: None, last_tick: None,
             snapshots: 0, min_visible: usize::MAX, peak_partial: 0, ages: Vec::new(), stream_ages: Vec::new() }
     }).collect();
     let mut start_actions = HashMap::<(u8, u64), u32>::new();
@@ -204,7 +204,7 @@ fn benchmark_scenario(guest_count: usize, loss: u32, adaptive: bool, parity: boo
                     let Some(issued) = start_actions.remove(&(player_id, action_id)) else {
                         panic!("action {player_id}/{action_id} delivered twice");
                     };
-                    let accepted = crate::apply_remote_action(&mut world, player_id, action);
+                    let accepted = crate::apply_remote_action(&mut world, player_id, action_id, action);
                     if accepted {
                         durations.push(elapsed - issued);
                         applied_first.entry(player_id).or_insert(elapsed);
@@ -248,24 +248,23 @@ fn benchmark_scenario(guest_count: usize, loss: u32, adaptive: bool, parity: boo
             }
             let has_fresh_connection = client.connected(now);
             guest.peak_partial = guest.peak_partial.max(client.pending_snapshots.len());
-            if let Some(snapshot) = guest.driver.take_snapshot() {
+            if guest.driver.present_guest(&mut guest.view, now) != GuestUpdate::Unchanged {
+                let SessionMode::Client(client) = &guest.driver.mode else { unreachable!() };
+                let sequence = client.applied_sequence.expect("projected snapshot");
                 let slot = guest.driver.assigned_player_id().unwrap();
-                assert!(guest.last_sequence.is_none_or(|previous| newer_sequence(snapshot.sequence, previous)));
-                assert!(guest.last_tick.is_none_or(|previous| snapshot.simulation_tick >= previous));
-                guest.last_sequence = Some(snapshot.sequence);
-                guest.last_tick = Some(snapshot.simulation_tick);
-                let sequence = snapshot.sequence;
+                assert!(guest.last_sequence.is_none_or(|previous| newer_sequence(sequence, previous)));
+                assert!(guest.last_tick.is_none_or(|previous| guest.view.simulation_tick >= previous));
+                guest.last_sequence = Some(sequence);
+                guest.last_tick = Some(guest.view.simulation_tick);
                 if elapsed >= 1_500 {
                     guest.snapshots += 1;
-                    guest.min_visible = guest.min_visible.min(snapshot.mobs.len());
-                    guest.ages.push(elapsed.saturating_sub(snapshot.simulation_tick * 50));
+                    guest.min_visible = guest.min_visible.min(guest.view.mobs.len());
+                    guest.ages.push(elapsed.saturating_sub(guest.view.simulation_tick * 50));
                 }
                 if index == interrupted_index && elapsed >= OUTAGE_END && recovery_ms.is_none() {
                     assert_eq!(before_slot, Some(slot));
                     recovery_ms = Some(elapsed - OUTAGE_END);
                 }
-                crate::network::snapshot::apply_to_world(snapshot, &mut guest.view, slot);
-                guest.driver.confirm_snapshot(sequence);
             }
             if elapsed >= 1_500 && !guest.route.outage && has_fresh_connection {
                 if let Some(last_tick) = guest.last_tick {

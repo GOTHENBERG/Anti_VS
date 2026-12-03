@@ -9,7 +9,7 @@ Pixel Art style:
 
 Usage:
     python scripts/generate_vfx_ui.py
-    python scripts/generate_vfx_ui.py --out-root .
+    python scripts/generate_vfx_ui.py --out-root scratch/vfx_ui-preview
 """
 
 from __future__ import annotations
@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import Callable, Tuple
 
 from PIL import Image, ImageDraw
+
+from asset_output import parse_generation_args
 
 RGBA = Tuple[int, int, int, int]
 
@@ -629,16 +631,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Generate Group 10 Projectiles, Hazard Zones & 9-Slice Gothic UI (RGBA)."
     )
-    parser.add_argument(
-        "--out-root",
-        type=Path,
-        default=Path("."),
-        help="Project root directory where assets/sprites/, assets/tiles/, and assets/ui/ will be written.",
-    )
-    args = parser.parse_args()
+    root = parse_generation_args(parser, Path(__file__).stem).out_root
 
-    files = generate_all(args.out_root)
-    print(f"Generated {len(files)} PNG files under {(args.out_root / 'assets').resolve()}")
+    files = generate_all(root)
+    print(f"Generated {len(files)} PNG files under {(root / 'assets').resolve()}")
 
 
 if __name__ == "__main__":

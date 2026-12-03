@@ -1,12 +1,37 @@
 use serde::{Deserialize, Serialize};
 use crate::ecs::components::combat::DamageType;
-use crate::ecs::components::inventory::{PassiveType, WeaponType};
+use crate::ecs::components::inventory::{MAX_WEAPON_LEVEL, PassiveType, WeaponSlot, WeaponType};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EvolutionRecipe {
     pub base: WeaponType,
     pub passive: PassiveType,
     pub evolved: WeaponType,
+}
+
+impl EvolutionRecipe {
+    pub const WEAPON_LEVEL: u8 = MAX_WEAPON_LEVEL;
+    pub const PASSIVE_LEVEL: u8 = 1;
+    pub const DAMAGE_MULTIPLIER: f32 = 1.8;
+    pub const COOLDOWN_MULTIPLIER: f32 = 0.7;
+}
+
+impl WeaponDefinition {
+    pub fn initial_slot(&self) -> WeaponSlot {
+        WeaponSlot {
+            kind: self.kind, level: 1, cooldown_timer: 0.0,
+            base_cooldown: self.base_cooldown, damage: self.base_damage,
+            is_evolved: self.is_evolution, limit_break_level: 0, bonus_projectiles: 0,
+        }
+    }
+}
+
+pub fn upgrade_weapon_stats(damage: f32, cooldown: f32) -> (f32, f32) {
+    (damage + 8.0, (cooldown * 0.94).max(0.3))
+}
+
+pub fn evolution_for_passive(kind: PassiveType) -> impl Iterator<Item = &'static EvolutionRecipe> {
+    EVOLUTION_RECIPES.iter().filter(move |recipe| recipe.passive == kind)
 }
 
 pub const EVOLUTION_RECIPES: [EvolutionRecipe; 28] = {
@@ -51,6 +76,40 @@ pub fn evolution_for_weapon(kind: WeaponType) -> Option<&'static EvolutionRecipe
     EVOLUTION_RECIPES.iter().find(|recipe| recipe.base == kind || recipe.evolved == kind)
 }
 
+#[cfg(test)]
+mod catalog_tests {
+    use super::*;
+    use crate::content::passives::{ALL_PASSIVES, get_passive_def};
+    use crate::ecs::components::inventory::{BossInventory, PassiveSlot};
+
+    #[test]
+    fn every_recipe_uses_distinct_stable_ids_and_the_playable_threshold() {
+        let mut weapon_ids = std::collections::HashSet::new();
+        let mut passive_ids = std::collections::HashSet::new();
+        for kind in ALL_PASSIVES {
+            assert_eq!(get_passive_def(kind).kind, kind);
+            assert!(passive_ids.insert(crate::ai::sensors::passive_type_to_index(kind)));
+        }
+        for recipe in EVOLUTION_RECIPES {
+            for (kind, evolved) in [(recipe.base, false), (recipe.evolved, true)] {
+                let def = get_weapon_def(kind);
+                assert_eq!((def.kind, def.is_evolution), (kind, evolved));
+                assert!(weapon_ids.insert(crate::ai::sensors::weapon_type_to_index(kind)));
+            }
+            assert!(ALL_PASSIVES.contains(&recipe.passive));
+            let mut inventory = BossInventory::new();
+            inventory.weapons[0] = get_weapon_def(recipe.base).initial_slot();
+            inventory.passives.push(PassiveSlot { kind: recipe.passive, level: 1 });
+            inventory.weapons[0].level = EvolutionRecipe::WEAPON_LEVEL - 1;
+            assert_eq!(inventory.can_evolve(0), None);
+            inventory.weapons[0].level += 1;
+            assert_eq!(inventory.can_evolve(0), Some(recipe.evolved));
+            inventory.passives.clear();
+            assert_eq!(inventory.can_evolve(0), None);
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SkillDelivery {
     /// Ненаправленные: орбитали, сферы вокруг босса, ауры, пульсации, радиусные эффекты
@@ -85,7 +144,7 @@ pub fn get_weapon_def(kind: WeaponType) -> WeaponDefinition {
             kind,
             name: "Клинок Ветра",
             description: "Разрезает воздух, запуская клинки во врагов вокруг",
-            base_damage: 28.0,
+            base_damage: 25.0,
             base_cooldown: 1.1,
             damage_type: DamageType::Physical,
             is_evolution: false,
@@ -165,7 +224,7 @@ pub fn get_weapon_def(kind: WeaponType) -> WeaponDefinition {
             kind,
             name: "Ледяные Осколки",
             description: "Выстреливает веер ледяных шипов, замедляющих врагов",
-            base_damage: 22.0,
+            base_damage: 25.0,
             base_cooldown: 1.0,
             damage_type: DamageType::Ice,
             is_evolution: false,
@@ -185,7 +244,7 @@ pub fn get_weapon_def(kind: WeaponType) -> WeaponDefinition {
             kind,
             name: "Чумные Сферы",
             description: "Ядовитые сферы, оставляющие токсичные разъедающие лужи",
-            base_damage: 15.0,
+            base_damage: 25.0,
             base_cooldown: 1.2,
             damage_type: DamageType::Poison,
             is_evolution: false,
@@ -205,8 +264,8 @@ pub fn get_weapon_def(kind: WeaponType) -> WeaponDefinition {
             kind,
             name: "Топор Палача",
             description: "Тяжелый топор, летящий по спирали и пробивающий строй",
-            base_damage: 40.0,
-            base_cooldown: 1.5,
+            base_damage: 42.0,
+            base_cooldown: 1.3,
             damage_type: DamageType::Physical,
             is_evolution: false,
             delivery: SkillDelivery::TargetedEntity,
@@ -225,8 +284,8 @@ pub fn get_weapon_def(kind: WeaponType) -> WeaponDefinition {
             kind,
             name: "Небесный Лук",
             description: "Стрелы света, пронзающие врагов на огромной дистанции",
-            base_damage: 35.0,
-            base_cooldown: 0.9,
+            base_damage: 32.0,
+            base_cooldown: 0.85,
             damage_type: DamageType::Holy,
             is_evolution: false,
             delivery: SkillDelivery::TargetedEntity,
@@ -245,8 +304,8 @@ pub fn get_weapon_def(kind: WeaponType) -> WeaponDefinition {
             kind,
             name: "Грозовая Сфера",
             description: "Электрический шар, бьющий разрядами по ближайшим мобам",
-            base_damage: 25.0,
-            base_cooldown: 1.0,
+            base_damage: 50.0,
+            base_cooldown: 1.5,
             damage_type: DamageType::True,
             is_evolution: false,
             delivery: SkillDelivery::TargetedEntity,
@@ -265,8 +324,8 @@ pub fn get_weapon_def(kind: WeaponType) -> WeaponDefinition {
             kind,
             name: "Кровавые Кинжалы",
             description: "Серия быстрых кинжалов, пронзающих врагов и структуры",
-            base_damage: 26.0,
-            base_cooldown: 0.8,
+            base_damage: 24.0,
+            base_cooldown: 0.65,
             damage_type: DamageType::Physical,
             is_evolution: false,
             delivery: SkillDelivery::TargetedEntity,
@@ -366,7 +425,7 @@ pub fn get_weapon_def(kind: WeaponType) -> WeaponDefinition {
             name: "Цепная Молния",
             description: "Разряд чистой энергии, прыгающий по цепочке из 8 противников",
             base_damage: 36.0,
-            base_cooldown: 0.95,
+            base_cooldown: 1.0,
             damage_type: DamageType::True,
             is_evolution: false,
             delivery: SkillDelivery::TargetedEntity,
@@ -385,8 +444,8 @@ pub fn get_weapon_def(kind: WeaponType) -> WeaponDefinition {
             kind,
             name: "Священный Колокол",
             description: "Низкочастотный звон, раскалывающий строй и отбрасывающий монстров",
-            base_damage: 44.0,
-            base_cooldown: 1.3,
+            base_damage: 55.0,
+            base_cooldown: 1.8,
             damage_type: DamageType::Holy,
             is_evolution: false,
             delivery: SkillDelivery::NonDirectional,
@@ -406,7 +465,7 @@ pub fn get_weapon_def(kind: WeaponType) -> WeaponDefinition {
             name: "Голодные Призраки",
             description: "Рой бесплотных духов, впивающихся в элиту и вытягивающих силу",
             base_damage: 28.0,
-            base_cooldown: 1.0,
+            base_cooldown: 1.2,
             damage_type: DamageType::True,
             is_evolution: false,
             delivery: SkillDelivery::TargetedEntity,
@@ -425,8 +484,8 @@ pub fn get_weapon_def(kind: WeaponType) -> WeaponDefinition {
             kind,
             name: "Орбитальные Бастионы",
             description: "Сияющие щиты на орбите босса, отражающие контактные атаки орд",
-            base_damage: 32.0,
-            base_cooldown: 0.8,
+            base_damage: 35.0,
+            base_cooldown: 2.5,
             damage_type: DamageType::Physical,
             is_evolution: false,
             delivery: SkillDelivery::NonDirectional,
@@ -445,8 +504,8 @@ pub fn get_weapon_def(kind: WeaponType) -> WeaponDefinition {
             kind,
             name: "Падающее Светило",
             description: "Обрушивает пылающие метеоры с неба на дальние скопления врагов",
-            base_damage: 54.0,
-            base_cooldown: 1.5,
+            base_damage: 75.0,
+            base_cooldown: 2.2,
             damage_type: DamageType::Fire,
             is_evolution: false,
             delivery: SkillDelivery::TargetedEntity,
@@ -465,8 +524,8 @@ pub fn get_weapon_def(kind: WeaponType) -> WeaponDefinition {
             kind,
             name: "Разрыв Бездны",
             description: "Пространственный разлом, схлопывающий материю с гравитационным ударом",
-            base_damage: 46.0,
-            base_cooldown: 1.25,
+            base_damage: 48.0,
+            base_cooldown: 2.0,
             damage_type: DamageType::True,
             is_evolution: false,
             delivery: SkillDelivery::TargetedEntity,
@@ -485,8 +544,8 @@ pub fn get_weapon_def(kind: WeaponType) -> WeaponDefinition {
             kind,
             name: "Орбитальный Гримуар",
             description: "Древние священные свитки непрерывно вращаются вокруг босса, отталкивая и испепеляя врагов",
-            base_damage: 22.0,
-            base_cooldown: 1.0,
+            base_damage: 25.0,
+            base_cooldown: 1.1,
             damage_type: DamageType::Holy,
             is_evolution: false,
             delivery: SkillDelivery::NonDirectional,
@@ -505,8 +564,8 @@ pub fn get_weapon_def(kind: WeaponType) -> WeaponDefinition {
             kind,
             name: "Клинок Веры",
             description: "Тяжелый освященный клинок-бумеранг, пробивающий врагов и возвращающийся назад с удвоенным уроном",
-            base_damage: 36.0,
-            base_cooldown: 1.2,
+            base_damage: 25.0,
+            base_cooldown: 1.1,
             damage_type: DamageType::Holy,
             is_evolution: false,
             delivery: SkillDelivery::TargetedEntity,
@@ -525,8 +584,8 @@ pub fn get_weapon_def(kind: WeaponType) -> WeaponDefinition {
             kind,
             name: "Осквернённая Чаша",
             description: "Швыряет склянки со священным алхимическим огнем, разливающиеся в пылающие лужи очищения",
-            base_damage: 28.0,
-            base_cooldown: 1.3,
+            base_damage: 25.0,
+            base_cooldown: 1.1,
             damage_type: DamageType::Fire,
             is_evolution: false,
             delivery: SkillDelivery::TargetedEntity,
@@ -545,8 +604,8 @@ pub fn get_weapon_def(kind: WeaponType) -> WeaponDefinition {
             kind,
             name: "Аура Вампиризма",
             description: "Постоянное кольцо темной скверны вокруг босса, высасывающее здоровье врагов",
-            base_damage: 20.0,
-            base_cooldown: 0.6,
+            base_damage: 25.0,
+            base_cooldown: 1.1,
             damage_type: DamageType::True,
             is_evolution: false,
             delivery: SkillDelivery::NonDirectional,
@@ -565,8 +624,8 @@ pub fn get_weapon_def(kind: WeaponType) -> WeaponDefinition {
             kind,
             name: "Руническая Призма",
             description: "Энергетические кристаллы, рикошетящие от мобов и краев арены до 5 раз",
-            base_damage: 30.0,
-            base_cooldown: 0.9,
+            base_damage: 25.0,
+            base_cooldown: 1.1,
             damage_type: DamageType::Physical,
             is_evolution: false,
             delivery: SkillDelivery::TargetedEntity,
@@ -585,8 +644,8 @@ pub fn get_weapon_def(kind: WeaponType) -> WeaponDefinition {
             kind,
             name: "Столп Бездны",
             description: "Широкий вертикальный луч первородной тьмы через весь экран, сокрушающий вражеские колонны",
-            base_damage: 42.0,
-            base_cooldown: 1.4,
+            base_damage: 25.0,
+            base_cooldown: 1.1,
             damage_type: DamageType::True,
             is_evolution: false,
             delivery: SkillDelivery::TargetedEntity,
@@ -605,8 +664,8 @@ pub fn get_weapon_def(kind: WeaponType) -> WeaponDefinition {
             kind,
             name: "Хроно-Стазис",
             description: "Выпускает купол темпорального холода вокруг босса, замораживая врагов в абсолютный стазис",
-            base_damage: 24.0,
-            base_cooldown: 1.6,
+            base_damage: 25.0,
+            base_cooldown: 1.1,
             damage_type: DamageType::Ice,
             is_evolution: false,
             delivery: SkillDelivery::NonDirectional,
@@ -625,8 +684,8 @@ pub fn get_weapon_def(kind: WeaponType) -> WeaponDefinition {
             kind,
             name: "Астральный Саван",
             description: "Энергетический кокон из 3 щитов, поглощающий смертоносные попадания по боссу",
-            base_damage: 15.0,
-            base_cooldown: 2.0,
+            base_damage: 25.0,
+            base_cooldown: 1.1,
             damage_type: DamageType::Holy,
             is_evolution: false,
             delivery: SkillDelivery::NonDirectional,

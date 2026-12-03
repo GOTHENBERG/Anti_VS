@@ -1151,12 +1151,13 @@ fn collect_mob_deaths_and_drops(world: &mut World, scratch: &mut CombatScratch) 
 
                 // Высокоуровневые титаны (Тир 8 Жнецы) дропают триплет гигантских сияющих кристаллов!
                 if mob.tier == 8 || mob.tier == 16 {
+                    // Reserve three gem IDs per source entity, including single drops.
                     let chunk = xp_value / 3.0;
                     for k in 0..3 {
                         let angle = (k as f32) * 2.0944;
                         let offset = macroquad::prelude::Vec2::new(angle.cos(), angle.sin()) * 26.0;
                         dropped_gems.push(SoulGemEntity {
-                            id: mob.id * 10 + k,
+                            id: mob.id * 3 + k,
                             pos: mob.pos + offset,
                             xp_value: chunk,
                             is_magnet: k == 0 && is_magnet,
@@ -1164,7 +1165,7 @@ fn collect_mob_deaths_and_drops(world: &mut World, scratch: &mut CombatScratch) 
                     }
                 } else {
                     dropped_gems.push(SoulGemEntity {
-                        id: mob.id,
+                        id: mob.id * 3,
                         pos: mob.pos,
                         xp_value,
                         is_magnet,
@@ -1263,7 +1264,7 @@ fn collect_structure_deaths_and_rewards(world: &mut World, scratch: &mut CombatS
 
                 // Дропаем утилитный магнит без дублирования опыта
                 dropped_gems.push(SoulGemEntity {
-                    id: st_id,
+                    id: st_id * 3,
                     pos: st_pos,
                     xp_value: 0.0,
                     is_magnet: true,
@@ -1275,7 +1276,7 @@ fn collect_structure_deaths_and_rewards(world: &mut World, scratch: &mut CombatS
                 world.spawn_particles(st_pos, 8, ORANGE, 70.0);
                 world.add_floating_text(st_pos, "БАРЬЕР СЛОМАН!".to_string(), LIGHTGRAY, 1.1);
                 dropped_gems.push(SoulGemEntity {
-                    id: st_id,
+                    id: st_id * 3,
                     pos: st_pos,
                     xp_value: 15.0,
                     is_magnet: false,
@@ -1328,7 +1329,7 @@ fn collect_structure_deaths_and_rewards(world: &mut World, scratch: &mut CombatS
                 );
                 // Дропаем утилитный магнит без повторного начисления XP (xp_value: 0.0)
                 dropped_gems.push(SoulGemEntity {
-                    id: st_id,
+                    id: st_id * 3,
                     pos: st_pos,
                     xp_value: 0.0,
                     is_magnet: true,
@@ -1527,6 +1528,23 @@ mod tests {
     use crate::ecs::components::inventory::{PassiveSlot, WeaponSlot};
     use crate::ecs::world::{MobEntity, ProjectileEntity};
 
+    #[test]
+    fn titan_and_single_gem_drops_have_distinct_ids() {
+        let mut world = World::seeded(7, true);
+        for (id, tier) in [(2, 8), (20, 1)] {
+            let mut mob = MobEntity::new_test(id, Vec2::ZERO, tier);
+            mob.health.current = 0.0;
+            world.mobs.push(mob);
+        }
+        let mut scratch = CombatScratch::default();
+        collect_mob_deaths_and_drops(&mut world, &mut scratch);
+        let mut ids: Vec<_> = scratch.dropped_gems.iter().map(|gem| gem.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(scratch.dropped_gems.len(), 4);
+        assert_eq!(ids.len(), 4);
+    }
+
     fn sorted_contact_prefix(contacts: &mut Vec<ProjectileContact>, limit: usize) {
         contacts.sort_unstable_by(ProjectileContact::compare);
         contacts.truncate(limit);
@@ -1678,6 +1696,63 @@ mod tests {
             level: 1,
         });
         world
+    }
+
+    #[test]
+    fn sweep_distinguishes_overlap_tangency_and_endpoint_only_contact() {
+        let start = vec2(0.0, 0.0);
+        let end = vec2(10.0, 0.0);
+        let sweep = ProjectileSweep::new(start, end);
+        assert_eq!(sweep.first_circle_contact(vec2(5.0, 0.0), 2.0), Some(3.0));
+        assert_eq!(sweep.first_circle_contact(vec2(5.0, 2.0), 2.0), None);
+        assert_eq!(sweep.first_circle_contact(vec2(12.0, 0.0), 2.0), None);
+        let stopped = ProjectileSweep::new(start, start);
+        assert_eq!(stopped.first_circle_contact(vec2(1.0, 0.0), 2.0), Some(0.0));
+        assert_eq!(stopped.first_circle_contact(vec2(2.0, 0.0), 2.0), None);
+    }
+
+    #[test]
+    fn final_projectile_tick_checks_only_travel_before_expiry_and_current_target_position() {
+        use crate::ecs::systems::movement::update_movement;
+        for (end_position, hit) in [(vec2(992.0, 1000.0), true), (vec2(1020.0, 1000.0), false),
+            (vec2(992.0, 1040.0), false)] {
+            let mut world = World::seeded(53, true);
+            let mut shot = swept_projectile(Faction::Boss, 1);
+            shot.pos = shot.prev_pos;
+            shot.vel = vec2(2000.0, 0.0);
+            shot.lifetime = 0.02;
+            world.projectiles.push(shot);
+            update_movement(&mut world, 0.05);
+            assert_eq!(world.projectiles[0].pos.x, 1000.0);
+            // Combat samples the target after movement. A target crossing the line
+            // and leaving it inside this tick has the same contract as this end point.
+            let mut mob = MobEntity::new_test(10, end_position, 1);
+            mob.radius = 5.0;
+            let initial = mob.health.current;
+            world.mobs.push(mob);
+            world.rebuild_spatial_grid();
+            update_combat(&mut world, 0.05);
+            assert_eq!(world.mobs[0].health.current, initial - if hit { 25.0 } else { 0.0 });
+            assert!(world.projectiles.is_empty());
+        }
+    }
+
+    #[test]
+    fn mortar_skips_boundary_and_does_not_recredit_a_dead_target() {
+        let mut world = World::seeded(15, true);
+        let center = vec2(1000.0, 1000.0);
+        for (id, offset) in [(10, 0.0), (11, 55.0)] {
+            let mut mob = MobEntity::new_test(id, center + vec2(offset, 0.0), 1);
+            mob.health.current = 10.0;
+            world.mobs.push(mob);
+        }
+        world.rebuild_spatial_grid();
+        let mut scratch = CombatScratch::default();
+        scratch.mortar_explosions.extend([(center, 55.0, 20.0, Some(1)), (center, 55.0, 20.0, Some(2))]);
+        apply_mortar_explosions(&mut world, &mut scratch);
+        assert_eq!(world.mobs[0].health.current, 0.0);
+        assert_eq!(world.mobs[0].last_hit_boss_id, Some(1));
+        assert_eq!(world.mobs[1].health.current, 10.0);
     }
 
     #[test]
@@ -1976,7 +2051,7 @@ mod tests {
         assert_eq!(world.boss_by_id(1).unwrap().boss_health.current, 100.0);
         assert_eq!(world.boss_by_id(7).unwrap().boss_health.current, 103.5);
         assert_eq!(world.gems.len(), 1);
-        assert_eq!(world.gems[0].id, 11);
+        assert_eq!(world.gems[0].id, 33, "the first gem ID reserved for mob 11");
         assert_eq!(world.gems[0].xp_value, 4.5);
     }
 

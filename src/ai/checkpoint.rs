@@ -277,6 +277,42 @@ fn read_verified(dir: &Path) -> Result<LoadedModels, LoadError> {
     verify_manifest(dir, &read_required(&dir.join(MANIFEST))?)
 }
 
+/// Freeze the currently selected pair in a new, self-contained release directory.
+/// A broken current generation must fail the build rather than ship a fallback.
+pub(crate) fn stage_release(root: &Path, destination: &Path) -> io::Result<usize> {
+    let pointer = root.join(POINTER);
+    let source = match read_optional(&pointer).map_err(io::Error::other)? {
+        Some(bytes) => {
+            let name = pointer_slots(&bytes).0.filter(|name| valid_generation_name(name))
+                .ok_or_else(|| io::Error::other(format!("invalid active generation in {}", pointer.display())))?;
+            root.join("generations").join(name)
+        }
+        None => root.to_path_buf(),
+    };
+    let generation = verify_release(&source)?;
+    fs::create_dir(destination)?;
+    for name in [BOSS, DIRECTOR, MANIFEST] {
+        fs::copy(source.join(name), destination.join(name))?;
+    }
+    for name in [STATS, REPORT] {
+        if let Some(bytes) = read_optional(&source.join(name)).map_err(io::Error::other)? {
+            let _: serde_json::Value = serde_json::from_slice(&bytes)?;
+            fs::write(destination.join(name), bytes)?;
+        }
+    }
+    let staged = verify_release(destination)?;
+    if generation != staged {
+        return Err(io::Error::other("model generation changed during packaging"));
+    }
+    Ok(staged)
+}
+
+pub(crate) fn verify_release(root: &Path) -> io::Result<usize> {
+    let models = read_verified(root).map_err(io::Error::other)?;
+    models.manifest.map(|manifest| manifest.generation_id)
+        .ok_or_else(|| io::Error::other("release requires a verified model manifest"))
+}
+
 fn verify_manifest(dir: &Path, bytes: &[u8]) -> Result<LoadedModels, LoadError> {
     let manifest_path = dir.join(MANIFEST);
     let manifest: GenerationManifest = parse(&manifest_path, bytes)?;
@@ -459,6 +495,24 @@ mod tests {
         assert_pair(&load(&root.0).unwrap(), 8);
         fs::remove_file(active.join(DIRECTOR)).unwrap();
         assert_pair(&load(&root.0).unwrap(), 7);
+    }
+
+    #[test]
+    fn release_freezes_only_the_active_verified_generation() {
+        let root = TempRoot::new();
+        publish_fixture(&root.0, 7);
+        let active = publish_fixture(&root.0, 8);
+        let out = root.0.join("release");
+        assert_eq!(stage_release(&root.0, &out).unwrap(), 8);
+        assert_pair(&load(&out).unwrap(), 8);
+        assert_eq!(fs::read_dir(&out).unwrap().count(), 5);
+        assert!(stage_release(&root.0, &out).is_err());
+
+        fs::write(active.join(DIRECTOR), b"bad").unwrap();
+        assert_pair(&load(&root.0).unwrap(), 7);
+        let invalid = root.0.join("invalid");
+        assert!(stage_release(&root.0, &invalid).is_err());
+        assert!(!invalid.exists());
     }
 
     #[test]

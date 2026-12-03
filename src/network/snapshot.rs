@@ -1,13 +1,15 @@
 use macroquad::prelude::Vec2;
-use serde::{Deserialize, Serialize};
 
-use crate::ecs::components::combat::{DamageType, Faction, Health, Resistances, StatusEffects};
-use crate::ecs::components::inventory::{BossInventory, WeaponType};
-use crate::ecs::world::{
-    AcidPoolEntity, BossPlayerState, BossRoster, MAX_BOSSES, MobEntity, PlayerId,
-    MatchView, ProjectileEntity, ReplicationFrame, SoulGemEntity, StructureEntity, World, valid_boss_id,
+pub use super::snapshot_v1::World as WorldSnapshot;
+use super::snapshot_v1::{
+    Acid as AcidSnapshot, BlackHole as BlackHoleSnapshot, Boss as BossSnapshot,
+    Gem as GemSnapshot, Mob as MobSnapshot, Projectile as ProjectileSnapshot,
+    Structure as StructureSnapshot,
 };
-use crate::protocol::commands::NetVec2;
+use crate::ecs::world::{
+    BossPlayerState, MAX_BOSSES, PlayerId,
+    MatchView, ReplicationFrame, World, valid_boss_id,
+};
 
 #[inline]
 fn min_dist_sq_to_focus(pos: Vec2, focus: &[Vec2]) -> f32 {
@@ -154,34 +156,6 @@ fn nearest_mob_indices(
     select_nearest_indices(world.mobs, count, |mob| min_dist_sq_to_focus(mob.pos, focus), scores);
 }
 
-#[derive(Clone, Serialize, Deserialize)]
-pub struct BossSnapshot {
-    pub id: PlayerId,
-    pub pos: NetVec2,
-    pub vel: NetVec2,
-    pub facing: NetVec2,
-    pub name: String,
-    pub skin: u8,
-    pub health: Health,
-    pub resistances: Resistances,
-    pub inventory: BossInventory,
-    pub invulnerable_timer: f32,
-    pub poison_timer: f32,
-    pub poison_dps: f32,
-    pub still_time: f32,
-    pub mushroom_still_time: f32,
-    pub revive_progress: f32,
-    pub dash_cooldown: f32,
-    #[serde(alias = "blade_storm_angle")]
-    pub blade_squall_angle: f32,
-    #[serde(alias = "divine_shield_angle")]
-    pub light_bastion_angle: f32,
-    #[serde(default)]
-    pub level_up_options: Option<Vec<crate::ecs::components::inventory::PerkChoice>>,
-    pub perk_offer_id: u64,
-    pub death_ray: Option<(NetVec2, NetVec2, f32)>,
-}
-
 impl BossSnapshot {
     fn from_player(player: &BossPlayerState) -> Self {
         Self {
@@ -191,9 +165,9 @@ impl BossSnapshot {
             facing: player.boss_facing.into(),
             name: player.boss_name.clone(),
             skin: player.boss_skin,
-            health: player.boss_health.clone(),
-            resistances: player.boss_resistances.clone(),
-            inventory: player.boss_inventory.clone(),
+            health: (&player.boss_health).into(),
+            resistances: (&player.boss_resistances).into(),
+            inventory: (&player.boss_inventory).into(),
             invulnerable_timer: player.boss_invulnerable_timer,
             poison_timer: player.boss_poison_timer,
             poison_dps: player.boss_poison_dps,
@@ -203,18 +177,21 @@ impl BossSnapshot {
             dash_cooldown: player.boss_dash_cooldown,
             blade_squall_angle: player.blade_squall_angle,
             light_bastion_angle: player.light_bastion_angle,
-            level_up_options: player.level_up_options.clone(),
+            pending_level_ups: u32::try_from(player.pending_level_ups).unwrap_or(u32::MAX),
+            pending_relic_choices: u32::try_from(player.pending_relic_choices).unwrap_or(u32::MAX),
+            level_up_options: player.level_up_options.as_ref()
+                .map(|choices| choices.iter().map(Into::into).collect()),
             perk_offer_id: player.perk_offer_id,
             death_ray: player.death_ray_active.map(|(a, b, t)| (a.into(), b.into(), t)),
         }
     }
 
-    fn into_player(self) -> BossPlayerState {
-        let mut player = BossPlayerState::with_inventory(self.id, self.pos.into(), self.name, self.skin, self.inventory);
+    pub(super) fn into_player(self) -> BossPlayerState {
+        let mut player = BossPlayerState::with_inventory(self.id, self.pos.into(), self.name, self.skin, self.inventory.into());
         player.boss_vel = self.vel.into();
         player.boss_facing = self.facing.into();
-        player.boss_health = self.health;
-        player.boss_resistances = self.resistances;
+        player.boss_health = self.health.into();
+        player.boss_resistances = self.resistances.into();
         player.boss_invulnerable_timer = self.invulnerable_timer;
         player.boss_poison_timer = self.poison_timer;
         player.boss_poison_dps = self.poison_dps;
@@ -224,119 +201,14 @@ impl BossSnapshot {
         player.boss_dash_cooldown = self.dash_cooldown;
         player.blade_squall_angle = self.blade_squall_angle;
         player.light_bastion_angle = self.light_bastion_angle;
-        player.level_up_options = self.level_up_options;
+        player.pending_level_ups = self.pending_level_ups as usize;
+        player.pending_relic_choices = self.pending_relic_choices as usize;
+        player.level_up_options = self.level_up_options
+            .map(|choices| choices.into_iter().map(Into::into).collect());
         player.perk_offer_id = self.perk_offer_id;
         player.death_ray_active = self.death_ray.map(|(a, b, t)| (a.into(), b.into(), t));
         player
     }
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-pub struct MobSnapshot {
-    pub id: usize,
-    pub target_boss_id: Option<PlayerId>,
-    pub pos: NetVec2,
-    pub vel: NetVec2,
-    pub health: Health,
-    pub status: StatusEffects,
-    pub tier: u8,
-    pub radius: f32,
-    pub is_undead: bool,
-    pub is_elite: bool,
-    #[serde(default)]
-    pub is_hero: bool,
-    #[serde(default)]
-    pub hero_enrage_timer: f32,
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-pub struct ProjectileSnapshot {
-    pub id: usize,
-    pub pos: NetVec2,
-    pub vel: NetVec2,
-    pub damage: f32,
-    pub damage_type: DamageType,
-    pub radius: f32,
-    pub faction: Faction,
-    pub source_weapon: Option<WeaponType>,
-    pub lifetime: f32,
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-pub struct GemSnapshot {
-    pub id: usize,
-    pub pos: NetVec2,
-    pub xp_value: f32,
-    pub is_magnet: bool,
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-pub struct StructureSnapshot {
-    pub id: usize,
-    pub pos: NetVec2,
-    pub health: Health,
-    pub resistances: Resistances,
-    pub faction: Faction,
-    pub radius: f32,
-    pub structure_type: u8,
-    pub pulse_timer: f32,
-    pub spawn_timer: f32,
-    pub lifetime: f32,
-    pub max_lifetime: f32,
-    pub is_active: bool,
-    pub state_timer: f32,
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-pub struct AcidSnapshot {
-    pub pos: NetVec2,
-    pub radius: f32,
-    pub lifetime: f32,
-    pub dps: f32,
-    pub corrosive: bool,
-    pub is_director_source: bool,
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-pub struct BlackHoleSnapshot {
-    pub id: usize,
-    pub owner_id: usize,
-    pub center_pos: NetVec2,
-    pub radius: f32,
-    pub orbit_angle: f32,
-    pub orbit_dist: f32,
-    pub orbit_speed: f32,
-    pub duration: f32,
-    pub is_active: bool,
-    pub spin_angle: f32,
-}
-
-#[derive(Clone, Default, Serialize, Deserialize)]
-pub struct WorldSnapshot {
-    pub sequence: u32,
-    pub simulation_tick: u32,
-    pub game_time: f32,
-    #[serde(default = "default_match_duration_secs")]
-    pub match_duration_secs: f32,
-    #[serde(default)]
-    pub is_paused: bool,
-    #[serde(default)]
-    pub pause_initiator: Option<String>,
-    pub bosses: Vec<BossSnapshot>,
-    pub director: Option<crate::ecs::world::DirectorState>,
-    pub mobs: Vec<MobSnapshot>,
-    pub projectiles: Vec<ProjectileSnapshot>,
-    pub gems: Vec<GemSnapshot>,
-    pub structures: Vec<StructureSnapshot>,
-    pub acid_pools: Vec<AcidSnapshot>,
-    #[serde(default)]
-    pub black_holes: Vec<BlackHoleSnapshot>,
-    pub lightning_arcs: Vec<(NetVec2, NetVec2, f32)>,
-    pub soul_link_tension: f32,
-}
-
-fn default_match_duration_secs() -> f32 {
-    crate::core::time::GAME_DURATION_SECS
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -413,8 +285,8 @@ impl SnapshotBuilder {
         snapshot.mobs.extend(self.scores.iter().map(|&(_, index)| {
             let mob = &world.mobs[index];
             MobSnapshot {
-                id: mob.id, target_boss_id: mob.target_boss_id, pos: mob.pos.into(), vel: mob.vel.into(), health: mob.health.clone(),
-                status: mob.status.clone(), tier: mob.tier, radius: mob.radius,
+                id: mob.id as u64, target_boss_id: mob.target_boss_id, pos: mob.pos.into(), vel: mob.vel.into(), health: (&mob.health).into(),
+                status: (&mob.status).into(), tier: mob.tier, radius: mob.radius,
                 is_undead: mob.is_undead, is_elite: mob.is_elite,
                 is_hero: mob.is_hero, hero_enrage_timer: mob.hero_enrage_timer,
             }
@@ -425,10 +297,10 @@ impl SnapshotBuilder {
         snapshot.projectiles.extend(self.scores.iter().map(|&(_, index)| {
             let projectile = &world.projectiles[index];
             ProjectileSnapshot {
-                id: projectile.id, pos: projectile.pos.into(), vel: projectile.vel.into(),
-                damage: projectile.damage, damage_type: projectile.damage_type,
-                radius: projectile.radius, faction: projectile.faction,
-                source_weapon: projectile.source_weapon, lifetime: projectile.lifetime,
+                id: projectile.id as u64, pos: projectile.pos.into(), vel: projectile.vel.into(),
+                damage: projectile.damage, damage_type: projectile.damage_type.into(),
+                radius: projectile.radius, faction: projectile.faction.into(),
+                source_weapon: projectile.source_weapon.map(Into::into), lifetime: projectile.lifetime,
             }
         }));
 
@@ -446,7 +318,7 @@ impl SnapshotBuilder {
         snapshot.gems.extend(self.scores.iter().map(|&(_, index)| {
             let gem = &world.gems[index];
             GemSnapshot {
-                id: gem.id, pos: gem.pos.into(), xp_value: gem.xp_value, is_magnet: gem.is_magnet,
+                id: gem.id as u64, pos: gem.pos.into(), xp_value: gem.xp_value, is_magnet: gem.is_magnet,
             }
         }));
 
@@ -464,8 +336,8 @@ impl SnapshotBuilder {
         snapshot.bosses.extend(world.bosses.iter().map(BossSnapshot::from_player));
         snapshot.structures.clear();
         snapshot.structures.extend(world.structures.iter().map(|structure| StructureSnapshot {
-            id: structure.id, pos: structure.pos.into(), health: structure.health.clone(),
-            resistances: structure.resistances.clone(), faction: structure.faction,
+            id: structure.id as u64, pos: structure.pos.into(), health: (&structure.health).into(),
+            resistances: (&structure.resistances).into(), faction: structure.faction.into(),
             radius: structure.radius, structure_type: structure.structure_type,
             pulse_timer: structure.pulse_timer, spawn_timer: structure.spawn_timer,
             lifetime: structure.lifetime, max_lifetime: structure.max_lifetime,
@@ -473,7 +345,7 @@ impl SnapshotBuilder {
         }));
         snapshot.black_holes.clear();
         snapshot.black_holes.extend(world.black_holes.iter().map(|bh| BlackHoleSnapshot {
-            id: bh.id, owner_id: bh.owner_id, center_pos: bh.center_pos.into(),
+            id: bh.id as u64, owner_id: bh.owner_id as u64, center_pos: bh.center_pos.into(),
             radius: bh.radius, orbit_angle: bh.orbit_angle, orbit_dist: bh.orbit_dist,
             orbit_speed: bh.orbit_speed, duration: bh.duration, is_active: bh.is_active,
             spin_angle: bh.spin_angle,
@@ -485,7 +357,7 @@ impl SnapshotBuilder {
         snapshot.simulation_tick = frame.simulation_tick;
         snapshot.game_time = frame.game_time;
         snapshot.match_duration_secs = frame.match_rules.cap_seconds();
-        snapshot.director = world.directors.first().cloned();
+        snapshot.director = world.directors.first().map(Into::into);
         snapshot.is_paused = frame.is_paused;
         snapshot.pause_initiator = frame.pause_initiator.map(str::to_owned);
         snapshot.soul_link_tension = world.soul_link_tension;
@@ -514,30 +386,17 @@ impl WorldSnapshot {
         builder.snapshot
     }
 
-    /// Match the budgets enforced by the outgoing encoder, before touching the presentation world.
-    pub(crate) fn has_valid_replication_bounds(&self) -> bool {
-        !self.bosses.is_empty()
-            && self.bosses.len() <= MAX_BOSSES
-            && self.mobs.len() <= 600
-            && self.projectiles.len() <= 320
-            && self.gems.len() <= 350
-            && self.acid_pools.len() <= 128
-            && self.structures.len() <= 2_048
-            && self.black_holes.len() <= 64
-            && self.lightning_arcs.len() <= 256
-            && self.match_duration_secs.is_finite()
-            && self.match_duration_secs > 0.0
-            && self.game_time.is_finite()
-            && self.game_time >= 0.0
-            && self.valid_bosses()
-            && self.mobs.iter().all(|mob| mob.pos.is_finite() && mob.vel.is_finite() && mob.radius.is_finite())
-            && self.projectiles.iter().all(|projectile| projectile.pos.is_finite() && projectile.vel.is_finite()
-                && projectile.radius.is_finite())
-            && self.structures.iter().all(|structure| structure.pos.is_finite() && structure.radius.is_finite())
-            && self.gems.iter().all(|gem| gem.pos.is_finite())
+    pub(super) fn ids_fit_projection(&self) -> bool {
+        if usize::BITS >= u64::BITS { return true; }
+        self.mobs.iter().map(|mob| mob.id)
+            .chain(self.projectiles.iter().map(|p| p.id))
+            .chain(self.gems.iter().map(|gem| gem.id))
+            .chain(self.structures.iter().map(|s| s.id))
+            .chain(self.black_holes.iter().flat_map(|bh| [bh.id, bh.owner_id]))
+            .all(|id| usize::try_from(id).is_ok())
     }
 
-    fn valid_bosses(&self) -> bool {
+    pub(super) fn valid_bosses(&self) -> bool {
         let mut seen = 0u16;
         self.bosses.iter().all(|boss| {
             if !valid_boss_id(boss.id) {
@@ -560,169 +419,11 @@ pub fn perk_offer_stamp(world: &World, player_id: PlayerId) -> Option<u64> {
     player.level_up_options.as_ref().map(|_| player.perk_offer_id)
 }
 
-/// Drives only the presentation projection. Network snapshots remain the authority.
-#[derive(Default)]
-pub(crate) struct SnapshotInterpolation {
-    bosses: Tracks<PlayerId>,
-    mobs: Tracks<usize>,
-    projectiles: Tracks<usize>,
-    received: Option<std::time::Instant>,
-    interval: f32,
-    tick: Option<u32>,
-}
-
-struct Tracks<K> {
-    from: std::collections::HashMap<K, Vec2>,
-    segments: Vec<(K, Vec2, Vec2)>,
-}
-
-impl<K> Default for Tracks<K> {
-    fn default() -> Self {
-        Self { from: Default::default(), segments: Vec::new() }
-    }
-}
-
-impl<K: Copy + Eq + std::hash::Hash> Tracks<K> {
-    fn replace(&mut self, entries: impl Iterator<Item = (K, Vec2)>, max_distance: f32) {
-        self.from.clear();
-        self.from.extend(self.segments.iter().map(|&(id, _, target)| (id, target)));
-        self.segments.clear();
-        self.segments.extend(entries.map(|(id, target)| {
-            let previous = self.from.get(&id).copied()
-                .filter(|pos| pos.distance_squared(target) <= max_distance * max_distance)
-                .unwrap_or(target);
-            (id, previous, target)
-        }));
-    }
-}
-
-impl SnapshotInterpolation {
-    pub(crate) fn push(&mut self, snapshot: &WorldSnapshot, now: std::time::Instant) {
-        let previous_tick = self.tick.replace(snapshot.simulation_tick);
-        if previous_tick == Some(snapshot.simulation_tick) {
-            // Repeated snapshots while paused carry the same positions.
-            return;
-        }
-        let interval = previous_tick.map_or(0.0, |tick| {
-            snapshot.simulation_tick.saturating_sub(tick) as f32 * crate::core::time::FIXED_SIM_DT
-        });
-        self.interval = interval.clamp(0.0, 0.2);
-        self.received = Some(now);
-        self.bosses.replace(snapshot.bosses.iter().map(|boss| (boss.id, boss.pos.into())), 140.0);
-        self.mobs.replace(snapshot.mobs.iter().map(|mob| (mob.id, mob.pos.into())), 160.0);
-        self.projectiles.replace(snapshot.projectiles.iter().map(|proj| (proj.id, proj.pos.into())), 260.0);
-    }
-
-    pub(crate) fn apply(&self, world: &mut World, now: std::time::Instant) {
-        let Some(received) = self.received else { return; };
-        let alpha = if self.interval > 0.0 {
-            (now.duration_since(received).as_secs_f32() / self.interval).min(1.0)
-        } else {
-            1.0
-        };
-        for &(id, start, end) in &self.bosses.segments {
-            if let Some(boss) = world.boss_by_id_mut(id) {
-                boss.boss_pos = start.lerp(end, alpha);
-            }
-        }
-        let mut changed = false;
-        for (mob, &(id, start, end)) in world.mobs.iter_mut().zip(&self.mobs.segments) {
-            if mob.id == id {
-                let pos = start.lerp(end, alpha);
-                changed |= mob.pos != pos;
-                mob.pos = pos;
-            }
-        }
-        for (projectile, &(id, start, end)) in world.projectiles.iter_mut().zip(&self.projectiles.segments) {
-            if projectile.id == id {
-                projectile.pos = start.lerp(end, alpha);
-            }
-        }
-        if changed {
-            world.rebuild_spatial_grid();
-        }
-    }
-}
-
-/// Replaces the projected roster and focuses the local player's actor for the HUD.
-pub fn apply_to_world(mut snapshot: WorldSnapshot, world: &mut World, local_player_id: PlayerId) {
-    let Some(local_index) = snapshot.bosses.iter().position(|boss| boss.id == local_player_id) else {
-        return;
-    };
-    if snapshot.bosses.len() > MAX_BOSSES || !snapshot.valid_bosses() {
-        return;
-    }
-    // Rotate the host order so the local focus stays first and the ring stays cyclic.
-    snapshot.bosses.rotate_left(local_index);
-    let players = snapshot.bosses.into_iter().map(BossSnapshot::into_player).collect();
-    let Some(mut roster) = BossRoster::from_players(players) else { return; };
-    // Aiming waypoints and control mode belong to the local view, not the wire DTO.
-    roster[0].waypoints = std::mem::take(&mut world.bosses[0].waypoints);
-    roster[0].human_controlled = world.bosses[0].human_controlled;
-    world.bosses = roster;
-    world.simulation_tick = snapshot.simulation_tick;
-    world.game_time = snapshot.game_time;
-    world.match_rules = crate::core::time::MatchRules::with_cap_seconds(snapshot.match_duration_secs);
-    world.is_network_paused = snapshot.is_paused;
-    world.pause_initiator = snapshot.pause_initiator;
-    world.directors.clear();
-    if let Some(director) = snapshot.director { world.directors.push(director); }
-
-    world.mobs = snapshot.mobs.into_iter().map(|mob| MobEntity {
-        id: mob.id, target_boss_id: mob.target_boss_id, pos: mob.pos.into(), vel: mob.vel.into(), speed: 0.0,
-        health: mob.health, resistances: Resistances::default(), status: mob.status,
-        damage: 0.0, tier: mob.tier, radius: mob.radius, is_undead: mob.is_undead,
-        is_elite: mob.is_elite, knockback_immune: false, knockback_vel: Vec2::ZERO,
-        attack_timer: 0.0,
-        is_hero: mob.is_hero,
-        hero_enrage_timer: mob.hero_enrage_timer,
-        hero_skill_timers: [0.0; 4],
-        attack_count: 0,
-        has_duplicated: false,
-        owner_hero_id: None,
-        last_hit_boss_id: None,
-    }).collect();
-    world.projectiles = snapshot.projectiles.into_iter().map(|projectile| ProjectileEntity {
-        id: projectile.id, pos: projectile.pos.into(), prev_pos: projectile.pos.into(), vel: projectile.vel.into(),
-        damage: projectile.damage, damage_type: projectile.damage_type, armor_penetration: 0.0,
-        lifetime: projectile.lifetime, radius: projectile.radius, pierce: 0,
-        faction: projectile.faction, owner_boss_id: None, source_weapon: projectile.source_weapon, homing_strength: 0.0,
-    }).collect();
-    world.gems = snapshot.gems.into_iter().map(|gem| SoulGemEntity {
-        id: gem.id, pos: gem.pos.into(), xp_value: gem.xp_value, is_magnet: gem.is_magnet,
-    }).collect();
-    world.structures = snapshot.structures.into_iter().map(|structure| StructureEntity {
-        id: structure.id, pos: structure.pos.into(), health: structure.health,
-        resistances: structure.resistances, faction: structure.faction, radius: structure.radius,
-        structure_type: structure.structure_type, pulse_timer: structure.pulse_timer,
-        spawn_timer: structure.spawn_timer, lifetime: structure.lifetime,
-        max_lifetime: structure.max_lifetime, is_active: structure.is_active,
-        state_timer: structure.state_timer,
-    }).collect();
-    world.acid_pools = snapshot.acid_pools.into_iter().map(|pool| AcidPoolEntity {
-        pos: pool.pos.into(), radius: pool.radius, lifetime: pool.lifetime, dps: pool.dps,
-        corrosive: pool.corrosive, is_director_source: pool.is_director_source, owner_boss_id: None,
-    }).collect();
-    world.black_holes = snapshot.black_holes.into_iter().map(|bh| crate::ecs::world::BlackHoleEntity {
-        id: bh.id,
-        owner_id: bh.owner_id,
-        center_pos: bh.center_pos.into(),
-        radius: bh.radius,
-        orbit_angle: bh.orbit_angle,
-        orbit_dist: bh.orbit_dist,
-        orbit_speed: bh.orbit_speed,
-        duration: bh.duration,
-        is_active: bh.is_active,
-        spin_angle: bh.spin_angle,
-    }).collect();
-    world.replace_replicated_arcs(snapshot.lightning_arcs.into_iter().map(|(a, b, t)| (a.into(), b.into(), t)));
-    world.soul_link_tension = snapshot.soul_link_tension;
-    world.rebuild_spatial_grid();
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::network::client_projection::ClientProjection;
+    use crate::ecs::world::MobEntity;
 
     #[test]
     fn test_world_snapshot_pause_synchronization() {
@@ -739,15 +440,15 @@ mod tests {
         assert!(decoded.is_paused);
         assert_eq!(decoded.pause_initiator.as_deref(), Some("Босс (Игрок)"));
 
-        let mut client_world = World::new();
+        let mut client_world = ClientProjection::default();
         assert!(!client_world.is_network_paused);
-        apply_to_world(decoded, &mut client_world, 1);
+        client_world.accept(decoded, 1, std::time::Instant::now());
         assert!(client_world.is_network_paused);
         assert_eq!(client_world.pause_initiator.as_deref(), Some("Босс (Игрок)"));
     }
 
     #[test]
-    fn test_apply_to_world_rebuilds_spatial_grid() {
+    fn guest_projection_rebuilds_spatial_grid() {
         let mut host_world = World::new();
         host_world.match_rules = crate::core::time::MatchRules::with_cap_seconds(30.026);
         let mob_pos = Vec2::new(1200.0, 900.0);
@@ -756,8 +457,8 @@ mod tests {
 
         let snapshot = WorldSnapshot::from_frame(&host_world.replication_frame(), 7);
         assert_eq!(snapshot.match_duration_secs, 30.05);
-        let mut client_world = World::new();
-        apply_to_world(snapshot, &mut client_world, 1);
+        let mut client_world = ClientProjection::default();
+        client_world.accept(snapshot, 1, std::time::Instant::now());
 
         assert_eq!(client_world.mobs.len(), 1);
         assert_eq!(client_world.match_rules.cap_ticks(), 601);
@@ -777,14 +478,15 @@ mod tests {
         focus.revive_progress = 1.25;
         host.simulation_tick = 40;
         let snapshot = WorldSnapshot::from_frame(&host.replication_frame(), 8);
-        assert!(snapshot.has_valid_replication_bounds());
+        assert!(snapshot.is_valid());
         assert_eq!(snapshot.bosses.iter().map(|boss| boss.id).collect::<Vec<_>>(), [1, 4, 2]);
 
-        let mut view = World::new();
+        let mut view = ClientProjection::default();
         let waypoint = Vec2::new(420.0, 830.0);
+        view.accept(snapshot.clone(), 4, std::time::Instant::now());
         view.bosses[0].waypoints.push_back(waypoint);
         view.bosses[0].human_controlled = true;
-        apply_to_world(snapshot.clone(), &mut view, 4);
+        view.accept(snapshot.clone(), 4, std::time::Instant::now());
         assert_eq!(view.bosses.iter().map(|boss| boss.id).collect::<Vec<_>>(), [4, 2, 1]);
         assert!(view.bosses[0].human_controlled);
         assert_eq!(view.bosses[0].waypoints.front().copied(), Some(waypoint));
@@ -795,8 +497,8 @@ mod tests {
         let mut malformed = snapshot;
         malformed.simulation_tick = 200;
         malformed.bosses[0].id = 4;
-        assert!(!malformed.has_valid_replication_bounds());
-        apply_to_world(malformed, &mut view, 4);
+        assert!(!malformed.is_valid());
+        view.accept(malformed, 4, std::time::Instant::now());
         assert_eq!(view.simulation_tick, 40, "reject a malformed roster atomically");
         assert_eq!(view.bosses[0].waypoints.front().copied(), Some(waypoint));
     }
@@ -805,9 +507,9 @@ mod tests {
     fn guest_focus_keeps_host_soul_link_edges_with_a_downed_boss() {
         use crate::ecs::systems::coop::SoulLinkRing;
 
-        fn edges(world: &World) -> Vec<(PlayerId, PlayerId)> {
-            let ring = SoulLinkRing::from_bosses(&world.bosses);
-            ring.edges().map(|(a, b)| (world.bosses[a].id, world.bosses[b].id)).collect()
+        fn edges(bosses: &crate::ecs::world::BossRoster) -> Vec<(PlayerId, PlayerId)> {
+            let ring = SoulLinkRing::from_bosses(bosses);
+            ring.edges().map(|(a, b)| (bosses[a].id, bosses[b].id)).collect()
         }
 
         let mut host = World::new();
@@ -816,11 +518,11 @@ mod tests {
         }
         host.bosses[0].boss_health.current = 0.0;
         let snapshot = WorldSnapshot::from_frame(&host.replication_frame(), 9);
-        let mut guest = World::new();
-        apply_to_world(snapshot, &mut guest, 4);
+        let mut guest = ClientProjection::default();
+        guest.accept(snapshot, 4, std::time::Instant::now());
         assert_eq!(guest.bosses[0].id, 4);
-        assert_eq!(edges(&host), [(7, 4), (4, 8), (8, 3), (3, 7)]);
-        assert_eq!(edges(&guest), edges(&host));
+        assert_eq!(edges(&host.bosses), [(7, 4), (4, 8), (8, 3), (3, 7)]);
+        assert_eq!(edges(&guest.bosses), edges(&host.bosses));
     }
 
     #[test]
@@ -842,10 +544,10 @@ mod tests {
 
         let outgoing = WorldSnapshot::from_frame(&host.replication_frame(), 10);
         assert_eq!(serde_json::to_value(&outgoing).unwrap(), serde_json::to_value(&baseline).unwrap());
-        let mut guest = World::new();
-        apply_to_world(outgoing, &mut guest, 1);
-        assert_eq!(guest.visual_effects().lightning_arcs, [(Vec2::X, Vec2::Y, 0.2)]);
-        assert!(guest.visual_effects().particles.is_empty());
+        let mut guest = ClientProjection::default();
+        guest.accept(outgoing, 1, std::time::Instant::now());
+        assert_eq!(guest.render_frame().effects.lightning_arcs, [(Vec2::X, Vec2::Y, 0.2)]);
+        assert!(guest.render_frame().effects.particles.is_empty());
         assert_eq!(host.drain_audio_events().collect::<Vec<_>>(), [AudioEvent::BossDash]);
         assert!(host.pending_audio_events().is_empty());
     }

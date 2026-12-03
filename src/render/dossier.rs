@@ -1,6 +1,6 @@
 use macroquad::prelude::*;
 use crate::content::mobs::get_squad_config;
-use crate::ecs::world::World;
+use crate::ecs::world::MatchView;
 use crate::render::font::GameFonts;
 use crate::render::textures::GameTextures;
 
@@ -13,7 +13,7 @@ pub struct DossierResult {
 /// Отрисовывает детальное досье моба (интерактивную энциклопедию-википедию)
 pub fn draw_mob_dossier(
     tier: u8,
-    world: &World,
+    world: &MatchView<'_>,
     fonts: &GameFonts,
     textures: &GameTextures,
 ) -> DossierResult {

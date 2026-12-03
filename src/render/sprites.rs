@@ -419,7 +419,7 @@ pub fn draw_mob_sprite(mob: &MobEntity, time: f32, textures: &GameTextures, boss
     }
 }
 
-fn mob_sprite_dimensions(mob: &MobEntity) -> (f32, f32) {
+pub(super) fn mob_sprite_dimensions(mob: &MobEntity) -> (f32, f32) {
     let size = match mob.tier {
         1 | 5 => 30.0,
         2 | 11 => 36.0,

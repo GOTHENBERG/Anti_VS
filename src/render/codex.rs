@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use macroquad::prelude::*;
-use crate::content::passives::{OCCULT_PRISM_DESCRIPTION, OCCULT_PRISM_PROGRESSION};
-use crate::ecs::components::inventory::{PassiveType, WeaponType};
+use crate::content::passives::{ALL_PASSIVES, get_passive_def};
+use crate::content::weapons::{EVOLUTION_RECIPES, EvolutionRecipe, evolution_for_passive, get_weapon_def};
 use crate::render::font::GameFonts;
 use crate::render::item_dossier::ItemInspectionTarget;
 use crate::render::textures::GameTextures;
@@ -449,279 +449,19 @@ fn draw_tab_weapons(x: f32, y: f32, w: f32, h: f32, fonts: &GameFonts, textures:
         WEAPONS_PAGE.store(2, Ordering::Relaxed);
     }
 
-    let weapons_page1 = [
-        (
-            WeaponType::WindBlade,
-            "1. Клинок Ветра -> ШКВАЛ ЛЕЗВИЙ",
-            "Рецепт: Клинок Ветра (ур. 8) + Перчатка Скорости",
-            "Базовый: Серповидные клинки ветра по курсу бега.",
-            "ЭВОЛЮЦИЯ: Вихрь из 8 вращающихся лезвий вокруг босса.",
-            textures.icon_wind_blade.as_ref().or(textures.icon_sword.as_ref()),
-            SKYBLUE,
-        ),
-        (
-            WeaponType::FireAura,
-            "2. Огненная Аура -> ПЕКЛО ПРЕИСПОДНЕЙ",
-            "Рецепт: Огненная Аура (ур. 8) + Сердце Гиганта",
-            "Базовый: Пульсирующая огненная волна (DoT горение).",
-            "ЭВОЛЮЦИЯ: % урон от HP + детонация трупов горящих мобов!",
-            textures.icon_fire_aura.as_ref().or(textures.icon_elixir.as_ref()),
-            ORANGE,
-        ),
-        (
-            WeaponType::ArcaneScepter,
-            "3. Скипетр Арканы -> ЛУЧ СМЕРТИ",
-            "Рецепт: Скипетр Арканы (ур. 8) + Фолиант Времени",
-            "Базовый: Самонаводящиеся сгустки тайной магии.",
-            "ЭВОЛЮЦИЯ: Прожигающий лазерный луч через весь экран.",
-            textures.icon_arcane_scepter.as_ref().or(textures.icon_wand.as_ref()),
-            VIOLET,
-        ),
-        (
-            WeaponType::HolyHammer,
-            "4. Святой Молот -> БАСТИОН СВЕТА",
-            "Рецепт: Святой Молот (ур. 8) + Броня Света",
-            "Базовый: Тяжёлые удары святым молотом по площади.",
-            "ЭВОЛЮЦИЯ: Вращающийся щит света с 12% вампиризмом в HP.",
-            textures.icon_holy_hammer.as_ref().or(textures.icon_shield.as_ref()),
-            GOLD,
-        ),
-        (
-            WeaponType::IceShards,
-            "5. Ледяные Осколки -> ЛЕДНИКОВАЯ БУРЯ",
-            "Рецепт: Ледяные Осколки (ур. 8) + Кольцо Заморозки",
-            "Базовый: Веер ледяных стрел с замедлением на 40%.",
-            "ЭВОЛЮЦИЯ: Пурга на пол-арены с полной заморозкой на 1.5с.",
-            textures.icon_ice_shards.as_ref().or(textures.icon_bow.as_ref()),
-            Color::new(0.4, 0.85, 1.0, 1.0),
-        ),
-        (
-            WeaponType::PoisonOrbs,
-            "6. Чумные Сферы -> ТОКСИЧНЫЙ МОР",
-            "Рецепт: Чумные Сферы (ур. 8) + Едкий Сосуд",
-            "Базовый: Ядовитые сферы, оставляющие лужи яда.",
-            "ЭВОЛЮЦИЯ: Разъедающая кислота, игнорирующая 50% брони!",
-            textures.icon_poison_orbs.as_ref().or(textures.icon_corrosive_flask.as_ref()).or(textures.icon_bottle.as_ref()),
-            LIME,
-        ),
-        (
-            WeaponType::ExecutionerAxe,
-            "7. Топор Палача -> ВИХРЕВОЙ СЕКАЧ",
-            "Рецепт: Топор Палача (ур. 8) + Багровый Сердцевик",
-            "Базовый: Вращающиеся секиры с пробитием 4 целей.",
-            "ЭВОЛЮЦИЯ: 12 рассекающих топоров по спирали с кровотечением.",
-            textures.icon_executioner_axe.as_ref().or(textures.icon_ax.as_ref()),
-            RED,
-        ),
-        (
-            WeaponType::CelestialBow,
-            "8. Небесный Лук -> ЗВЕЗДОПАДНЫЙ ЗАЛП",
-            "Рецепт: Небесный Лук (ур. 8) + Орлиный Прицел",
-            "Базовый: Скорострельные стрелы света в дальних стрелков.",
-            "ЭВОЛЮЦИЯ: Ливень падающих звезд с неба по всей арене.",
-            textures.icon_celestial_bow.as_ref().or(textures.icon_bow.as_ref()),
-            GOLD,
-        ),
-        (
-            WeaponType::ThunderOrb,
-            "9. Грозовая Сфера -> ГНЕВ ГРОЗЫ",
-            "Рецепт: Грозовая Сфера (ур. 8) + Песочные Часы",
-            "Базовый: Электрические разряды по случайным мобам.",
-            "ЭВОЛЮЦИЯ: Постоянные удары молний, парализующие врагов.",
-            textures.icon_thunder.as_ref().or(textures.icon_jewel.as_ref()),
-            YELLOW,
-        ),
-        (
-            WeaponType::BloodDaggers,
-            "10. Кровавые Кинжалы -> КРОВАВАЯ ЖАТВА",
-            "Рецепт: Кровавые Кинжалы (ур. 8) + Сфера Притяжения",
-            "Базовый: Быстрые броски кинжалов во фронтальный конус.",
-            "ЭВОЛЮЦИЯ: 360-градусный веер клинков с 20% вампиризмом!",
-            textures.icon_blood_daggers.as_ref().or(textures.icon_sword.as_ref()),
-            Color::new(0.9, 0.2, 0.2, 1.0),
-        ),
-    ];
-
-    let weapons_page2 = [
-        (
-            WeaponType::SingularityOrb,
-            "11. Грави-Сфера -> ГОРИЗОНТ СОБЫТИЙ",
-            "Рецепт: Гравитационная Сфера (ур. 8) + Катушка Теслы",
-            "Базовый: Стягивает толпы врагов в единую точку.",
-            "ЭВОЛЮЦИЯ: Черная дыра, взрывающаяся сверхновой звездой!",
-            textures.icon_singularity.as_ref(),
-            PURPLE,
-        ),
-        (
-            WeaponType::BrimstoneRay,
-            "12. Кровавый Луч -> ИНФЕРНАЛЬНЫЙ КАТАКЛИЗМ",
-            "Рецепт: Кровавый Гиперлуч (ур. 8) + Призматический Фокус",
-            "Базовый: Непрерывный плазменный лазер, прожигающий арену.",
-            "ЭВОЛЮЦИЯ: Вращающийся крест из 4 плазменных лучей!",
-            textures.icon_brimstone.as_ref(),
-            Color::new(1.0, 0.2, 0.2, 1.0),
-        ),
-        (
-            WeaponType::ChainLightning,
-            "13. Цепная Молния -> ТЕСЛА-ШТОРМ",
-            "Рецепт: Цепная Молния (ур. 8) + Катушка Теслы",
-            "Базовый: Электрическая дуга, бьющая по 5 целям подряд.",
-            "ЭВОЛЮЦИЯ: Непрерывная цепная буря на 12 целей с шоком!",
-            textures.icon_chain_lightning.as_ref().or(textures.icon_wand.as_ref()),
-            Color::new(0.3, 0.85, 1.0, 1.0),
-        ),
-        (
-            WeaponType::DivineBell,
-            "14. Колокол Собора -> АУРА ВЕЛИЧИЯ",
-            "Рецепт: Колокол Собора (ур. 8) + Благословенное Ядро",
-            "Базовый: Священный звон наносит чистый урон и отбрасывает.",
-            "ЭВОЛЮЦИЯ: Молитвенный купол: 120 чистого DPS + щит 150 HP!",
-            textures.icon_divine_bell.as_ref().or(textures.icon_shield.as_ref()),
-            GOLD,
-        ),
-        (
-            WeaponType::SoulPhantoms,
-            "15. Фантомы Душ -> АРМИЯ ПРИЗРАКОВ",
-            "Рецепт: Призрачные Фантомы (ур. 8) + Призрачный Сосуд",
-            "Базовый: Духи рыцарей преследуют элиту и алтари.",
-            "ЭВОЛЮЦИЯ: 6 неуязвимых призраков, блокирующих мобов!",
-            textures.icon_soul_phantoms.as_ref().or(textures.icon_book.as_ref()),
-            SKYBLUE,
-        ),
-        (
-            WeaponType::AegisOrbiters,
-            "16. Бастион Эгиды -> НЕСОКРУШИМАЯ КРЕПОСТЬ",
-            "Рецепт: Бастион Эгиды (ур. 8) + Филактерия Возрождения",
-            "Базовый: 4 парящих щита, отражающих снаряды мобов.",
-            "ЭВОЛЮЦИЯ: 8 щитов-клинков: 100% отражение дальних атак!",
-            textures.icon_aegis_orbiters.as_ref().or(textures.icon_shield.as_ref()),
-            GOLD,
-        ),
-        (
-            WeaponType::FallingLuminary,
-            "17. Падающее Светило -> АРМАГЕДДОН",
-            "Рецепт: Падающее Светило (ур. 8) + Оккультная Призма",
-            "Базовый: Падение пылающих комет в скопления мобов.",
-            "ЭВОЛЮЦИЯ: Залп из 5 метеоритов: кратеры с магмой на 8 сек!",
-            textures.icon_falling_luminary.as_ref().or(textures.icon_elixir.as_ref()),
-            ORANGE,
-        ),
-        (
-            WeaponType::VoidRift,
-            "18. Разрыв Бездны -> ЧЕРНАЯ ДЫРА БЕЗДНЫ",
-            "Рецепт: Разрыв Бездны (ур. 8) + Ткач Судеб",
-            "Базовый: Пространственные воронки, затягивающие пехоту.",
-            "ЭВОЛЮЦИЯ: Разрыв пространства: поглощает титанов!",
-            textures.icon_void_rift.as_ref().or(textures.icon_singularity.as_ref()),
-            PURPLE,
-        ),
-        (
-            WeaponType::ChainFrost,
-            "19. Кольцо Холода -> ВЕЧНАЯ МЕРЗЛОТА",
-            "Рецепт: Кольцо Холода (ур. 8) + Кольцо Заморозки",
-            "Базовый: Кольцевая волна с замедлением врагов на 60%.",
-            "ЭВОЛЮЦИЯ: Оковы льда: раскалывает замерзших врагов!",
-            textures.icon_chain_frost.as_ref().or(textures.icon_ring.as_ref()),
-            Color::new(0.4, 0.9, 1.0, 1.0),
-        ),
-        (
-            WeaponType::MissileSwarm,
-            "20. Рой Микроракет -> ОСАДА СУДНОГО ДНЯ",
-            "Рецепт: Рой Микроракет (ур. 8) + Черный Эгис",
-            "Базовый: Самонаводящиеся микроракеты по скоплениям.",
-            "ЭВОЛЮЦИЯ: Залп тяжелых баллистических ракет со сплэшем!",
-            textures.icon_missiles.as_ref(),
-            Color::new(1.0, 0.6, 0.2, 1.0),
-        ),
-    ];
-
-    let weapons_page3 = [
-        (
-            WeaponType::SacredScriptures,
-            "21. Орбитальный Гримуар -> ИНФЕРНАЛЬНАЯ ЛИТУРГИЯ",
-            "Рецепт: Орбитальный Гримуар (ур. 8) + Фолиант Времени",
-            "Базовый: Священные фолианты непрерывно кружатся вокруг босса.",
-            "ЭВОЛЮЦИЯ: Пылающие адские скрижали с бесконечным пробитием врагов!",
-            textures.icon_cooldown_tome.as_ref().or(textures.icon_book.as_ref()),
-            GOLD,
-        ),
-        (
-            WeaponType::FaithBoomerang,
-            "22. Клинок Веры -> НЕБЕСНЫЙ ВЕРДИКТ",
-            "Рецепт: Клинок Веры (ур. 8) + Монета Удачи",
-            "Базовый: Вращающийся крест-бумеранг, рассекающий ряды монстров.",
-            "ЭВОЛЮЦИЯ: Каскад святых клинков судного дня с повышенным критом!",
-            textures.icon_sword.as_ref().or(textures.proj_holy.as_ref()),
-            Color::new(0.5, 0.9, 1.0, 1.0),
-        ),
-        (
-            WeaponType::CursedChalice,
-            "23. Осквернённая Чаша -> КРОВАВЫЙ ПОТОП",
-            "Рецепт: Осквернённая Чаша (ур. 8) + Сердце Гиганта",
-            "Базовый: Проклятая чаша, детонирующая фонтаном ядовитой крови.",
-            "ЭВОЛЮЦИЯ: Непрерывный кровавый шторм, исцеляющий босса от павших врагов!",
-            textures.icon_bottle.as_ref().or(textures.icon_chest.as_ref()),
-            Color::new(0.9, 0.2, 0.3, 1.0),
-        ),
-        (
-            WeaponType::VampiricAura,
-            "24. Аура Вампиризма -> ПИРШЕСТВО ДУШ",
-            "Рецепт: Аура Вампиризма (ур. 8) + Багровый Сердцевик",
-            "Базовый: Алая аура, непрерывно вытягивающая жизнь из мобов в радиусе.",
-            "ЭВОЛЮЦИЯ: Колоссальный радиус кражи HP и постоянный рост силы за души!",
-            textures.icon_crimson_heartstone.as_ref().or(textures.icon_fire_aura.as_ref()),
-            Color::new(1.0, 0.15, 0.25, 1.0),
-        ),
-        (
-            WeaponType::RunicPrism,
-            "25. Руническая Призма -> ИСКРИВЛЕНИЕ ПРОСТРАНСТВА",
-            "Рецепт: Руническая Призма (ур. 8) + Призматический Фокус",
-            "Базовый: Световые лучи, преломляющиеся между скоплениями врагов.",
-            "ЭВОЛЮЦИЯ: Пространственные разломы, расщепляющие врагов на атомы!",
-            textures.icon_prismatic.as_ref().or(textures.icon_jewel.as_ref()),
-            Color::new(0.7, 0.4, 1.0, 1.0),
-        ),
-        (
-            WeaponType::AbyssalBeam,
-            "26. Столп Бездны -> КАСКАД АПОКАЛИПСИСА",
-            "Рецепт: Столп Бездны (ур. 8) + Камень Проклятия Бездны",
-            "Базовый: Нисходящий луч Бездны, выжигающий область арены.",
-            "ЭВОЛЮЦИЯ: Орбитальная бомбардировка десятками черных лучей смерти!",
-            textures.icon_void_rift.as_ref().or(textures.icon_brimstone.as_ref()),
-            Color::new(0.85, 0.2, 0.95, 1.0),
-        ),
-        (
-            WeaponType::ChronoStasis,
-            "27. Хроно-Стазис -> БЕСКОНЕЧНАЯ ДИЛАТАЦИЯ",
-            "Рецепт: Хроно-Стазис (ур. 8) + Песочные Часы",
-            "Базовый: Купол замедления времени, тормозящий мобов и снаряды на 60%.",
-            "ЭВОЛЮЦИЯ: Полная заморозка времени для всех врагов на 2.5 сек каждые 8 сек!",
-            textures.icon_chrono_hourglass.as_ref().or(textures.icon_hourglass.as_ref()),
-            Color::new(0.4, 0.8, 1.0, 1.0),
-        ),
-        (
-            WeaponType::AstralCloak,
-            "28. Астральный Саван -> САВАН КРОВАВОГО ИМПЕРАТОРА",
-            "Рецепт: Астральный Саван (ур. 8) + Броня Света",
-            "Базовый: Астральные заряды, полностью поглощающие входящий урон раз в 12 сек.",
-            "ЭВОЛЮЦИЯ: Блокирует удары, ограничивает урон макс. 12 HP и взрывается кровью!",
-            textures.icon_armor.as_ref().or(textures.icon_shield.as_ref()),
-            GOLD,
-        ),
-    ];
-
-    let active_weapons: &[(WeaponType, &str, &str, &str, &str, Option<&Texture2D>, Color)] = match current_page {
-        0 => &weapons_page1,
-        1 => &weapons_page2,
-        _ => &weapons_page3,
-    };
+    let first = current_page.min(2) * 10;
+    let active_weapons = &EVOLUTION_RECIPES[first..(first + 10).min(EVOLUTION_RECIPES.len())];
 
     let grid_y = y + 34.0;
     let grid_h = h - 38.0;
     let col_w = (w - 14.0) / 2.0;
     let row_h = (grid_h - 15.0) / 5.0;
 
-    for (i, (w_kind, name, recipe, base_desc, evo_desc, icon, col)) in active_weapons.iter().enumerate() {
+    for (i, recipe) in active_weapons.iter().enumerate() {
+        let base = get_weapon_def(recipe.base);
+        let evolved = get_weapon_def(recipe.evolved);
+        let passive = get_passive_def(recipe.passive);
+        let icon = textures.get_weapon_icon(recipe.base);
         let col_idx = (i / 5) as f32;
         let row_idx = (i % 5) as f32;
 
@@ -752,7 +492,7 @@ fn draw_tab_weapons(x: f32, y: f32, w: f32, h: f32, fonts: &GameFonts, textures:
         fonts.draw_heading("Синтез [i]", btn_x + (btn_w - blw) / 2.0, btn_y + 15.0, 10.5, if is_btn_hover { GOLD } else { WHITE });
 
         if is_mouse_button_pressed(MouseButton::Left) && (is_btn_hover || is_card_hover) {
-            requested_action = Some(CodexResult::ItemInspection(ItemInspectionTarget::Weapon(*w_kind, 1, 0)));
+            requested_action = Some(CodexResult::ItemInspection(ItemInspectionTarget::Weapon(recipe.base, 1, 0)));
         }
 
         if let Some(tex) = icon {
@@ -772,10 +512,10 @@ fn draw_tab_weapons(x: f32, y: f32, w: f32, h: f32, fonts: &GameFonts, textures:
         let tx = cx + 58.0;
         let text_max_w = col_w - 68.0;
 
-        fonts.draw_heading(name, tx, cy + 17.0, 13.0, *col);
-        fonts.draw_text(recipe, tx, cy + 32.0, 11.0, GOLD);
-        fonts.draw_text_wrapped(base_desc, tx, cy + 46.0, 10.5, 13.5, text_max_w, LIGHTGRAY);
-        fonts.draw_text_wrapped(evo_desc, tx, cy + 68.0, 10.5, 13.5, text_max_w, YELLOW);
+        fonts.draw_heading(base.name, tx, cy + 17.0, 13.0, SKYBLUE);
+        fonts.draw_text(&format!("Ур. {} + {}", EvolutionRecipe::WEAPON_LEVEL, passive.name), tx, cy + 32.0, 11.0, GOLD);
+        fonts.draw_text_wrapped(base.description, tx, cy + 46.0, 10.5, 13.0, text_max_w, LIGHTGRAY);
+        fonts.draw_text(evolved.name, tx, cy + 72.0, 11.0, YELLOW);
     }
 
     requested_action
@@ -815,324 +555,17 @@ fn draw_tab_passives(x: f32, y: f32, w: f32, h: f32, fonts: &GameFonts, textures
         PASSIVES_PAGE.store(1, Ordering::Relaxed);
     }
 
-    // Кнопка Страница 3 (Высшие артефакты 29-35)
+    // Кнопка Страница 3 (Высшие артефакты 29-37)
     draw_rectangle(p3_x, p_btn_y, p_btn_w, p_btn_h, if current_page == 2 { Color::new(0.18, 0.32, 0.44, 0.98) } else { Color::new(0.10, 0.10, 0.14, 0.90) });
     draw_rectangle_lines(p3_x, p_btn_y, p_btn_w, p_btn_h, if current_page == 2 { 2.0 } else { 1.0 }, if current_page == 2 { GOLD } else { GRAY });
-    fonts.draw_heading("СТРАНИЦА 3: АРТЕФАКТЫ [29-35]", p3_x + 10.0, p_btn_y + 19.0, 11.5, if current_page == 2 { GOLD } else { LIGHTGRAY });
+    let last_page_label = format!("СТРАНИЦА 3: АРТЕФАКТЫ [29-{}]", ALL_PASSIVES.len());
+    fonts.draw_heading(&last_page_label, p3_x + 10.0, p_btn_y + 19.0, 11.5, if current_page == 2 { GOLD } else { LIGHTGRAY });
     if is_mouse_button_pressed(MouseButton::Left) && p3_hover {
         PASSIVES_PAGE.store(2, Ordering::Relaxed);
     }
 
-    let passives_page1 = [
-        (
-            PassiveType::SpeedGloves,
-            "1. Перчатка Скорости",
-            "-10% времени перезарядки атак за ур. (до -50%).",
-            "Эволюция: Клинок Ветра -> ШКВАЛ ЛЕЗВИЙ",
-            textures.icon_speed_gloves.as_ref().or(textures.icon_glove.as_ref()),
-            SKYBLUE,
-        ),
-        (
-            PassiveType::GiantHeart,
-            "2. Сердце Гиганта",
-            "+25% к макс. HP и +3.0 HP/сек регенерации за ур.",
-            "Эволюция: Огненная Аура -> ПЕКЛО ПРЕИСПОДНЕЙ",
-            textures.icon_giant_heart.as_ref().or(textures.icon_chest.as_ref()),
-            RED,
-        ),
-        (
-            PassiveType::CooldownTome,
-            "3. Фолиант Времени",
-            "-8% ко всем кулдаунам оружия и рывка (Dash).",
-            "Эволюция: Скипетр Арканы -> ЛУЧ СМЕРТИ",
-            textures.icon_cooldown_tome.as_ref().or(textures.icon_book.as_ref()),
-            VIOLET,
-        ),
-        (
-            PassiveType::LightArmor,
-            "4. Броня Света",
-            "+3 к плоской броне и +8% к сопротивлению физ. урону.",
-            "Эволюция: Святой Молот -> БАСТИОН СВЕТА",
-            textures.icon_light_armor.as_ref().or(textures.icon_armor.as_ref()),
-            GOLD,
-        ),
-        (
-            PassiveType::FrostRing,
-            "5. Кольцо Заморозки",
-            "+20% к радиусу замедления и силе заморозки.",
-            "Эволюция: Ледяные Осколки -> ЛЕДНИКОВАЯ БУРЯ",
-            textures.icon_frost_ring.as_ref().or(textures.icon_ring.as_ref()),
-            Color::new(0.4, 0.85, 1.0, 1.0),
-        ),
-        (
-            PassiveType::CorrosiveFlask,
-            "6. Едкий Сосуд",
-            "Игнорирует 15% брони врагов и продлевает лужи яда.",
-            "Эволюция: Чумные Сферы -> ТОКСИЧНЫЙ МОР",
-            textures.icon_corrosive_flask.as_ref().or(textures.icon_bottle.as_ref()),
-            LIME,
-        ),
-        (
-            PassiveType::CrimsonHeartstone,
-            "7. Багровый Сердцевик",
-            "+12% к общему урону и +2.5 HP/сек регенерации.",
-            "Эволюция: Топор Палача -> ВИХРЕВОЙ СЕКАЧ",
-            textures.icon_crimson_heartstone.as_ref().or(textures.icon_bottle.as_ref()),
-            RED,
-        ),
-        (
-            PassiveType::EagleScope,
-            "8. Орлиный Прицел",
-            "+20% к скорости и дальности полета снарядов.",
-            "Эволюция: Небесный Лук -> ЗВЕЗДОПАДНЫЙ ЗАЛП",
-            textures.icon_eagle_scope.as_ref().or(textures.icon_ring.as_ref()),
-            GOLD,
-        ),
-        (
-            PassiveType::ChronoHourglass,
-            "9. Песочные Часы",
-            "+25% к длительности заморозки, горения и яда.",
-            "Эволюция: Грозовая Сфера -> ГНЕВ ГРОЗЫ",
-            textures.icon_chrono_hourglass.as_ref().or(textures.icon_hourglass.as_ref()),
-            YELLOW,
-        ),
-        (
-            PassiveType::MagnetSphere,
-            "10. Сфера Притяжения",
-            "+45 px к радиусу сбора кристаллов душ за ур.",
-            "Эволюция: Кровавые Кинжалы -> КРОВАВАЯ ЖАТВА",
-            textures.icon_magnet_sphere.as_ref().or(textures.icon_jewel.as_ref()),
-            SKYBLUE,
-        ),
-        (
-            PassiveType::TeslaCoil,
-            "11. Катушка Теслы",
-            "+12% шанс цепной молнии на 3 цели за ур.",
-            "Эволюция: Гравитационная Сфера / Цепная Молния",
-            textures.icon_tesla_coil.as_ref(),
-            Color::new(0.3, 0.8, 1.0, 1.0),
-        ),
-        (
-            PassiveType::FortuneCoin,
-            "12. Монета Удачи",
-            "+12% шанс критического удара (х2 урон) за ур.",
-            "Эволюция: Удваивает весь исходящий крит!",
-            textures.icon_fortune_coin.as_ref(),
-            Color::new(0.3, 0.9, 0.4, 1.0),
-        ),
-        (
-            PassiveType::PrismaticFocus,
-            "13. Призматический Фокус",
-            "+15% к радиусу поражения всех атак (AoE) за ур.",
-            "Эволюция: Кровавый Луч -> ИНФЕРНАЛЬНЫЙ КАТАКЛИЗМ",
-            textures.icon_prismatic.as_ref(),
-            Color::new(0.9, 0.5, 0.9, 1.0),
-        ),
-        (
-            PassiveType::TitanAegis,
-            "14. Черный Эгис",
-            "-2.5 плоского входящего урона от каждого удара.",
-            "Эволюция: Рой Микроракет -> ОСАДА СУДНОГО ДНЯ",
-            textures.icon_aegis.as_ref(),
-            GOLD,
-        ),
-    ];
-
-    let passives_page2 = [
-        (
-            PassiveType::OccultPrism,
-            "15. Оккультная Призма",
-            OCCULT_PRISM_DESCRIPTION,
-            OCCULT_PRISM_PROGRESSION,
-            textures.icon_occult_prism.as_ref().or(textures.icon_jewel.as_ref()),
-            VIOLET,
-        ),
-        (
-            PassiveType::DoomedBlade,
-            "16. Клинок Обречённых",
-            "+50% ко всему наносимому урону, +35% пробития брони врагов.",
-            "ЛЕГЕНДАРНАЯ РЕЛИКВИЯ: Сокрушительный удар обречённого.",
-            textures.icon_doomed_blade.as_ref().or(textures.icon_sword.as_ref()),
-            GOLD,
-        ),
-        (
-            PassiveType::SolarRelic,
-            "17. Солнечная Реликвия",
-            "+40 Святого урона/сек всем мобам в радиусе 220 px вокруг босса.",
-            "ЛЕГЕНДАРНАЯ РЕЛИКВИЯ: Испепеляющее сияние небес.",
-            textures.icon_solar_relic.as_ref().or(textures.icon_elixir.as_ref()),
-            GOLD,
-        ),
-        (
-            PassiveType::FateWeaver,
-            "18. Ткач Судеб",
-            "+1 дополнительный снаряд ко всем атакам, +15% шанс крита.",
-            "ЛЕГЕНДАРНАЯ РЕЛИКВИЯ: Нити судьбы множат снаряды.",
-            textures.icon_fate_weaver.as_ref().or(textures.icon_hourglass.as_ref()),
-            Color::new(0.4, 0.9, 1.0, 1.0),
-        ),
-        (
-            PassiveType::RevivalPhylactery,
-            "19. Филактерия Возрождения",
-            "ВОСКРЕШЕНИЕ: При гибели босс восстает со 100% HP и отбрасывает орду!",
-            "ЛЕГЕНДАРНАЯ РЕЛИКВИЯ: Второе дыхание в смертельном бою.",
-            textures.icon_revival_phylactery.as_ref().or(textures.icon_shield.as_ref()),
-            GOLD,
-        ),
-        (
-            PassiveType::ColossalEye,
-            "20. Око Колосса",
-            "+50% к размеру всех снарядов и +2 пробития сквозь толпу.",
-            "ЛЕГЕНДАРНАЯ РЕЛИКВИЯ: Гигантские снаряды сметают строй.",
-            textures.icon_colossal_eye.as_ref().or(textures.icon_jewel.as_ref()),
-            RED,
-        ),
-        (
-            PassiveType::SoulHarvester,
-            "21. Призрачный Сосуд",
-            "+25% к макс HP, призывает 2 призраков-защитников на арену.",
-            "ЛЕГЕНДАРНАЯ РЕЛИКВИЯ: Защита верных духов.",
-            textures.icon_spectral_jar.as_ref().or(textures.icon_bottle.as_ref()),
-            SKYBLUE,
-        ),
-        (
-            PassiveType::ElderMageShard,
-            "22. Осколок Первомага",
-            "+20% к урону, все заклинания пробивают +1 дополнительного врага.",
-            "ЛЕГЕНДАРНАЯ РЕЛИКВИЯ: Сквозная магическая волна.",
-            textures.icon_elder_mage_shard.as_ref().or(textures.icon_wand.as_ref()),
-            Color::new(0.85, 0.4, 1.0, 1.0),
-        ),
-        (
-            PassiveType::Pyromaniac,
-            "23. Сердце Пепла",
-            "+30% к урону огнем, поджигает врагов и восстанавливает 8% HP.",
-            "ЛЕГЕНДАРНАЯ РЕЛИКВИЯ: Вампиризм пламени очищения.",
-            textures.icon_cinder_heart.as_ref().or(textures.icon_chest.as_ref()),
-            ORANGE,
-        ),
-        (
-            PassiveType::StaticCore,
-            "24. Ядро Буревестника",
-            "+20% к урону молний, оглушает пораженных врагов на 0.4 сек.",
-            "ЛЕГЕНДАРНАЯ РЕЛИКВИЯ: Статический шок парализует мобов.",
-            textures.icon_stormhammer_core.as_ref().or(textures.icon_tesla_coil.as_ref()),
-            YELLOW,
-        ),
-        (
-            PassiveType::CalamityMortar,
-            "25. Мортира Бедствия",
-            "+40% к урону по площади (AoE), сотрясает ряды наступающих.",
-            "ЛЕГЕНДАРНАЯ РЕЛИКВИЯ: Сокрушительная взрывная мощь.",
-            textures.icon_calamity_mortar.as_ref().or(textures.icon_cinder_heart.as_ref()),
-            Color::new(1.0, 0.4, 0.2, 1.0),
-        ),
-        (
-            PassiveType::UkuleleResonance,
-            "26. Резонирующие Струны",
-            "+25% к радиусу поражения, враги резонируют на 30 урона вокруг.",
-            "ЛЕГЕНДАРНАЯ РЕЛИКВИЯ: Музыка битвы разрывает плоть.",
-            textures.icon_resonant_strings.as_ref().or(textures.icon_bow.as_ref()),
-            Color::new(0.3, 0.9, 0.7, 1.0),
-        ),
-        (
-            PassiveType::BlessedHeart,
-            "27. Благословенное Ядро",
-            "+35% к эффективности лечения и регенерации, +4 к броне.",
-            "ЛЕГЕНДАРНАЯ РЕЛИКВИЯ: Неиссякаемый источник благодати.",
-            textures.icon_blessed_core.as_ref().or(textures.icon_shield.as_ref()),
-            GOLD,
-        ),
-        (
-            PassiveType::DivinityAura,
-            "28. Сияющий Нимб",
-            "+20% к урону святостью, ослепляет врагов в радиусе 160 px.",
-            "ЛЕГЕНДАРНАЯ РЕЛИКВИЯ: Святое сияние истинного Паладина.",
-            textures.icon_halo_radiance.as_ref().or(textures.icon_armor.as_ref()),
-            GOLD,
-        ),
-    ];
-
-    let passives_page3 = [
-        (
-            PassiveType::SporeMushroom,
-            "29. Споровый Мицелий",
-            "Пускает корни при остановке: +18 HP/с (+1.5% макс HP), игнорируя урон и врагов!",
-            "АРТЕФАКТ: Непрерывная биолюминесцентная регенерация.",
-            textures.icon_spore_mushroom.as_ref(),
-            Color::new(0.2, 0.95, 0.6, 1.0),
-        ),
-        (
-            PassiveType::TwinPrism,
-            "30. Призма Удвоения",
-            "+1 дополнительный снаряд/орбиталка ко всем навыкам за каждый уровень!",
-            "КЛЮЧЕВОЙ АРТЕФАКТ: Умножает огневую мощь и плотность щитов в 1.5 - 2 раза.",
-            textures.icon_prismatic.as_ref().or(textures.icon_jewel.as_ref()),
-            GOLD,
-        ),
-        (
-            PassiveType::AbyssalBrazier,
-            "31. Жаровня Бездны",
-            "+25% к площади действия (AoE) всех аур, взрывов и орбитальных барьеров.",
-            "КЛЮЧЕВОЙ АРТЕФАКТ: Огненная Аура и Шквал Лезвий охватывают огромную зону.",
-            textures.icon_cinder_heart.as_ref().or(textures.icon_fire_aura.as_ref()),
-            ORANGE,
-        ),
-        (
-            PassiveType::AbyssalCurseStone,
-            "32. Камень Проклятия Бездны",
-            "+40% к частоте спавна и скорости мобов, но +75% к получаемому опыту (XP)!",
-            "АРТЕФАКТ ЭВОЛЮЦИИ: Столп Бездны -> КАСКАД АПОКАЛИПСИСА.",
-            textures.icon_void_rift.as_ref().or(textures.icon_jewel.as_ref()),
-            PURPLE,
-        ),
-        (
-            PassiveType::MoonDew,
-            "33. Лунная Роса",
-            "Периодическое благословение: мгновенное исцеление +10 HP каждые 3 секунды.",
-            "СВЯТОСТЬ: Защищает босса от периодического DoT-урона яда и горения.",
-            textures.icon_halo_radiance.as_ref().or(textures.icon_elixir.as_ref()),
-            SKYBLUE,
-        ),
-        (
-            PassiveType::GoldenSeal,
-            "34. Золотая Печать",
-            "+15% к скорости набора опыта (XP) и -12% ко всем перезарядкам способностей.",
-            "ИМПЕРСКАЯ РЕЛИКВИЯ: Ускоряет достижение 8 уровня для эволюций.",
-            textures.icon_solar_relic.as_ref().or(textures.icon_ring.as_ref()),
-            GOLD,
-        ),
-        (
-            PassiveType::TitanBloodArmor,
-            "35. Броня Титанической Крови",
-            "+30% к максимальному запасу здоровья и -15% входящего физического урона.",
-            "НЕСОКРУШИМОСТЬ: Превращает босса в неприступную живую крепость.",
-            textures.icon_light_armor.as_ref().or(textures.icon_armor.as_ref()),
-            RED,
-        ),
-        (
-            PassiveType::FrenzyIchor,
-            "36. Ихор Неистовства",
-            "Регенерация HP и скорость атаки оружия растут тем сильнее, чем ниже здоровье босса.",
-            "СВЯЗКА ДЛЯ ВЫЖИВАНИЯ: Превращает предсмертное состояние в сокрушительную ярость.",
-            textures.icon_crimson_heartstone.as_ref().or(textures.icon_sword.as_ref()),
-            RED,
-        ),
-        (
-            PassiveType::MartyrVanguard,
-            "37. Авангард Мучеников",
-            "Скорость бега растёт пропорционально ранам союзников. Убийство любого моба лечит +1.5 HP.",
-            "КОМАНДНЫЙ СТРАЖ: Стремительное спасение раненых соратников и вампиризм.",
-            textures.icon_speed_gloves.as_ref().or(textures.icon_aegis.as_ref()),
-            GOLD,
-        ),
-    ];
-
-    let active_passives = match current_page {
-        0 => passives_page1.as_slice(),
-        1 => passives_page2.as_slice(),
-        _ => passives_page3.as_slice(),
-    };
+    let first = current_page.min(2) * 14;
+    let active_passives = &ALL_PASSIVES[first..(first + 14).min(ALL_PASSIVES.len())];
 
     let grid_y = y + 34.0;
     let grid_h = h - 38.0;
@@ -1140,7 +573,9 @@ fn draw_tab_passives(x: f32, y: f32, w: f32, h: f32, fonts: &GameFonts, textures
     let rows_per_col = ((active_passives.len() + 1) / 2).max(1);
     let row_h = (grid_h - 15.0) / (rows_per_col as f32);
 
-    for (i, (p_kind, name, effect, evo, icon, col)) in active_passives.iter().enumerate() {
+    for (i, &kind) in active_passives.iter().enumerate() {
+        let def = get_passive_def(kind);
+        let icon = textures.get_passive_icon(kind);
         let col_idx = (i / rows_per_col) as f32;
         let row_idx = (i % rows_per_col) as f32;
 
@@ -1171,7 +606,7 @@ fn draw_tab_passives(x: f32, y: f32, w: f32, h: f32, fonts: &GameFonts, textures
         fonts.draw_heading("Инфо [i]", btn_x + (btn_w - blw) / 2.0, btn_y + 14.0, 10.0, if is_btn_hover { GOLD } else { WHITE });
 
         if is_mouse_button_pressed(MouseButton::Left) && (is_btn_hover || is_card_hover) {
-            requested_action = Some(CodexResult::ItemInspection(ItemInspectionTarget::Passive(*p_kind, 1)));
+            requested_action = Some(CodexResult::ItemInspection(ItemInspectionTarget::Passive(kind, 1)));
         }
 
         if let Some(tex) = icon {
@@ -1191,9 +626,11 @@ fn draw_tab_passives(x: f32, y: f32, w: f32, h: f32, fonts: &GameFonts, textures
         let tx = cx + 54.0;
         let text_max_w = col_w - 64.0;
 
-        fonts.draw_heading(name, tx, cy + 15.0, 13.0, *col);
-        fonts.draw_text_wrapped(effect, tx, cy + 28.0, 10.5, 13.5, text_max_w, WHITE);
-        fonts.draw_text_wrapped(evo, tx, cy + 49.0, 10.5, 13.5, text_max_w, GOLD);
+        fonts.draw_heading(def.name, tx, cy + 15.0, 13.0, GOLD);
+        let end_y = fonts.draw_text_wrapped(def.description, tx, cy + 35.0, 10.5, 12.0, text_max_w, WHITE);
+        if end_y + 2.0 <= cy + card_h && evolution_for_passive(kind).next().is_some() {
+            fonts.draw_text("Катализатор синтеза", tx, end_y, 10.0, SKYBLUE);
+        }
     }
 
     requested_action

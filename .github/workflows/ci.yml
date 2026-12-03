@@ -47,6 +47,12 @@ jobs:
             ./target/release/Anti_VS --profile-live --profile-wide 2>&1 | tee "$RUNNER_TEMP/linux-smoke.txt"
           grep -E '20k horde, zoom 0\.25 \(Wide\).*visible: mobs=[1-9]' "$RUNNER_TEMP/linux-smoke.txt"
           if grep -q 'panicked at' "$RUNNER_TEMP/linux-smoke.txt"; then exit 1; fi
+      - name: Launch the menu and arena from a clean release ZIP
+        run: |
+          python3 scripts/package_release.py build --binary target/release/Anti_VS --output "$RUNNER_TEMP/linux-release"
+          timeout 100s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 ALSA_CONFIG_PATH="$RUNNER_TEMP/linux-asound.conf" \
+            python3 scripts/package_release.py verify --archive "$RUNNER_TEMP/linux-release/Anti_VS-Linux.zip" \
+              --expected-binary target/release/Anti_VS --render-smoke 2>&1 | tee "$RUNNER_TEMP/linux-package.txt"
       - name: Build Linux LAN-only release
         run: cargo build --locked --release --no-default-features
       - name: Save Linux smoke logs
@@ -73,6 +79,7 @@ jobs:
           python scripts/validate_assets.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build and verify Windows ZIP
         shell: pwsh
         run: |

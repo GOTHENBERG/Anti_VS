@@ -1,3 +1,6 @@
+#[cfg(test)]
+use crate::ecs::world::World;
+use super::client_projection::ClientProjection;
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
@@ -5,12 +8,16 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::ecs::world::{MAX_BOSSES, PRIMARY_BOSS_ID, PlayerId, ReplicationFrame, World, valid_boss_id};
-use crate::network::snapshot::{SnapshotBuilder, SnapshotDetail, SnapshotInterpolation, WorldSnapshot};
+use crate::ecs::world::{MAX_BOSSES, PRIMARY_BOSS_ID, PlayerId, ReplicationFrame, valid_boss_id};
+use crate::network::snapshot::{SnapshotBuilder, SnapshotDetail, WorldSnapshot};
 use crate::network::snapshot_codec::{MAX_SNAPSHOT_BYTES, SnapshotDecoder, SnapshotEncoder};
 use crate::protocol::commands::{Command, MatchOutcome, NetVec2, PlayerAction};
 
-const PROTOCOL_VERSION: u16 = 2;
+#[path = "diagnostics.rs"]
+mod diagnostics;
+use diagnostics::{Flow, Monitor, Probe};
+
+const PROTOCOL_VERSION: u16 = 4;
 const SNAPSHOT_INTERVAL: Duration = Duration::from_millis(100);
 const INPUT_INTERVAL: Duration = Duration::from_millis(50);
 const INPUT_TIMEOUT: Duration = Duration::from_millis(350);
@@ -27,14 +34,14 @@ const COVERAGE_WINDOW: u32 = u16::BITS;
 const DETAIL_CHANGE_INTERVAL: Duration = Duration::from_millis(1500);
 const DETAIL_RECOVERY_INTERVAL: Duration = Duration::from_secs(8);
 pub(crate) const SNAPSHOT_CHUNK_PAYLOAD: usize = 1100;
-pub(crate) const SNAPSHOT_HEADER_LEN: usize = 32;
+pub(crate) const SNAPSHOT_HEADER_LEN: usize = 40;
 const HEADER_LEN: usize = SNAPSHOT_HEADER_LEN;
 const MAX_DATAGRAM: usize = HEADER_LEN + SNAPSHOT_CHUNK_PAYLOAD;
-pub(super) const SNAPSHOT_MAGIC: [u8; 4] = *b"AVS2";
+pub(super) const SNAPSHOT_MAGIC: [u8; 4] = *b"AVS3";
 #[cfg(feature = "iroh-net")]
 pub(super) const MAX_BASELINE_PACKET: usize = BASELINE_HEADER_LEN + MAX_SNAPSHOT_BYTES;
 #[cfg(feature = "iroh-net")]
-const BASELINE_HEADER_LEN: usize = 28;
+const BASELINE_HEADER_LEN: usize = 36;
 const ZERO: NetVec2 = NetVec2 { x: 0.0, y: 0.0 };
 
 type Capability = [u8; 16];
@@ -59,6 +66,14 @@ enum Link {
 }
 
 impl Link {
+    fn transport_id(&self, address: Address) -> Option<u64> {
+        match (self, address) {
+            #[cfg(feature = "iroh-net")]
+            (Self::Iroh(link), Address::Iroh(id)) => link.connection_id(id),
+            _ => None,
+        }
+    }
+
     fn send(&self, address: Address, bytes: &[u8]) {
         match (self, address) {
             (Self::Udp(socket), Address::Udp(address)) => {
@@ -88,16 +103,31 @@ impl Link {
     }
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 struct Credentials {
+    generation: u64,
     room: Capability,
     epoch: u32,
     resume: Capability,
 }
 
+impl Credentials {
+    fn matches_snapshot(&self, header: &[u8]) -> bool {
+        header.starts_with(&SNAPSHOT_MAGIC) && header.get(4..20) == Some(self.room.as_slice())
+            && header.get(20..24) == Some(self.epoch.to_be_bytes().as_slice())
+            && header.get(28..36) == Some(self.generation.to_be_bytes().as_slice())
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 enum ControlPacket {
     Hello {
+        #[serde(default)]
+        probe: Probe,
+        #[serde(default)]
+        generation: Option<u64>,
+        #[serde(default)]
+        need_baseline: bool,
         version: u16,
         #[serde(default)]
         nonce: Capability,
@@ -109,6 +139,8 @@ enum ControlPacket {
         skin: u8,
     },
     Welcome {
+        #[serde(default)]
+        echo: u64,
         version: u16,
         nonce: Capability,
         credentials: Credentials,
@@ -141,6 +173,7 @@ enum ControlPacket {
         action: PlayerAction,
     },
     Result {
+        generation: u64,
         room: Capability,
         epoch: u32,
         id: u64,
@@ -153,12 +186,14 @@ enum ControlPacket {
     },
 }
 
-fn send_control(link: &Link, to: Address, packet: ControlPacket) {
+fn send_control(link: &Link, to: Address, packet: ControlPacket) -> u64 {
     if let Ok(bytes) = serde_json::to_vec(&packet) {
         if bytes.len() <= MAX_DATAGRAM {
             link.send(to, &bytes);
+            return bytes.len() as u64;
         }
     }
+    0
 }
 
 fn newer_sequence(candidate: u32, previous: u32) -> bool {
@@ -188,6 +223,10 @@ impl Input {
 }
 
 struct Peer {
+    generation: u64,
+    transport_id: Option<u64>,
+    confirmed_generation: Option<u64>,
+    flow: Flow,
     id: PlayerId,
     name: String,
     skin: u8,
@@ -205,6 +244,8 @@ struct Peer {
     next_input: Option<Input>,
     action_to_deliver: Option<(u64, PlayerAction)>,
     in_flight: Option<u64>,
+    // Stop-and-wait: the guest cannot issue the next ID until it consumes this result.
+    // These two states (in_flight, last_result) belong to the slot and match across attachments.
     last_result: Option<(u64, bool)>,
     detail: SnapshotDetail,
     detail_changed: Instant,
@@ -312,6 +353,8 @@ impl PendingSnapshot {
 }
 
 struct HostState {
+    last_generation: u64,
+    monitor: Monitor,
     link: Link,
     room: Capability,
     epoch: u32,
@@ -331,11 +374,13 @@ struct HostState {
 }
 
 impl HostState {
-    fn result(&self, to: Address, id: u64, accepted: bool) {
-        send_control(
+    fn result(&mut self, index: usize, id: u64, accepted: bool) {
+        let to = self.peers[index].address;
+        self.peers[index].flow.tx += send_control(
             &self.link,
             to,
             ControlPacket::Result {
+                generation: self.peers[index].generation,
                 room: self.room,
                 epoch: self.epoch,
                 id,
@@ -344,17 +389,24 @@ impl HostState {
         );
     }
 
+    // All guest input, actions and snapshot acknowledgements pass this ownership check.
     fn credentials_match(&self, address: Address, credentials: Credentials) -> Option<usize> {
         if credentials.room != self.room || credentials.epoch != self.epoch {
             return None;
         }
         self.peers.iter().position(|peer| {
             peer.address == address && peer.resume == credentials.resume && !peer.disconnected
+                && peer.generation == credentials.generation
+                && peer.transport_id == self.link.transport_id(address)
         })
     }
 
     fn hello(
         &mut self,
+        probe: Probe,
+        generation: Option<u64>,
+        need_baseline: bool,
+        length: usize,
         address: Address,
         nonce: Capability,
         resume: Option<Capability>,
@@ -362,18 +414,34 @@ impl HostState {
         skin: u8,
         now: Instant,
     ) {
+        let transport_id = self.link.transport_id(address);
         let index = self.peers.iter().position(|peer| {
             Some(peer.resume) == resume
-                || (peer.address == address && peer.nonce == nonce)
+                || peer.nonce == nonce
         });
         let index = if let Some(index) = index {
             // A signed transport connection or the session capability allows an address change.
             let peer = &mut self.peers[index];
-            let needs_baseline = peer.disconnected || peer.address != address;
+            // Hello serials increase across retries and path changes for the life of this client.
+            if probe.serial <= peer.flow.probe.serial { return; }
+            if peer.address != address && let Some(confirmed) = peer.confirmed_generation {
+                // A port can change twice before Welcome arrives. During that handshake
+                // the last confirmed attachment may still request the pending baseline.
+                let known_attachment = generation == Some(peer.generation)
+                    || (!peer.ready && generation == Some(confirmed));
+                if resume != Some(peer.resume) || !known_attachment { return; }
+            }
+            let needs_baseline = peer.disconnected || peer.address != address
+                || peer.transport_id != transport_id || (need_baseline && generation == Some(peer.generation));
             peer.address = address;
             peer.nonce = nonce;
             peer.last_seen = now;
             if needs_baseline {
+                self.last_generation += 1;
+                peer.generation = self.last_generation;
+                peer.transport_id = transport_id;
+                peer.last_input_seq = None;
+                peer.action_to_deliver = None;
                 peer.disconnected = false;
                 peer.require_baseline();
                 peer.next_input = None;
@@ -388,7 +456,12 @@ impl HostState {
                 return;
             };
             let Ok(resume) = new_capability() else { return; };
+            self.last_generation += 1;
             let peer = Peer {
+                generation: self.last_generation,
+                transport_id,
+                confirmed_generation: None,
+                flow: Flow::default(),
                 id,
                 name: name.chars().take(32).collect(),
                 skin: skin % 5,
@@ -417,14 +490,18 @@ impl HostState {
             self.peers.insert(index, peer);
             index
         };
-        let peer = &self.peers[index];
-        send_control(
+        let peer = &mut self.peers[index];
+        peer.flow.rx += length as u64;
+        peer.flow.probe = probe;
+        peer.flow.tx += send_control(
             &self.link,
             address,
             ControlPacket::Welcome {
+                echo: probe.serial,
                 version: PROTOCOL_VERSION,
                 nonce,
                 credentials: Credentials {
+                    generation: peer.generation,
                     room: self.room,
                     epoch: self.epoch,
                     resume: peer.resume,
@@ -435,8 +512,14 @@ impl HostState {
     }
 
     fn poll_into(&mut self, now: Instant, batch: &mut Vec<Command>) {
-        for peer in &self.peers {
-            if !peer.disconnected && now.duration_since(peer.last_seen) >= SLOT_RESERVATION {
+        for peer in &mut self.peers {
+            let transport_changed = peer.transport_id != self.link.transport_id(peer.address);
+            if !peer.disconnected && (now.duration_since(peer.last_seen) > CLIENT_TIMEOUT || transport_changed) {
+                peer.disconnected = true;
+                peer.require_baseline();
+                peer.next_input = None;
+                peer.last_input = None;
+                peer.action_to_deliver = None;
                 self.inbox.push(Command::DisconnectBoss { player_id: peer.id });
             }
         }
@@ -444,10 +527,11 @@ impl HostState {
             .retain(|peer| now.duration_since(peer.last_seen) < SLOT_RESERVATION);
 
         let mut buffer = [0u8; MAX_DATAGRAM + 1];
-        for _ in 0..MAX_PACKETS_PER_POLL {
+        for packet_index in 0..MAX_PACKETS_PER_POLL {
             let Some((length, address)) = self.link.recv(&mut buffer) else {
                 break;
             };
+            if packet_index + 1 == MAX_PACKETS_PER_POLL { self.monitor.saturated(now); }
             if length > MAX_DATAGRAM {
                 continue;
             }
@@ -456,7 +540,7 @@ impl HostState {
             };
             match control {
                 ControlPacket::Hello {
-                    version, nonce, resume, invitation, name, skin,
+                    probe, generation, need_baseline, version, nonce, resume, invitation, name, skin,
                 } => {
                     if version != PROTOCOL_VERSION {
                         send_control(
@@ -465,7 +549,7 @@ impl HostState {
                             ControlPacket::RejectVersion { supported: PROTOCOL_VERSION, nonce },
                         );
                     } else if self.invitation == invitation {
-                        self.hello(address, nonce, resume, name, skin, now);
+                        self.hello(probe, generation, need_baseline, length, address, nonce, resume, name, skin, now);
                     } else {
                         send_control(&self.link, address, ControlPacket::RejectJoin { nonce, room_full: false });
                     }
@@ -476,6 +560,7 @@ impl HostState {
                     };
                     let input = Input { move_dir, aim_dir };
                     let peer = &mut self.peers[index];
+                    peer.flow.rx += length as u64;
                     if peer.ready && input.is_finite()
                         && peer.last_input_seq.is_none_or(|previous| newer_sequence(seq, previous))
                     {
@@ -490,13 +575,14 @@ impl HostState {
                         continue;
                     };
                     let peer = &mut self.peers[index];
+                    peer.flow.rx += length as u64;
                     if !peer.ready {
                         continue;
                     }
                     peer.last_seen = now;
                     if let Some((previous, accepted)) = peer.last_result {
                         if id == previous {
-                            self.result(address, id, accepted);
+                            self.result(index, id, accepted);
                             continue;
                         }
                     }
@@ -508,6 +594,7 @@ impl HostState {
                 ControlPacket::ConfirmSnapshot { credentials, sequence, coverage } => {
                     let Some(index) = self.credentials_match(address, credentials) else { continue; };
                     let peer = &mut self.peers[index];
+                    peer.flow.rx += length as u64;
                     if newer_sequence(sequence, self.sequence) {
                         continue;
                     }
@@ -515,6 +602,7 @@ impl HostState {
                         && peer.first_baseline.is_some_and(|base| sequence == base || newer_sequence(sequence, base))
                     {
                         peer.ready = true;
+                        peer.confirmed_generation = Some(peer.generation);
                         self.inbox.push(peer.join());
                     }
                     if peer.ready && self.adaptive_detail {
@@ -528,15 +616,6 @@ impl HostState {
         }
 
         for peer in &mut self.peers {
-            if !peer.disconnected && now.duration_since(peer.last_seen) > CLIENT_TIMEOUT {
-                peer.disconnected = true;
-                peer.require_baseline();
-                peer.next_input = None;
-                peer.last_input = None;
-                peer.action_to_deliver = None;
-                self.inbox.push(Command::DisconnectBoss { player_id: peer.id });
-                continue;
-            }
             if let Some(input) = peer.next_input.take() {
                 self.inbox.push(input.command(peer.id));
             } else if peer.last_input.is_some_and(|last| now.duration_since(last) > INPUT_TIMEOUT) {
@@ -559,6 +638,7 @@ impl HostState {
     }
 
     fn publish(&mut self, frame: &ReplicationFrame<'_>, now: Instant) {
+        self.monitor.tick = Some(frame.simulation_tick);
         if now.duration_since(self.last_snapshot) < SNAPSHOT_INTERVAL
             || !self.peers.iter().any(|peer| !peer.disconnected)
         {
@@ -596,8 +676,9 @@ impl HostState {
         };
         let recipient_count = self.peers.iter().filter(|peer| snapshot_due(peer)).count();
         for peer in self.peers.iter_mut().filter(|peer| !peer.disconnected) {
+            packet[28..36].copy_from_slice(&peer.generation.to_be_bytes());
             if let Some(outcome) = outcome {
-                send_control(&self.link, peer.address, ControlPacket::MatchFinished {
+                peer.flow.tx += send_control(&self.link, peer.address, ControlPacket::MatchFinished {
                     room: self.room, epoch: self.epoch, outcome,
                 });
             }
@@ -612,6 +693,7 @@ impl HostState {
                 #[cfg(feature = "iroh-net")]
                 if let (Link::Iroh(link), Address::Iroh(address)) = (&self.link, peer.address) {
                     peer.last_baseline_sent = Some(now);
+                    peer.flow.tx += (BASELINE_HEADER_LEN + compressed.len()) as u64;
                     link.send_baseline(address, &packet[..BASELINE_HEADER_LEN], compressed);
                     continue;
                 }
@@ -621,9 +703,10 @@ impl HostState {
                 && (2..=MAX_PARITY_DATA_CHUNKS).contains(&count);
             let mut parity = [0; SNAPSHOT_CHUNK_PAYLOAD];
             for (index, bytes) in compressed.chunks(SNAPSHOT_CHUNK_PAYLOAD).enumerate() {
-                packet[28..30].copy_from_slice(&(index as u16).to_be_bytes());
-                packet[30..32].copy_from_slice(&(count as u16).to_be_bytes());
+                packet[36..38].copy_from_slice(&(index as u16).to_be_bytes());
+                packet[38..40].copy_from_slice(&(count as u16).to_be_bytes());
                 packet[HEADER_LEN..HEADER_LEN + bytes.len()].copy_from_slice(bytes);
+                peer.flow.tx += (HEADER_LEN + bytes.len()) as u64;
                 self.link.send(peer.address, &packet[..HEADER_LEN + bytes.len()]);
                 if send_parity {
                     xor_fragment(&mut parity, bytes);
@@ -631,11 +714,11 @@ impl HostState {
             }
             if send_parity {
                 // The index range above count stores the final data chunk length minus one.
-                // Clients with the previous wire reader simply discard this optional datagram.
                 let last_chunk_len = compressed.len() - (count - 1) * SNAPSHOT_CHUNK_PAYLOAD;
                 let parity_index = (count + last_chunk_len - 1) as u16;
-                packet[28..30].copy_from_slice(&parity_index.to_be_bytes());
+                packet[36..38].copy_from_slice(&parity_index.to_be_bytes());
                 packet[HEADER_LEN..].copy_from_slice(&parity);
+                peer.flow.tx += packet.len() as u64;
                 self.link.send(peer.address, &packet);
             }
         }
@@ -649,6 +732,13 @@ struct PendingAction {
 }
 
 struct ClientState {
+    transport_id: Option<u64>,
+    recovering: bool,
+    awaiting_recovery_base: bool,
+    flow: Flow,
+    awaiting_echo: bool,
+    last_welcome: Option<Instant>,
+    monitor: Monitor,
     link: Link,
     host: Address,
     name: String,
@@ -671,7 +761,7 @@ struct ClientState {
     last_snapshot_received: Option<Instant>,
     applied_sequence: Option<u32>,
     confirmed_at: Option<Instant>,
-    interpolation: SnapshotInterpolation,
+    interpolation_ms: u32,
     notice: Option<String>,
     outcome: Option<MatchOutcome>,
     coverage_bits: u16,
@@ -681,31 +771,39 @@ struct ClientState {
 
 impl ClientState {
     fn connected(&self, now: Instant) -> bool {
-        self.player_id.is_some()
+        !self.recovering && self.player_id.is_some()
             && self.last_snapshot_received.is_some_and(|received| now.duration_since(received) < SNAPSHOT_STALE)
     }
 
     fn reset_epoch(&mut self) {
-        self.input_seq = 0;
-        self.pending_input = None;
         self.next_action = 1;
         self.actions.clear();
+        self.outcome = None;
+        self.reset_connection();
+        self.awaiting_recovery_base = false;
+    }
+
+    fn reset_connection(&mut self) {
+        self.recovering = false;
+        self.input_seq = 0;
+        self.pending_input = None;
+        if let Some(action) = self.actions.front_mut() { action.sent = None; }
         self.local_offer = None;
         self.pending_snapshots.clear();
         self.latest_snapshot = None;
         self.last_sequence = None;
         self.last_snapshot_received = None;
+        self.monitor.reset_match();
         self.applied_sequence = None;
         self.confirmed_at = None;
-        self.interpolation = SnapshotInterpolation::default();
-        self.outcome = None;
+        self.interpolation_ms = 0;
         self.coverage_bits = 0;
         self.coverage_span = 0;
     }
 
     fn enqueue_action(&mut self, action: PlayerAction) {
         if self.actions.len() >= MAX_PENDING_ACTIONS {
-            self.notice = Some("Очередь действий заполнена, дождитесь связи с хостом".into());
+            self.monitor.warn(Instant::now(), "Перегрузка · очередь действий заполнена");
             return;
         }
         self.actions.push_back(PendingAction { id: self.next_action, action, sent: None });
@@ -737,14 +835,24 @@ impl ClientState {
     }
 
     fn send_updates(&mut self, now: Instant) {
+        let transport_changed = self.credentials.is_some() && self.transport_id != self.link.transport_id(self.host);
+        if transport_changed || self.last_snapshot_received.is_some_and(|last| now.duration_since(last) >= SNAPSHOT_STALE) {
+            self.recovering = true;
+        }
         let is_connected = self.connected(now);
         let hello_interval = if is_connected { Duration::from_secs(2) } else { Duration::from_millis(500) };
         if now.duration_since(self.last_hello) >= hello_interval {
             self.last_hello = now;
-            send_control(
+            self.flow.probe.serial += 1;
+            self.flow.probe.attempts += u64::from(!is_connected);
+            self.awaiting_echo = true;
+            self.flow.tx += send_control(
                 &self.link,
                 self.host,
                 ControlPacket::Hello {
+                    probe: self.flow.probe,
+                    generation: self.credentials.map(|c| c.generation),
+                    need_baseline: self.recovering,
                     version: PROTOCOL_VERSION,
                     nonce: self.nonce,
                     resume: self.credentials.map(|credentials| credentials.resume),
@@ -756,19 +864,20 @@ impl ClientState {
         }
 
         let Some(credentials) = self.credentials else { return; };
+        if self.recovering { return; }
         if let Some(sequence) = self.applied_sequence {
             if self.confirmed_at.is_none_or(|time| now.duration_since(time) >= Duration::from_millis(500)) {
                 self.confirmed_at = Some(now);
                 let coverage = (self.coverage_span == COVERAGE_WINDOW)
                     .then(|| (self.coverage_bits.count_ones() * 100 / COVERAGE_WINDOW) as u8);
-                send_control(&self.link, self.host, ControlPacket::ConfirmSnapshot { credentials, sequence, coverage });
+                self.flow.tx += send_control(&self.link, self.host, ControlPacket::ConfirmSnapshot { credentials, sequence, coverage });
             }
         }
         if now.duration_since(self.last_input) >= INPUT_INTERVAL {
             self.last_input = now;
             if let Some(input) = self.pending_input.take() {
                 self.input_seq = self.input_seq.wrapping_add(1);
-                send_control(
+                self.flow.tx += send_control(
                     &self.link,
                     self.host,
                     ControlPacket::Input {
@@ -783,7 +892,7 @@ impl ClientState {
         if let Some(action) = self.actions.front_mut() {
             if action.sent.is_none_or(|sent| now.duration_since(sent) >= ACTION_RETRY) {
                 action.sent = Some(now);
-                send_control(
+                self.flow.tx += send_control(
                     &self.link,
                     self.host,
                     ControlPacket::Action { credentials, id: action.id, action: action.action },
@@ -794,7 +903,7 @@ impl ClientState {
 
     fn receive_control(&mut self, control: ControlPacket, now: Instant) {
         match control {
-            ControlPacket::Welcome { version, nonce, credentials, player_id }
+            ControlPacket::Welcome { echo, version, nonce, credentials, player_id }
                 if version == PROTOCOL_VERSION && nonce == self.nonce && valid_boss_id(player_id) =>
             {
                 if let Some(previous) = self.credentials {
@@ -804,6 +913,8 @@ impl ClientState {
                         }
                         self.retired_room = Some(previous.room);
                         self.reset_epoch();
+                    } else if credentials.generation < previous.generation {
+                        return;
                     } else if previous.epoch != credentials.epoch {
                         if !newer_sequence(credentials.epoch, previous.epoch) {
                             return;
@@ -815,9 +926,18 @@ impl ClientState {
                             return;
                         }
                         self.reset_epoch();
+                    } else if previous.generation != credentials.generation {
+                        self.reset_connection();
+                        self.awaiting_recovery_base = true;
                     }
                 }
+                if self.awaiting_echo && echo == self.flow.probe.serial {
+                    self.awaiting_echo = false;
+                    self.flow.probe.sample(now.saturating_duration_since(self.last_hello));
+                }
+                self.last_welcome = Some(now);
                 self.credentials = Some(credentials);
+                self.transport_id = self.link.transport_id(self.host);
                 self.player_id = Some(player_id);
                 self.notice = None;
             }
@@ -829,12 +949,12 @@ impl ClientState {
             ControlPacket::RejectJoin { nonce, room_full } if nonce == self.nonce => {
                 self.notice = Some(if room_full { "В комнате нет свободных мест" } else { "Приглашение не принято хостом" }.into());
             }
-            ControlPacket::Result { room, epoch, id, accepted } => {
-                let current_matches = self.credentials.is_some_and(|c| c.room == room && c.epoch == epoch);
+            ControlPacket::Result { generation, room, epoch, id, accepted } => {
+                let current_matches = self.credentials.is_some_and(|c| c.room == room && c.epoch == epoch && c.generation == generation);
                 if current_matches && self.actions.front().is_some_and(|action| action.id == id) {
                     self.actions.pop_front();
                     if !accepted {
-                        self.notice = Some("Хост отклонил действие".into());
+                        self.monitor.warn(now, "Хост отклонил действие");
                     }
                 }
             }
@@ -850,8 +970,7 @@ impl ClientState {
     fn receive_fragment(&mut self, bytes: &[u8], now: Instant) -> Option<(u32, Vec<u8>)> {
         let credentials = self.credentials?;
         let (header, body) = bytes.split_at_checked(HEADER_LEN)?;
-        if header[4..20] != credentials.room
-            || u32::from_be_bytes(header[20..24].try_into().ok()?) != credentials.epoch
+        if self.recovering || !credentials.matches_snapshot(header)
             || body.is_empty()
             || body.len() > SNAPSHOT_CHUNK_PAYLOAD
         {
@@ -861,8 +980,8 @@ impl ClientState {
         if self.last_sequence.is_some_and(|last| !newer_sequence(sequence, last)) {
             return None;
         }
-        let index = u16::from_be_bytes(header[28..30].try_into().ok()?);
-        let count = u16::from_be_bytes(header[30..32].try_into().ok()?);
+        let index = u16::from_be_bytes(header[36..38].try_into().ok()?);
+        let count = u16::from_be_bytes(header[38..40].try_into().ok()?);
         let index = usize::from(index);
         let count = usize::from(count);
         if !(1..=MAX_SNAPSHOT_BYTES.div_ceil(SNAPSHOT_CHUNK_PAYLOAD)).contains(&count) {
@@ -933,13 +1052,15 @@ impl ClientState {
         self.send_updates(now);
         let mut buffer = [0u8; MAX_DATAGRAM + 1];
         let mut complete = None;
-        for _ in 0..MAX_PACKETS_PER_POLL {
+        for packet_index in 0..MAX_PACKETS_PER_POLL {
             let Some((length, address)) = self.link.recv(&mut buffer) else {
                 break;
             };
+            if packet_index + 1 == MAX_PACKETS_PER_POLL { self.monitor.saturated(now); }
             if address != self.host || length > MAX_DATAGRAM {
                 continue;
             }
+            self.flow.rx += length as u64;
             let bytes = &buffer[..length];
             if bytes.starts_with(&SNAPSHOT_MAGIC) {
                 if let Some((sequence, data)) = self.receive_fragment(bytes, now) {
@@ -948,9 +1069,9 @@ impl ClientState {
                     }
                 }
             } else if let Ok(control) = serde_json::from_slice(bytes) {
-                let old = self.credentials.map(|c| (c.room, c.epoch, c.resume));
+                let old = self.credentials;
                 self.receive_control(control, now);
-                if old != self.credentials.map(|c| (c.room, c.epoch, c.resume)) {
+                if old != self.credentials {
                     complete = None;
                 }
             }
@@ -960,10 +1081,9 @@ impl ClientState {
             for _ in 0..2 {
                 let Some((address, data)) = link.recv_baseline() else { break; };
                 let Some(credentials) = self.credentials else { continue; };
+                if Address::Iroh(address) == self.host { self.flow.rx += data.len() as u64; }
                 let Some((header, payload)) = data.split_at_checked(BASELINE_HEADER_LEN) else { continue; };
-                if Address::Iroh(address) != self.host || !header.starts_with(&SNAPSHOT_MAGIC)
-                    || header[4..20] != credentials.room
-                    || header[20..24] != credentials.epoch.to_be_bytes()
+                if Address::Iroh(address) != self.host || self.recovering || !credentials.matches_snapshot(header)
                 {
                     continue;
                 }
@@ -987,8 +1107,11 @@ impl ClientState {
                     self.coverage_bits = self.coverage_bits.checked_shl(distance).unwrap_or(0) | 1;
                     self.coverage_span = (self.coverage_span + distance.min(COVERAGE_WINDOW)).min(COVERAGE_WINDOW);
                     self.last_sequence = Some(snapshot.sequence);
+                    if std::mem::take(&mut self.awaiting_recovery_base) {
+                        self.monitor.warn(now, "Связь восстановлена");
+                    }
+                    self.monitor.tick = Some(snapshot.simulation_tick);
                     self.last_snapshot_received = Some(now);
-                    self.interpolation.push(&snapshot, now);
                     self.latest_snapshot = Some(snapshot);
                 }
             }
@@ -1043,6 +1166,8 @@ impl UdpDriver {
 
     fn new_host(link: Link, invitation: Option<Capability>, invite_code: Option<String>) -> io::Result<Self> {
         Ok(Self { mode: SessionMode::Host(Box::new(HostState {
+            last_generation: 0,
+            monitor: Monitor::default(),
             link,
             room: new_capability()?,
             epoch: 1,
@@ -1087,13 +1212,17 @@ impl UdpDriver {
     fn new_client(link: Link, host: Address, invitation: Option<Capability>, name: String, skin: u8) -> io::Result<Self> {
         let now = Instant::now();
         Ok(Self { mode: SessionMode::Client(Box::new(ClientState {
+            transport_id: None,
+            recovering: false, awaiting_recovery_base: false,
+            flow: Flow::default(), awaiting_echo: false, last_welcome: None,
+            monitor: Monitor::default(),
             link, host, name: name.chars().take(32).collect(), skin: skin % 5,
             nonce: new_capability()?, invitation, credentials: None, retired_room: None, player_id: None,
             last_hello: now - Duration::from_secs(2), last_input: now, pending_input: None, input_seq: 0,
             next_action: 1, actions: VecDeque::new(), local_offer: None, pending_snapshots: HashMap::new(),
             latest_snapshot: None, last_sequence: None, last_snapshot_received: None,
             applied_sequence: None, confirmed_at: None,
-            interpolation: SnapshotInterpolation::default(), notice: None, outcome: None,
+            interpolation_ms: 0, notice: None, outcome: None,
             coverage_bits: 0, coverage_span: 0, decoder: None,
         })) })
     }
@@ -1115,6 +1244,37 @@ impl UdpDriver {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GuestUpdate {
+    Unchanged,
+    Baseline,
+    Snapshot,
+}
+
+impl UdpDriver {
+    /// Apply the accepted sample before acknowledging it and before building the window's camera.
+    pub(crate) fn present_guest(&mut self, view: &mut ClientProjection, now: Instant) -> GuestUpdate {
+        let SessionMode::Client(client) = &mut self.mode else { return GuestUpdate::Unchanged; };
+        let baseline = client.applied_sequence.is_none();
+        if baseline && view.ready() {
+            *view = ClientProjection::default();
+        }
+        if let Some(snapshot) = client.latest_snapshot.take() {
+            let (Some(id), Some(received)) = (client.player_id, client.last_snapshot_received) else { return GuestUpdate::Unchanged; };
+            let sequence = snapshot.sequence;
+            if view.accept_at(snapshot, id, received, now) {
+                let boss = &view.bosses[0];
+                client.local_offer = boss.level_up_options.as_ref().map(|_| boss.perk_offer_id);
+                client.applied_sequence = Some(sequence);
+                client.interpolation_ms = view.window_ms();
+                return if baseline { GuestUpdate::Baseline } else { GuestUpdate::Snapshot };
+            }
+        }
+        view.advance(now);
+        GuestUpdate::Unchanged
+    }
+}
+
 impl super::driver::NetworkDriver for UdpDriver {
     fn send_command(&mut self, command: Command) {
         match &mut self.mode {
@@ -1131,6 +1291,7 @@ impl super::driver::NetworkDriver for UdpDriver {
             SessionMode::Host(host) => host.poll_into(Instant::now(), batch),
             SessionMode::Client(client) => client.poll(Instant::now()),
         }
+        self.record_diagnostics(Instant::now());
     }
 
     fn is_network_client(&self) -> bool { matches!(self.mode, SessionMode::Client(_)) }
@@ -1146,6 +1307,7 @@ impl super::driver::NetworkDriver for UdpDriver {
         if let SessionMode::Client(client) = &self.mode { client.player_id } else { None }
     }
 
+    #[cfg(test)]
     fn take_snapshot(&mut self) -> Option<WorldSnapshot> {
         let SessionMode::Client(client) = &mut self.mode else { return None; };
         let snapshot = client.latest_snapshot.take()?;
@@ -1154,6 +1316,7 @@ impl super::driver::NetworkDriver for UdpDriver {
         Some(snapshot)
     }
 
+    #[cfg(test)]
     fn confirm_snapshot(&mut self, sequence: u32) {
         if let SessionMode::Client(client) = &mut self.mode {
             if client.last_sequence == Some(sequence) {
@@ -1165,12 +1328,6 @@ impl super::driver::NetworkDriver for UdpDriver {
     fn publish_snapshot(&mut self, frame: &ReplicationFrame<'_>) {
         if let SessionMode::Host(host) = &mut self.mode {
             host.publish(frame, Instant::now());
-        }
-    }
-
-    fn advance_presentation(&mut self, world: &mut World) {
-        if let SessionMode::Client(client) = &mut self.mode {
-            client.interpolation.apply(world, Instant::now());
         }
     }
 
@@ -1201,17 +1358,19 @@ impl super::driver::NetworkDriver for UdpDriver {
         if let SessionMode::Host(host) = &mut self.mode {
             host.epoch = host.epoch.wrapping_add(1);
             host.sequence = 0;
+            host.monitor.reset_match();
             host.last_snapshot = Instant::now() - SNAPSHOT_INTERVAL;
             for peer in &mut host.peers {
                 peer.reset_input_and_actions();
                 peer.require_baseline();
                 if !peer.disconnected {
-                    send_control(
+                    peer.flow.tx += send_control(
                         &host.link, peer.address,
                         ControlPacket::Welcome {
+                            echo: 0,
                             version: PROTOCOL_VERSION,
                             nonce: peer.nonce,
-                            credentials: Credentials { room: host.room, epoch: host.epoch, resume: peer.resume },
+                            credentials: Credentials { generation: peer.generation, room: host.room, epoch: host.epoch, resume: peer.resume },
                             player_id: peer.id,
                         },
                     );
@@ -1222,15 +1381,19 @@ impl super::driver::NetworkDriver for UdpDriver {
 
     fn finish_remote_action(&mut self, player_id: PlayerId, action_id: u64, accepted: bool) {
         if let SessionMode::Host(host) = &mut self.mode {
-            if let Some(peer) = host.peers.iter_mut().find(|peer| peer.id == player_id && peer.in_flight == Some(action_id)) {
+            if let Some(index) = host.peers.iter().position(|peer| peer.id == player_id && peer.in_flight == Some(action_id)) {
+                let peer = &mut host.peers[index];
                 peer.in_flight = None;
                 peer.last_result = Some((action_id, accepted));
-                let address = peer.address;
-                host.result(address, action_id, accepted);
+                host.result(index, action_id, accepted);
             }
         }
     }
 }
+
+#[cfg(test)]
+#[path = "reconnect_tests.rs"]
+mod reconnect_tests;
 
 #[cfg(test)]
 #[path = "acceptance.rs"]
@@ -1241,7 +1404,7 @@ mod tests {
     use super::*;
     use crate::network::driver::NetworkDriver;
 
-    fn pair(overrides: impl FnOnce(&mut UdpDriver)) -> (UdpDriver, UdpDriver, PlayerId, World) {
+    pub(super) fn pair(overrides: impl FnOnce(&mut UdpDriver)) -> (UdpDriver, UdpDriver, PlayerId, World) {
         let mut host = UdpDriver::host("127.0.0.1:0").unwrap();
         overrides(&mut host);
         let mut client = UdpDriver::client(host.host_local_addr().unwrap(), "Guest".into(), 0).unwrap();
@@ -1270,11 +1433,15 @@ mod tests {
 
     #[test]
     fn lan_late_join_respects_boss_capacity_and_host_role() {
+        use crate::render::main_menu::{GameRole, PlayerSettings};
+
+        // Choosing another role in the menu creates another room.
         for boss_host in [false, true] {
             let mut host = UdpDriver::host("127.0.0.1:0").unwrap();
             if boss_host { host.reserve_primary_boss(); }
             let mut world = World::new();
-            world.bosses[0].human_controlled = boss_host;
+            let role = if boss_host { GameRole::Boss } else { GameRole::Director };
+            crate::apply_player_profile(&mut world, &PlayerSettings::default(), role);
             world.bosses[0].boss_health.current = 713.0;
             world.bosses[0].boss_inventory.current_xp = 19.0;
             world.simulation_tick = 40;
@@ -1288,7 +1455,31 @@ mod tests {
                 .map(|index| UdpDriver::client(address, format!("Guest {index}"), 0).unwrap())
                 .collect();
             let start = Instant::now();
+            for client in &mut clients {
+                let SessionMode::Client(guest) = &mut client.mode else { unreachable!() };
+                guest.poll(start);
+                for command in host.poll_commands() {
+                    crate::execute_command(&mut world, command);
+                }
+            }
+            // An existing room must not give slot 1 to its host while guests are attached.
+            host.reserve_primary_boss();
             let SessionMode::Host(server) = &mut host.mode else { unreachable!() };
+            assert_eq!(server.primary_reserved, boss_host);
+            for (index, client) in clients.iter_mut().enumerate() {
+                let SessionMode::Client(guest) = &mut client.mode else { unreachable!() };
+                guest.poll(start);
+                if index == guests {
+                    assert_eq!(guest.player_id, None);
+                    assert_eq!(guest.notice.as_deref(), Some("В комнате нет свободных мест"));
+                } else {
+                    let slot = PRIMARY_BOSS_ID + u8::from(boss_host) + index as PlayerId;
+                    assert_eq!(guest.player_id, Some(slot));
+                    assert!(!guest.connected(start), "slot {slot}: waiting for baseline");
+                    assert!(!world.boss_by_id(slot).unwrap().human_controlled, "slot {slot}: AI owns control");
+                }
+            }
+            assert_eq!(world.bosses[0].human_controlled, boss_host);
             let mut assigned = 0;
             let mut refused = 0;
             for elapsed_ms in (0..=1000).step_by(10) {
@@ -1325,11 +1516,319 @@ mod tests {
             let expected_ids: Vec<_> = (PRIMARY_BOSS_ID + u8::from(boss_host)..=MAX_BOSSES as PlayerId).collect();
             assert_eq!(assigned_ids, expected_ids);
             assert!(world.bosses.iter().all(|boss| boss.human_controlled));
+            for (slot, client) in expected_ids.into_iter().zip(&clients) {
+                let SessionMode::Client(guest) = &client.mode else { unreachable!() };
+                assert_eq!(guest.player_id, Some(slot));
+                assert!(guest.last_snapshot_received.is_some(), "slot {slot}: guest received the baseline");
+                assert_eq!(world.boss_by_id(slot).unwrap().boss_name, guest.name, "slot {slot}: guest owns control");
+            }
             assert_eq!(world.bosses[0].id, PRIMARY_BOSS_ID);
             assert_eq!(world.bosses[0].boss_health.current, 713.0);
             assert_eq!(world.bosses[0].boss_inventory.current_xp, 19.0);
             assert!((world.structures[0].health.max / full_health - MAX_BOSSES as f32).abs() < 1e-5);
         }
+    }
+
+    #[test]
+    fn lan_slot_reservation_reentry_and_host_loss() {
+        let (mut host, mut client, slot, mut world) = pair(UdpDriver::reserve_primary_boss);
+        let address = host.host_local_addr().unwrap();
+        let SessionMode::Host(server) = &mut host.mode else { unreachable!() };
+        let SessionMode::Client(guest) = &mut client.mode else { unreachable!() };
+        let apply = |world: &mut World, commands: Vec<Command>| {
+            for command in commands {
+                crate::execute_command(world, command);
+            }
+        };
+        assert_eq!(slot, 2);
+        assert_eq!(guest.player_id, Some(slot));
+        assert!(guest.connected(Instant::now()) && world.boss_by_id(slot).unwrap().human_controlled);
+        let original_resume = guest.credentials.unwrap().resume;
+        let boss = world.boss_by_id_mut(slot).unwrap();
+        boss.boss_health.current = 400.0;
+        boss.input_move_dir = macroquad::prelude::Vec2::X;
+        boss.input_dash_pressed = true;
+
+        let last_seen = server.peers[0].last_seen;
+        let timeout = last_seen + CLIENT_TIMEOUT + Duration::from_millis(1);
+        apply(&mut world, server.poll(timeout));
+        let peer = &server.peers[0];
+        assert_eq!(peer.id, slot, "slot remains reserved during the outage");
+        assert!(peer.disconnected && !peer.ready);
+        assert_eq!(guest.player_id, Some(slot));
+        assert!(!guest.connected(timeout), "guest is waiting to recover");
+        let boss = world.boss_by_id(slot).unwrap();
+        assert!(!boss.human_controlled, "AI takes over the reserved Boss");
+        assert_eq!(boss.input_move_dir, macroquad::prelude::Vec2::ZERO);
+        assert!(!boss.input_dash_pressed);
+
+        let resume_at = timeout + Duration::from_secs(1);
+        guest.poll(resume_at);
+        apply(&mut world, server.poll(resume_at));
+        guest.poll(resume_at);
+        assert_eq!(server.peers[0].id, slot);
+        assert!(!server.peers[0].disconnected && !server.peers[0].ready);
+        assert_eq!(guest.player_id, Some(slot));
+        assert_eq!(guest.credentials.unwrap().resume, original_resume);
+        assert!(!guest.connected(resume_at), "Welcome alone does not recover the guest");
+        assert!(!world.boss_by_id(slot).unwrap().human_controlled, "AI controls the Boss while the guest waits for the baseline");
+
+        server.publish(&world.replication_frame(), resume_at);
+        guest.poll(resume_at);
+        assert!(guest.connected(resume_at) && !server.peers[0].ready);
+        assert!(!world.boss_by_id(slot).unwrap().human_controlled, "AI retains control until confirmation");
+        let baseline = client.take_snapshot().expect("fresh baseline");
+        let restored = baseline.bosses.iter().find(|boss| boss.id == slot).unwrap();
+        assert_eq!(restored.health.current, 400.0);
+        client.confirm_snapshot(baseline.sequence);
+        let confirmed_at = resume_at + Duration::from_millis(500);
+        let SessionMode::Client(guest) = &mut client.mode else { unreachable!() };
+        guest.poll(confirmed_at);
+        apply(&mut world, server.poll(confirmed_at));
+        assert_eq!(guest.player_id, Some(slot));
+        assert!(guest.connected(confirmed_at) && server.peers[0].ready);
+        assert!(world.boss_by_id(slot).unwrap().human_controlled, "the returning guest controls slot 2");
+
+        let release_at = server.peers[0].last_seen + SLOT_RESERVATION;
+        apply(&mut world, server.poll(release_at - Duration::from_millis(1)));
+        assert_eq!(server.peers[0].id, slot, "reservation lasts until the deadline");
+        assert!(server.peers[0].disconnected);
+        assert!(!world.boss_by_id(slot).unwrap().human_controlled);
+        assert_eq!(guest.player_id, Some(slot));
+        client.record_diagnostics(release_at);
+        assert!(client.network_label().contains("Связь с хостом потеряна"));
+
+        let mut replacement = UdpDriver::client(address, "Replacement".into(), 0).unwrap();
+        let SessionMode::Client(new_guest) = &mut replacement.mode else { unreachable!() };
+        new_guest.poll(release_at);
+        apply(&mut world, server.poll(release_at));
+        new_guest.poll(release_at);
+        assert_eq!(server.peers.len(), 1);
+        assert_eq!(server.peers[0].id, slot);
+        assert_eq!(new_guest.player_id, Some(slot));
+        assert_ne!(new_guest.credentials.unwrap().resume, original_resume);
+        assert!(!new_guest.connected(release_at));
+        let boss = world.boss_by_id(slot).unwrap();
+        assert!(!boss.human_controlled, "AI retains the reused Boss while the new guest waits");
+        assert_eq!(boss.boss_health.current, 400.0);
+
+        server.publish(&world.replication_frame(), release_at);
+        new_guest.poll(release_at);
+        let baseline = replacement.take_snapshot().expect("replacement baseline");
+        replacement.confirm_snapshot(baseline.sequence);
+        let SessionMode::Client(new_guest) = &mut replacement.mode else { unreachable!() };
+        new_guest.poll(release_at + Duration::from_millis(1));
+        apply(&mut world, server.poll(release_at + Duration::from_millis(1)));
+        assert!(new_guest.connected(release_at));
+        let boss = world.boss_by_id(slot).unwrap();
+        assert!(boss.human_controlled && boss.boss_name == "Replacement", "replacement owns slot 2");
+
+        // Closing the room leaves the last rendered state and no authoritative owner.
+        drop(host);
+        let outage_at = release_at + SNAPSHOT_STALE;
+        new_guest.poll(outage_at);
+        assert!(!new_guest.connected(outage_at));
+        replacement.record_diagnostics(outage_at);
+        assert!(replacement.network_label().contains("Нет свежего снимка"));
+        let lost_at = release_at + CLIENT_TIMEOUT;
+        let SessionMode::Client(new_guest) = &mut replacement.mode else { unreachable!() };
+        new_guest.poll(lost_at);
+        replacement.record_diagnostics(lost_at);
+        assert_eq!(replacement.assigned_player_id(), Some(slot), "only the last known assignment remains");
+        assert!(replacement.is_network_client(), "guest never assumes authority");
+        assert!(replacement.take_snapshot().is_none());
+        assert!(replacement.authoritative_match_outcome().is_none());
+        assert!(replacement.network_label().contains("Связь с хостом потеряна"));
+    }
+
+    #[test]
+    fn lan_rejects_v3_before_assigning_a_slot() {
+        let mut host = UdpDriver::host("127.0.0.1:0").unwrap();
+        let mut guest = UdpDriver::client(host.host_local_addr().unwrap(), "Old guest".into(), 0).unwrap();
+        let SessionMode::Client(client) = &mut guest.mode else { unreachable!() };
+        send_control(&client.link, client.host, ControlPacket::Hello {
+            version: 3,
+            probe: Probe::default(),
+            generation: None,
+            need_baseline: false,
+            nonce: client.nonce,
+            resume: None,
+            invitation: None,
+            name: client.name.clone(),
+            skin: client.skin,
+        });
+        let now = Instant::now();
+        let SessionMode::Host(server) = &mut host.mode else { unreachable!() };
+        assert!(server.poll(now).is_empty());
+        assert!(server.peers.is_empty());
+        let mut bytes = [0; MAX_DATAGRAM];
+        let (len, address) = client.link.recv(&mut bytes).expect("version rejection");
+        assert!(address == client.host);
+        assert!(matches!(
+            serde_json::from_slice(&bytes[..len]),
+            Ok(ControlPacket::RejectVersion { supported: 4, nonce }) if nonce == client.nonce
+        ));
+        assert_eq!(client.player_id, None);
+    }
+
+    #[test]
+    fn lan_new_epoch_replaces_projection_before_drawing_reused_ids() {
+        use crate::ecs::world::MobEntity;
+        use macroquad::prelude::{Vec2, WHITE};
+
+        let (mut host, mut client, slot, mut world) = pair(|host| host.reserve_primary_boss());
+        let mut view = ClientProjection::default();
+        let start = Instant::now() + SNAPSHOT_INTERVAL;
+        let project = |host: &mut UdpDriver, client: &mut UdpDriver, world: &World, view: &mut ClientProjection, now| {
+            let SessionMode::Host(server) = &mut host.mode else { unreachable!() };
+            let SessionMode::Client(guest) = &mut client.mode else { unreachable!() };
+            server.publish(&world.replication_frame(), now);
+            guest.poll(now);
+            client.present_guest(view, now)
+        };
+        let origin = Vec2::new(1000.0, 1000.0);
+        world.simulation_tick = 2;
+        world.boss_by_id_mut(slot).unwrap().boss_pos = origin;
+        world.mobs.push(MobEntity::new_test(77, origin, 1));
+        project(&mut host, &mut client, &world, &mut view, start);
+        world.boss_by_id_mut(slot).unwrap().boss_pos.x += 60.0;
+        world.mobs[0].pos.x += 60.0;
+        world.simulation_tick += 2;
+        project(&mut host, &mut client, &world, &mut view, start + SNAPSHOT_INTERVAL);
+        assert_eq!(view.bosses[0].boss_pos, origin);
+        assert_eq!(view.window_ms(), 100);
+        view.bosses[0].waypoints.push_back(origin);
+        view.effects.add_floating_text(origin, "old".into(), WHITE, 1.0);
+
+        host.begin_match();
+        let now = start + 2 * SNAPSHOT_INTERVAL;
+        let SessionMode::Client(guest) = &mut client.mode else { unreachable!() };
+        guest.poll(now);
+        assert_eq!(client.present_guest(&mut view, now), GuestUpdate::Unchanged);
+        assert!(!view.ready());
+        assert!(view.mobs.is_empty());
+
+        // Even at the same tick and within smoothing distance, this is a fresh baseline.
+        let destination = origin + Vec2::X * 80.0;
+        world.boss_by_id_mut(slot).unwrap().boss_pos = destination;
+        world.mobs[0].pos = destination;
+        assert_eq!(project(&mut host, &mut client, &world, &mut view, now), GuestUpdate::Baseline);
+        assert_eq!(view.window_ms(), 0);
+        assert_eq!((view.bosses[0].id, view.bosses[0].boss_pos), (slot, destination));
+        assert_eq!((view.mobs[0].id, view.mobs[0].pos), (77, destination));
+        assert!(view.bosses[0].waypoints.is_empty());
+        assert!(view.render_frame().effects.floating_texts.is_empty());
+        assert!(view.spatial_grid.covers_slice(&view.mobs, |m| m.pos));
+        let SessionMode::Client(guest) = &client.mode else { unreachable!() };
+        assert_eq!(guest.applied_sequence, Some(1));
+    }
+
+    #[test]
+    fn lan_v1_projects_equipment_and_accepts_the_displayed_perk_choice() {
+        use crate::ecs::components::inventory::{PassiveSlot, PassiveType, PerkChoice, WeaponType};
+
+        let (mut host, mut guest, slot, mut world) = pair(|_| {});
+        let player = world.boss_by_id_mut(slot).unwrap();
+        player.boss_health.current = 713.0;
+        player.boss_dash_cooldown = 0.75;
+        player.pending_level_ups = 2;
+        player.pending_relic_choices = 1;
+        player.perk_offer_id = 300;
+        let choices = vec![
+            PerkChoice::UpgradeWeapon(WeaponType::WindBlade),
+            PerkChoice::UpgradePassive(PassiveType::PrismaticFocus),
+        ];
+        player.level_up_options = Some(choices.clone());
+        let inventory = &mut player.boss_inventory;
+        inventory.level = 9;
+        inventory.current_xp = 11.0;
+        inventory.xp_to_next_level = 90.0;
+        inventory.astral_cloak_charges = 2;
+        inventory.weapons.push(crate::content::weapons::get_weapon_def(WeaponType::BladeSquall).initial_slot());
+        let weapon = &mut inventory.weapons[1];
+        weapon.damage = 77.0;
+        weapon.base_cooldown = 1.5;
+        weapon.cooldown_timer = 0.25;
+        weapon.limit_break_level = 4;
+        weapon.bonus_projectiles = 2;
+        inventory.passives.push(PassiveSlot { kind: PassiveType::PrismaticFocus, level: 2 });
+
+        let now = Instant::now() + SNAPSHOT_INTERVAL;
+        let SessionMode::Host(server) = &mut host.mode else { unreachable!() };
+        let SessionMode::Client(client) = &mut guest.mode else { unreachable!() };
+        server.publish(&world.replication_frame(), now);
+        client.poll(now);
+        let snapshot = guest.take_snapshot().expect("replicated V1 update");
+        let mut view = ClientProjection::default();
+        view.accept(snapshot, slot, now);
+        let player = &view.bosses[0];
+        assert_eq!((player.id, player.boss_health.current, player.boss_dash_cooldown), (slot, 713.0, 0.75));
+        assert_eq!((player.pending_level_ups, player.pending_relic_choices, player.perk_offer_id), (2, 1, 300));
+        assert_eq!(player.level_up_options.as_ref(), Some(&choices));
+        let inventory = &player.boss_inventory;
+        assert_eq!((inventory.level, inventory.current_xp, inventory.xp_to_next_level, inventory.astral_cloak_charges), (9, 11.0, 90.0, 2));
+        let weapon = &inventory.weapons[1];
+        assert_eq!((weapon.kind, weapon.is_evolved, weapon.damage, weapon.base_cooldown, weapon.cooldown_timer, weapon.limit_break_level, weapon.bonus_projectiles),
+                   (WeaponType::BladeSquall, true, 77.0, 1.5, 0.25, 4, 2));
+        assert_eq!(inventory.get_passive_level(PassiveType::PrismaticFocus), 2);
+
+        guest.send_command(Command::SelectPerk { player_id: slot, choice_index: 1 });
+        let SessionMode::Client(client) = &mut guest.mode else { unreachable!() };
+        client.poll(now);
+        let mut paused = false;
+        crate::apply_pending_frame_commands(&mut world, &mut host, &mut paused, &mut Vec::new());
+        let player = world.boss_by_id(slot).unwrap();
+        assert_eq!(player.boss_inventory.get_passive_level(PassiveType::PrismaticFocus), 3);
+        assert_eq!((player.pending_level_ups, player.pending_relic_choices), (2, 0));
+    }
+
+    #[test]
+    fn invalid_snapshot_preserves_guest_state_until_the_next_valid_update() {
+        use macroquad::prelude::Vec2;
+
+        let (mut host, mut client, slot, mut world) = pair(|_| {});
+        let (SessionMode::Host(server), SessionMode::Client(guest)) = (&mut host.mode, &mut client.mode)
+        else { unreachable!() };
+        let slot_pos = world.bosses[0].boss_pos;
+        let valid_at = Instant::now() + SNAPSHOT_INTERVAL;
+        let mob = crate::ecs::world::MobEntity::new_test(55, slot_pos + Vec2::X * 40.0, 1);
+        world.mobs.push(mob.clone());
+        world.simulation_tick = 20;
+        server.publish(&world.replication_frame(), valid_at);
+        guest.poll(valid_at);
+        let first_sequence = guest.last_sequence.unwrap();
+        let mut view = ClientProjection::default();
+        assert!(view.accept(guest.latest_snapshot.take().unwrap(), slot, valid_at));
+        guest.applied_sequence = Some(first_sequence);
+        assert_eq!(view.mobs.len(), 1);
+
+        // A complete packet with a duplicate entity ID must not refresh the replica.
+        world.mobs.push(mob);
+        world.simulation_tick = 21;
+        let invalid_at = valid_at + SNAPSHOT_INTERVAL;
+        server.publish(&world.replication_frame(), invalid_at);
+        guest.poll(invalid_at);
+        assert!(guest.latest_snapshot.is_none());
+        assert_eq!(guest.last_sequence, Some(first_sequence));
+        assert_eq!(guest.applied_sequence, Some(first_sequence));
+        assert_eq!(guest.last_snapshot_received, Some(valid_at));
+        assert_eq!(guest.monitor.tick, Some(20));
+        view.advance(invalid_at);
+        assert_eq!(view.simulation_tick, 20);
+        assert_eq!(view.mobs.len(), 1);
+
+        world.mobs.pop();
+        world.mobs[0].pos += Vec2::X * 20.0;
+        world.simulation_tick = 22;
+        let recovered_at = invalid_at + SNAPSHOT_INTERVAL;
+        server.publish(&world.replication_frame(), recovered_at);
+        guest.poll(recovered_at);
+        let snapshot = guest.latest_snapshot.take().expect("next valid update");
+        assert_eq!(snapshot.sequence, first_sequence + 2);
+        assert!(view.accept(snapshot, slot, recovered_at));
+        view.advance(recovered_at + SNAPSHOT_INTERVAL);
+        assert_eq!(view.simulation_tick, 22);
+        assert_eq!(view.mobs[0].pos, world.mobs[0].pos);
     }
 
     #[test]
@@ -1340,18 +1839,18 @@ mod tests {
 
         let mut decoder = SnapshotDecoder::default();
         let oversized = vec![b'A'; MAX_DECOMPRESSED_SNAPSHOT_BYTES + 4096];
-        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
+        let mut encoder = ZlibEncoder::new(b"AVSS\x00\x01".to_vec(), Compression::fast());
         encoder.write_all(&oversized).unwrap();
         assert!(decoder.decode(&encoder.finish().unwrap()).is_none());
 
         let mut snapshot = WorldSnapshot::from_frame(&World::new().replication_frame(), 23);
-        let mut old_encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
-        postcard::to_io(&snapshot, &mut old_encoder).unwrap();
-        assert_eq!(decoder.decode(&old_encoder.finish().unwrap()).unwrap().sequence, 23);
+        let mut unversioned = ZlibEncoder::new(Vec::new(), Compression::fast());
+        postcard::to_io(&snapshot, &mut unversioned).unwrap();
+        assert!(decoder.decode(&unversioned.finish().unwrap()).is_none());
         let mut encoder = SnapshotEncoder::default();
         let compressed = encoder.encode(&snapshot).unwrap();
         let mut raw = Vec::new();
-        flate2::read::ZlibDecoder::new(compressed).read_to_end(&mut raw).unwrap();
+        flate2::read::ZlibDecoder::new(&compressed[6..]).read_to_end(&mut raw).unwrap();
         assert_eq!(postcard::from_bytes::<WorldSnapshot>(&raw).unwrap().sequence, 23);
         assert!(decoder.decode(&compressed[..compressed.len() - 1]).is_none());
         assert_eq!(decoder.decode(compressed).unwrap().sequence, 23);
@@ -1389,37 +1888,6 @@ mod tests {
         assert!(matches!(server.poll(t + ACTION_RETRY * 5).as_slice(), [
             Command::RemoteAction { player_id: 2, action_id: 2, action: PlayerAction::Pause { paused: false } }
         ]));
-    }
-
-    #[test]
-    fn lan_dash_is_accepted_between_ticks_and_applied_once_on_the_next_tick() {
-        let (mut host, mut client, id, mut world) = pair(|_| {});
-        assert_eq!(id, 1);
-        assert!(world.bosses[0].human_controlled);
-        world.is_headless = true;
-        world.simulation_tick = 40;
-        world.game_time = crate::core::time::ticks_to_seconds(40);
-        let start = world.bosses[0].boss_pos;
-        let mut paused = false;
-        client.send_command(Command::BossInput {
-            player_id: id, move_dir: NetVec2 { x: 1.0, y: 0.0 }, aim_dir: ZERO, dash_pressed: true,
-        });
-        let SessionMode::Client(guest) = &mut client.mode else { panic!("expected guest"); };
-        guest.last_input = Instant::now() - INPUT_INTERVAL;
-        client.poll_commands();
-        crate::apply_pending_frame_commands(&mut world, &mut host, &mut paused, &mut Vec::new());
-        assert_eq!(world.simulation_tick, 40);
-        assert_eq!(world.bosses[0].boss_pos, start);
-        assert!(world.bosses[0].input_dash_pressed);
-        client.poll_commands();
-        let SessionMode::Client(guest) = &client.mode else { panic!("expected guest"); };
-        assert!(guest.actions.is_empty(), "host acknowledges acceptance before physics");
-
-        use crate::ecs::systems::tick::step_match;
-        assert_eq!(step_match(&mut world, None, |_| {}).unwrap().dashes, 1);
-        assert_eq!(world.simulation_tick, 41);
-        assert!(world.bosses[0].boss_pos.x > start.x);
-        assert_eq!(step_match(&mut world, None, |_| {}).unwrap().dashes, 0);
     }
 
     #[test]
@@ -1492,6 +1960,7 @@ mod tests {
             packet.extend_from_slice(&credentials.room);
             packet.extend_from_slice(&credentials.epoch.to_be_bytes());
             packet.extend_from_slice(&sequence.to_be_bytes());
+            packet.extend_from_slice(&credentials.generation.to_be_bytes());
             packet.extend_from_slice(&index.to_be_bytes());
             packet.extend_from_slice(&3u16.to_be_bytes());
             packet.extend_from_slice(payload);
@@ -1533,6 +2002,7 @@ mod tests {
             bytes.extend_from_slice(&credentials.room);
             bytes.extend_from_slice(&credentials.epoch.to_be_bytes());
             bytes.extend_from_slice(&sequence.to_be_bytes());
+            bytes.extend_from_slice(&credentials.generation.to_be_bytes());
             bytes.extend_from_slice(&(index as u16).to_be_bytes());
             bytes.extend_from_slice(&(parts.len() as u16).to_be_bytes());
             bytes.extend_from_slice(body);
@@ -1577,7 +2047,7 @@ mod tests {
         let host = UdpDriver::host_iroh().unwrap();
         let invite = host.invitation_code().unwrap();
         let client = UdpDriver::client_iroh(invite, "Guest".into(), 0).unwrap();
-        wait_for_iroh_match(host, client, false, Duration::from_secs(20));
+        wait_for_iroh_match(host, client, None, Duration::from_secs(20));
     }
 
     #[cfg(feature = "iroh-net")]
@@ -1586,11 +2056,11 @@ mod tests {
         let token = [1; 16];
         let host = UdpDriver::new_host(Link::Iroh(host_link), Some(token), None).unwrap();
         let client = UdpDriver::new_client(Link::Iroh(client_link), Address::Iroh(host_id), Some(token), "Guest".into(), 0).unwrap();
-        wait_for_iroh_match(host, client, relay_only, timeout);
+        wait_for_iroh_match(host, client, Some(if relay_only { "relay" } else { "direct" }), timeout);
     }
 
     #[cfg(feature = "iroh-net")]
-    fn wait_for_iroh_match(mut host: UdpDriver, mut client: UdpDriver, relay_only: bool, timeout: Duration) {
+    fn wait_for_iroh_match(mut host: UdpDriver, mut client: UdpDriver, expected_route: Option<&str>, timeout: Duration) {
         let world = World::new();
         let start = Instant::now();
         let mut prepared = false;
@@ -1614,7 +2084,7 @@ mod tests {
                 client.confirm_snapshot(snapshot.sequence);
                 let baseline = *baseline_sequence.get_or_insert(snapshot.sequence);
                 if ready && newer_sequence(snapshot.sequence, baseline) {
-                    if !relay_only || client.connection_notice().is_some_and(|state| state.contains("relay")) {
+                    if expected_route.is_none_or(|route| client.network_label().contains(route) && host.network_label().contains(route)) {
                         return;
                     }
                 }

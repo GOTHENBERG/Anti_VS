@@ -28,6 +28,8 @@ pub(crate) mod audit_matrix;
 pub(crate) mod audit_timing;
 #[cfg(feature = "allocation-profile")]
 pub(crate) mod audit_training;
+#[cfg(feature = "allocation-profile")]
+pub(crate) mod live_matrix;
 
 #[derive(Clone, Copy)]
 enum MobLayout {
@@ -768,7 +770,7 @@ mod gpu_profile {
         active: bool,
     }
 
-    fn gl_string(name: u32) -> String {
+    pub(super) fn gl_string(name: u32) -> String {
         // The string belongs to the current context. Copy it before returning.
         let value = unsafe { glGetString(name) };
         if value.is_null() {
@@ -909,6 +911,7 @@ pub async fn run_live_frame_profile(fonts: &GameFonts, textures: &GameTextures) 
             240,
         );
         let mut clock = GameClock::from_world(&world);
+        let mut hud = crate::render::ui::DirectorHudCache::default();
         let cam_pos = world.bosses[0].boss_pos;
 
         let mut sim_samples = Vec::new();
@@ -976,7 +979,7 @@ pub async fn run_live_frame_profile(fonts: &GameFonts, textures: &GameTextures) 
             let world_submit = world_submit_started.elapsed();
             let t_ui0 = Instant::now();
             if show_hud {
-                render_director_ui(&frame_view, &clock, fonts, cam_pos, cam_zoom, textures, true, "Profile Track", show_minimap);
+                render_director_ui(&frame_view, &clock, fonts, cam_pos, cam_zoom, textures, true, "Profile Track", show_minimap, &mut hud);
             }
             let d_ui = t_ui0.elapsed();
 

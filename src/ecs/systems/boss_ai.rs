@@ -351,45 +351,7 @@ fn get_weapon_index(kind: WeaponType) -> usize {
 }
 
 fn get_passive_index(kind: PassiveType) -> usize {
-    match kind {
-        PassiveType::SpeedGloves => 0,
-        PassiveType::GiantHeart => 1,
-        PassiveType::CooldownTome => 2,
-        PassiveType::LightArmor => 3,
-        PassiveType::FrostRing => 4,
-        PassiveType::CorrosiveFlask => 5,
-        PassiveType::CrimsonHeartstone => 6,
-        PassiveType::EagleScope => 7,
-        PassiveType::ChronoHourglass => 8,
-        PassiveType::MagnetSphere => 9,
-        PassiveType::TeslaCoil => 10,
-        PassiveType::FortuneCoin => 11,
-        PassiveType::PrismaticFocus => 12,
-        PassiveType::TitanAegis => 13,
-        PassiveType::RevivalPhylactery => 14,
-        PassiveType::ElderMageShard => 15,
-        PassiveType::DoomedBlade => 16,
-        PassiveType::OccultPrism => 17,
-        PassiveType::SolarRelic => 18,
-        PassiveType::StaticCore => 19,
-        PassiveType::ColossalEye => 20,
-        PassiveType::BlessedHeart => 21,
-        PassiveType::Pyromaniac => 22,
-        PassiveType::SoulHarvester => 23,
-        PassiveType::DivinityAura => 24,
-        PassiveType::UkuleleResonance => 25,
-        PassiveType::FateWeaver => 26,
-        PassiveType::CalamityMortar => 27,
-        PassiveType::SporeMushroom => 28,
-        PassiveType::TwinPrism => 29,
-        PassiveType::AbyssalBrazier => 30,
-        PassiveType::AbyssalCurseStone => 31,
-        PassiveType::MoonDew => 32,
-        PassiveType::GoldenSeal => 33,
-        PassiveType::TitanBloodArmor => 34,
-        PassiveType::FrenzyIchor => 35,
-        PassiveType::MartyrVanguard => 36,
-    }
+    crate::ai::sensors::passive_type_to_index(kind)
 }
 
 fn evaluate_perk_choice(
@@ -553,45 +515,7 @@ pub fn generate_perk_choices(inventory: &BossInventory) -> Vec<PerkChoice> {
 
     // 5. Добавление новых пассивок (35 видов)
     if inventory.passives.len() < MAX_PASSIVE_SLOTS {
-        let all_passives = [
-            PassiveType::SpeedGloves,
-            PassiveType::GiantHeart,
-            PassiveType::CooldownTome,
-            PassiveType::LightArmor,
-            PassiveType::FrostRing,
-            PassiveType::CorrosiveFlask,
-            PassiveType::CrimsonHeartstone,
-            PassiveType::EagleScope,
-            PassiveType::ChronoHourglass,
-            PassiveType::MagnetSphere,
-            PassiveType::TeslaCoil,
-            PassiveType::FortuneCoin,
-            PassiveType::PrismaticFocus,
-            PassiveType::TitanAegis,
-            PassiveType::RevivalPhylactery,
-            PassiveType::ElderMageShard,
-            PassiveType::DoomedBlade,
-            PassiveType::OccultPrism,
-            PassiveType::SolarRelic,
-            PassiveType::StaticCore,
-            PassiveType::ColossalEye,
-            PassiveType::BlessedHeart,
-            PassiveType::Pyromaniac,
-            PassiveType::SoulHarvester,
-            PassiveType::DivinityAura,
-            PassiveType::UkuleleResonance,
-            PassiveType::FateWeaver,
-            PassiveType::CalamityMortar,
-            PassiveType::SporeMushroom,
-            PassiveType::TwinPrism,
-            PassiveType::AbyssalBrazier,
-            PassiveType::AbyssalCurseStone,
-            PassiveType::MoonDew,
-            PassiveType::GoldenSeal,
-            PassiveType::TitanBloodArmor,
-            PassiveType::FrenzyIchor,
-            PassiveType::MartyrVanguard,
-        ];
+        let all_passives = crate::content::passives::ALL_PASSIVES;
         for ap in all_passives {
             // При обычном level-up босс не может получать новые реликвии (только из Обелисков)
             if crate::content::passives::is_legendary_relic(ap) {
@@ -739,33 +663,11 @@ pub fn apply_perk_choice(world: &mut World, actor: usize, choice: PerkChoice) {
             if let Some(w) = world.bosses[actor].boss_inventory.weapons.iter_mut().find(|w| w.kind == from) {
                 w.kind = to;
                 w.is_evolved = true;
-                w.damage *= 1.8;
-                w.base_cooldown *= 0.7;
+                w.damage *= crate::content::weapons::EvolutionRecipe::DAMAGE_MULTIPLIER;
+                w.base_cooldown *= crate::content::weapons::EvolutionRecipe::COOLDOWN_MULTIPLIER;
 
                 if world.presentation_enabled() {
-                    let name = match to {
-                        WeaponType::BladeSquall => "ШКВАЛ ЛЕЗВИЙ",
-                        WeaponType::NetherBlaze => "ПЕКЛО ПРЕИСПОДНЕЙ",
-                        WeaponType::DeathRay => "ЛУЧ СМЕРТИ",
-                        WeaponType::LightBastion => "БАСТИОН СВЕТА",
-                        WeaponType::BlizzardStorm => "ЛЕДНИКОВАЯ БУРЯ",
-                        WeaponType::ToxicPestilence => "ТОКСИЧНЫЙ МОР",
-                        WeaponType::WhirlwindCleaver => "ВИХРЕВОЙ СЕКАЧ",
-                        WeaponType::StarfallBarrage => "ЗВЕЗДОПАДНЫЙ ЗАЛП",
-                        WeaponType::ThunderstormWrath => "ГНЕВ ГРОЗЫ",
-                        WeaponType::BloodHarvest => "КРОВАВАЯ ЖАТВА",
-                        WeaponType::EventHorizon => "ГОРИЗОНТ СОБЫТИЙ",
-                        WeaponType::AbsoluteZero => "АБСОЛЮТНЫЙ НОЛЬ",
-                        WeaponType::InfernalCataclysm => "ИНФЕРНАЛЬНЫЙ КАТАКЛИЗМ",
-                        WeaponType::DoomsdayBarrage => "ОСАДА СУДНОГО ДНЯ",
-                        WeaponType::StormGodWrath => "ГНЕВ БУРИ",
-                        WeaponType::CathedralAura => "АУРА СОБОРА",
-                        WeaponType::BansheeWail => "ВОПЛЬ БАНШИ",
-                        WeaponType::InvincibleBastion => "НЕСОКРУШИМАЯ КРЕПОСТЬ",
-                        WeaponType::ArmageddonStorm => "ШТОРМ АРМАГЕДДОНА",
-                        WeaponType::SingularityCollapse => "КОЛЛАПС СВЕРХНОВОЙ",
-                        _ => "ЭВОЛЮЦИЯ ОРУЖИЯ",
-                    };
+                    let name = crate::content::weapons::get_weapon_def(to).name;
                     record_perk_announcement(
                         world,
                         actor,
@@ -782,8 +684,7 @@ pub fn apply_perk_choice(world: &mut World, actor: usize, choice: PerkChoice) {
         PerkChoice::UpgradeWeapon(kind) => {
             if let Some(w) = world.bosses[actor].boss_inventory.weapons.iter_mut().find(|w| w.kind == kind) {
                 w.level += 1;
-                w.damage += 8.0;
-                w.base_cooldown = (w.base_cooldown * 0.94).max(0.3);
+                (w.damage, w.base_cooldown) = crate::content::weapons::upgrade_weapon_stats(w.damage, w.base_cooldown);
                 let new_level = w.level;
 
                 if world.presentation_enabled() {
@@ -791,7 +692,7 @@ pub fn apply_perk_choice(world: &mut World, actor: usize, choice: PerkChoice) {
                         world,
                         actor,
                         boss_pos,
-                        format!("ОРУЖИЕ +1: {:?} (Lvl {})", kind, new_level),
+                        format!("ОРУЖИЕ +1: {} (Ур. {})", crate::content::weapons::get_weapon_def(kind).name, new_level),
                         SKYBLUE,
                         1.2,
                         2.0,
@@ -799,64 +700,14 @@ pub fn apply_perk_choice(world: &mut World, actor: usize, choice: PerkChoice) {
                     );
                 }
             } else if world.bosses[actor].boss_inventory.weapons.len() < MAX_WEAPON_SLOTS {
-                let base_cd = match kind {
-                    WeaponType::FireAura => 0.8,
-                    WeaponType::ArcaneScepter => 0.7,
-                    WeaponType::HolyHammer => 1.4,
-                    WeaponType::IceShards => 1.0,
-                    WeaponType::PoisonOrbs => 1.2,
-                    WeaponType::ExecutionerAxe => 1.3,
-                    WeaponType::CelestialBow => 0.85,
-                    WeaponType::ThunderOrb => 1.5,
-                    WeaponType::BloodDaggers => 0.65,
-                    WeaponType::SingularityOrb => 1.4,
-                    WeaponType::ChainFrost => 1.1,
-                    WeaponType::BrimstoneRay => 1.2,
-                    WeaponType::MissileSwarm => 0.9,
-                    WeaponType::ChainLightning => 1.0,
-                    WeaponType::DivineBell => 1.8,
-                    WeaponType::SoulPhantoms => 1.2,
-                    WeaponType::AegisOrbiters => 2.5,
-                    WeaponType::FallingLuminary => 2.2,
-                    WeaponType::VoidRift => 2.0,
-                    _ => 1.1,
-                };
-                let base_dmg = match kind {
-                    WeaponType::HolyHammer => 45.0,
-                    WeaponType::ArcaneScepter => 32.0,
-                    WeaponType::FireAura => 18.0,
-                    WeaponType::ExecutionerAxe => 42.0,
-                    WeaponType::CelestialBow => 32.0,
-                    WeaponType::ThunderOrb => 50.0,
-                    WeaponType::BloodDaggers => 24.0,
-                    WeaponType::SingularityOrb => 38.0,
-                    WeaponType::ChainFrost => 30.0,
-                    WeaponType::BrimstoneRay => 42.0,
-                    WeaponType::MissileSwarm => 34.0,
-                    WeaponType::ChainLightning => 36.0,
-                    WeaponType::DivineBell => 55.0,
-                    WeaponType::SoulPhantoms => 28.0,
-                    WeaponType::AegisOrbiters => 35.0,
-                    WeaponType::FallingLuminary => 75.0,
-                    WeaponType::VoidRift => 48.0,
-                    _ => 25.0,
-                };
-                world.bosses[actor].boss_inventory.weapons.push(crate::ecs::components::inventory::WeaponSlot {
-                    kind,
-                    level: 1,
-                    cooldown_timer: 0.0,
-                    base_cooldown: base_cd,
-                    damage: base_dmg,
-                    is_evolved: false,
-                    limit_break_level: 0,
-                    bonus_projectiles: 0,
-                });
+                let weapon = crate::content::weapons::get_weapon_def(kind).initial_slot();
+                world.bosses[actor].boss_inventory.weapons.push(weapon);
                 if world.presentation_enabled() {
                     record_perk_announcement(
                         world,
                         actor,
                         boss_pos,
-                        format!("НОВОЕ ОРУЖИЕ: {:?}", kind),
+                        format!("НОВОЕ ОРУЖИЕ: {}", crate::content::weapons::get_weapon_def(kind).name),
                         GREEN,
                         1.3,
                         2.5,
@@ -938,7 +789,7 @@ pub fn apply_perk_choice(world: &mut World, actor: usize, choice: PerkChoice) {
                     world,
                     actor,
                     boss_pos,
-                    format!("ПАССИВКА: {:?}", kind),
+                    format!("ПАССИВКА: {}", crate::content::passives::get_passive_def(kind).name),
                     VIOLET,
                     1.2,
                     2.0,

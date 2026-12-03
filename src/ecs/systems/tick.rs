@@ -1,15 +1,25 @@
 use macroquad::prelude::Vec2;
 
 use crate::core::time::{FIXED_SIM_DT, MatchRules, ticks_to_seconds};
-use crate::ecs::world::World;
+use crate::ecs::world::{PlayerId, World};
 
 use super::{boss_ai, coop, director};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct BossInput {
     pub movement: Vec2,
     pub aim: Vec2,
     pub dash: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct AcceptedRemoteDash {
+    pub action_id: u64,
+    pub input: BossInput,
+}
+
+pub(crate) fn log_remote_dash(event: &str, player_id: PlayerId, action_id: u64, tick: u32) {
+    eprintln!("[net] action=dash event={event} slot={player_id} action_id={action_id} tick={tick}");
 }
 
 impl BossInput {
@@ -93,7 +103,15 @@ fn advance_tick(
                 aim: player.input_aim_dir,
                 dash: std::mem::take(&mut player.input_dash_pressed),
             }));
-        summary.record_motion(update_boss(world, actor, input));
+        let pending_dash = player.accepted_remote_dash.take();
+        let player_id = player.id;
+        let input = pending_dash.map(|dash| dash.input).or(input);
+        let motion = update_boss(world, actor, input);
+        if let Some(dash) = pending_dash {
+            let event = if motion.dashed { "applied" } else { "skipped" };
+            log_remote_dash(event, player_id, dash.action_id, world.simulation_tick);
+        }
+        summary.record_motion(motion);
     }
 
     #[cfg(feature = "allocation-profile")]

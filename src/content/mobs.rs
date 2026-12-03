@@ -364,6 +364,79 @@ fn find_safe_mob_spawn_pos(
 }
 
 /// Спавн отряда дугой `arc_width` с центром в `center_angle`.
+struct MobSpawnStats {
+    tier: u8,
+    stats: MobBaseStats,
+    is_hero: bool,
+    flat_armor: f32,
+    phys_res: f32,
+    base_hp: f32,
+    base_speed: f32,
+    base_damage: f32,
+}
+
+impl MobSpawnStats {
+    fn new(world: &World, tier: u8, living: usize) -> Self {
+        let stats = get_mob_base_stats(tier);
+        let is_hero = tier >= 17;
+        let coop_hp_mult = 1.0 + (living.saturating_sub(1) as f32) * 0.33;
+        let hero_mult = if is_hero { 1.0 + (world.boss_player_count() as f32) * 1.0 } else { 1.0 };
+        let (fury_lvl, carapace_lvl) = world.directors.first()
+            .map_or((0, 0), |d| (d.grade_fury, d.grade_carapace));
+        let flat_armor = stats.flat_armor + carapace_lvl as f32 * 2.5;
+        let phys_res = (stats.phys_res + (carapace_lvl as f32 * 0.05)).min(0.70);
+        let base_hp = stats.base_hp * coop_hp_mult * hero_mult;
+        let base_speed = stats.base_spd * (1.0 + (fury_lvl as f32 * 0.06));
+        let base_damage = stats.base_dmg * (1.0 + (fury_lvl as f32 * 0.12));
+        Self { tier, stats, is_hero, flat_armor, phys_res, base_hp, base_speed, base_damage }
+    }
+
+    fn create(&self, id: usize, target_boss_id: Option<u8>, pos: Vec2, is_elite: bool) -> MobEntity {
+        let mut hp = self.base_hp;
+        let mut radius = self.stats.base_rad;
+        let mut speed = self.base_speed;
+        let mut damage = self.base_damage;
+        if is_elite {
+            hp *= 1.8;
+            damage *= 1.35;
+            radius *= 1.25;
+            speed *= 1.1;
+        }
+        MobEntity {
+            id,
+            target_boss_id: target_boss_id,
+            pos,
+            vel: Vec2::ZERO,
+            speed,
+            health: Health::new(hp),
+            resistances: Resistances {
+                flat_armor: self.flat_armor,
+                physical_res: self.phys_res,
+                fire_res: self.stats.fire_res,
+                ice_res: self.stats.ice_res,
+                poison_res: if self.tier == 4 || self.tier == 7 || self.is_hero { 0.5 } else { 0.0 },
+                holy_res: if self.stats.is_undead { -0.25 } else { 0.0 },
+            },
+            status: StatusEffects::default(),
+            damage,
+            tier: self.tier,
+            radius,
+            is_undead: self.stats.is_undead,
+            is_elite,
+            knockback_immune: self.stats.knockback_immune || self.is_hero,
+            knockback_vel: Vec2::ZERO,
+            attack_timer: 0.0,
+            is_hero: self.is_hero,
+            hero_enrage_timer: if self.is_hero { 60.0 } else { 0.0 },
+            hero_skill_timers: [0.0; 4],
+            attack_count: 0,
+            has_duplicated: false,
+            owner_hero_id: None,
+            last_hit_boss_id: None,
+        }
+    }
+}
+
 fn spawn_squad_arc_at(
     world: &mut World,
     tier: u8,
@@ -374,17 +447,7 @@ fn spawn_squad_arc_at(
     living: &[(u8, Vec2)],
 ) {
     let config = get_squad_config(tier);
-    let stats = get_mob_base_stats(tier);
-    let is_hero = tier >= 17;
-    let coop_hp_mult = 1.0 + (living.len().saturating_sub(1) as f32) * 0.33;
-    let hero_mult = if is_hero { 1.0 + (world.boss_player_count() as f32) * 1.0 } else { 1.0 };
-    let (fury_lvl, carapace_lvl) = world.directors.first()
-        .map_or((0, 0), |d| (d.grade_fury, d.grade_carapace));
-    let flat_armor = stats.flat_armor + carapace_lvl as f32 * 2.5;
-    let phys_res = (stats.phys_res + (carapace_lvl as f32 * 0.05)).min(0.70);
-    let base_hp = stats.base_hp * coop_hp_mult * hero_mult;
-    let base_speed = stats.base_spd * (1.0 + (fury_lvl as f32 * 0.06));
-    let base_damage = stats.base_dmg * (1.0 + (fury_lvl as f32 * 0.12));
+    let spawn = MobSpawnStats::new(world, tier, living.len());
 
     for i in 0..config.count {
         let id = world.alloc_id();
@@ -397,54 +460,9 @@ fn spawn_squad_arc_at(
 
         // Гарантируем, что моб не появится в опасной близости от ЛЮБОГО живого босса
         let spawn_pos = find_safe_mob_spawn_pos(living, raw_spawn_pos, boss_pos, MIN_BOSS_MOB_SPAWN_DIST);
-        let mut hp = base_hp;
-        let mut radius = stats.base_rad;
-        let mut speed = base_speed;
-        let mut damage = base_damage;
-
-        // 12% шанс мутации в Элитного Чемпиона (Золотая аура, усиленные статы)
-        let is_elite = !is_hero && rand::gen_range(0.0, 1.0) < 0.12;
-        if is_elite {
-            hp *= 1.8;
-            damage *= 1.35;
-            radius *= 1.25;
-            speed *= 1.1;
-        }
-
-        world.mobs.push(MobEntity {
-            id,
-            target_boss_id: Some(target_boss_id),
-            pos: spawn_pos,
-            vel: Vec2::ZERO,
-            speed,
-            health: Health::new(hp),
-            resistances: Resistances {
-                flat_armor,
-                physical_res: phys_res,
-                fire_res: stats.fire_res,
-                ice_res: stats.ice_res,
-                poison_res: if tier == 4 || tier == 7 || is_hero { 0.5 } else { 0.0 },
-                holy_res: if stats.is_undead { -0.25 } else { 0.0 },
-            },
-            status: StatusEffects::default(),
-            damage,
-            tier,
-            radius,
-            is_undead: stats.is_undead,
-            is_elite,
-            knockback_immune: stats.knockback_immune || is_hero,
-            knockback_vel: Vec2::ZERO,
-            attack_timer: 0.0,
-            is_hero,
-            hero_enrage_timer: if is_hero { 60.0 } else { 0.0 },
-            hero_skill_timers: [0.0; 4],
-            attack_count: 0,
-            has_duplicated: false,
-            owner_hero_id: None,
-            last_hit_boss_id: None,
-        });
+        let is_elite = !spawn.is_hero && rand::gen_range(0.0, 1.0) < 0.12;
+        world.mobs.push(spawn.create(id, Some(target_boss_id), spawn_pos, is_elite));
     }
-
 }
 
 fn boss_target_positions<'a>(world: &World, positions: &'a mut [(u8, Vec2); MAX_BOSSES]) -> &'a [(u8, Vec2)] {
@@ -468,76 +486,10 @@ pub fn spawn_single_mob_at_pos_with_elite(world: &mut World, tier: u8, pos: Vec2
         pos.y.clamp(20.0, map_h - 20.0),
     );
     let id = world.alloc_id();
-    let stats = get_mob_base_stats(tier);
-    let base_hp = stats.base_hp;
-    let base_spd = stats.base_spd;
-    let base_dmg = stats.base_dmg;
-    let base_rad = stats.base_rad;
-    let mut flat_armor = stats.flat_armor;
-    let mut phys_res = stats.phys_res;
-    let ice_res = stats.ice_res;
-    let fire_res = stats.fire_res;
-    let is_undead = stats.is_undead;
-    let knockback_immune = stats.knockback_immune;
-
-    let (fury_lvl, carapace_lvl) = if let Some(d) = world.directors.first() {
-        (d.grade_fury, d.grade_carapace)
-    } else {
-        (0, 0)
-    };
-
-    let mut speed = base_spd * (1.0 + (fury_lvl as f32 * 0.06));
-    let mut damage = base_dmg * (1.0 + (fury_lvl as f32 * 0.12));
-    flat_armor += carapace_lvl as f32 * 2.5;
-    phys_res = (phys_res + (carapace_lvl as f32 * 0.05)).min(0.70);
-
-    let is_hero = tier >= 17;
-    let is_elite = (force_elite || rand::gen_range(0.0, 1.0) < 0.12) && !is_hero;
-    let living_bosses = world.living_boss_count();
-    let coop_hp_mult = 1.0 + (living_bosses.saturating_sub(1) as f32) * 0.33;
-    let total_bosses = world.boss_player_count();
-    let hero_mult = if is_hero { 1.0 + (total_bosses as f32) * 1.0 } else { 1.0 };
-    let mut hp = base_hp * coop_hp_mult * hero_mult;
-    let mut radius = base_rad;
-    if is_elite {
-        hp *= 1.8;
-        damage *= 1.35;
-        radius *= 1.25;
-        speed *= 1.1;
-    }
-
-    world.mobs.push(MobEntity {
-        id,
-        target_boss_id: None,
-        pos: clamped_pos,
-        vel: Vec2::ZERO,
-        speed,
-        health: Health::new(hp),
-        resistances: Resistances {
-            flat_armor,
-            physical_res: phys_res,
-            fire_res,
-            ice_res,
-            poison_res: if tier == 4 || tier == 7 || is_hero { 0.5 } else { 0.0 },
-            holy_res: if is_undead { -0.25 } else { 0.0 },
-        },
-        status: StatusEffects::default(),
-        damage,
-        tier,
-        radius,
-        is_undead,
-        is_elite: is_elite && !is_hero,
-        knockback_immune: knockback_immune || is_hero,
-        knockback_vel: Vec2::ZERO,
-        attack_timer: 0.0,
-        is_hero,
-        hero_enrage_timer: if is_hero { 60.0 } else { 0.0 },
-        hero_skill_timers: [0.0; 4],
-        attack_count: 0,
-        has_duplicated: false,
-        owner_hero_id: None,
-        last_hit_boss_id: None,
-    });
+    let spawn = MobSpawnStats::new(world, tier, world.living_boss_count());
+    // Targeted spawns historically consume a roll for heroes too, unless elite is forced.
+    let is_elite = (force_elite || rand::gen_range(0.0, 1.0) < 0.12) && !spawn.is_hero;
+    world.mobs.push(spawn.create(id, None, clamped_pos, is_elite));
 
     if let Some(director) = world.directors.first_mut() {
         director.total_mobs_spawned += 1;
@@ -557,6 +509,48 @@ pub fn spawn_elite_guard_at_pos(world: &mut World, tier: u8, pos: Vec2) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn squad_and_single_spawn_share_stats_and_preserve_their_rng_draws() {
+        use crate::core::random::{Pcg32, with_game_rng};
+        let pos = vec2(1000.0, 1000.0);
+        for tier in 1..=18 {
+            let mut squad = World::seeded(50, true);
+            let mut single = World::seeded(50, true);
+            for world in [&mut squad, &mut single] {
+                world.directors[0].grade_fury = 7;
+                world.directors[0].grade_carapace = 4;
+                world.add_coop_boss(2, pos + vec2(100.0, 0.0), "ally", 0);
+            }
+            let count = get_squad_config(tier).count;
+            for seed in [91, 307, 912] {
+                squad.mobs.clear();
+                single.mobs.clear();
+                let mut expected = Pcg32::new(seed);
+                let rolls: Vec<_> = (0..count).map(|_| expected.next_f64() < 0.12).collect();
+                let next = expected.next_u32();
+                let (_, mut squad_rng) = with_game_rng(Pcg32::new(seed), || {
+                    spawn_squad_arc_at(&mut squad, tier, (1, pos), 300.0, 0.0, 1.0, &[(1, pos), (2, pos)]);
+                });
+                let (_, mut single_rng) = with_game_rng(Pcg32::new(seed), || {
+                    for _ in 0..count { spawn_single_mob_at_pos(&mut single, tier, pos); }
+                });
+                assert_eq!(single_rng.next_u32(), next);
+                assert_eq!(squad_rng.next_u32(), if tier >= 17 { Pcg32::new(seed).next_u32() } else { next });
+                assert_eq!(squad.mobs.len(), count);
+                for ((grouped, alone), rolled_elite) in squad.mobs.iter().zip(&single.mobs).zip(rolls) {
+                    assert_eq!(grouped.is_elite, rolled_elite && tier < 17);
+                    assert_eq!(grouped.is_elite, alone.is_elite);
+                    assert_eq!((grouped.health.max, grouped.damage, grouped.speed, grouped.radius),
+                               (alone.health.max, alone.damage, alone.speed, alone.radius));
+                    assert_eq!(grouped.resistances.flat_armor, alone.resistances.flat_armor);
+                    assert_eq!(grouped.resistances.physical_res, alone.resistances.physical_res);
+                    assert_eq!(grouped.hero_enrage_timer, alone.hero_enrage_timer);
+                }
+            }
+        }
+
+    }
 
     #[test]
     fn test_spawn_avoids_nearby_bosses() {

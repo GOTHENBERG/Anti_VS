@@ -8,7 +8,7 @@ use crate::core::spatial_grid::DEFAULT_SPATIAL_BACKEND;
 use crate::core::time::FIXED_SIM_DT;
 use crate::ecs::world::{PlayerId, World};
 use crate::network::session::{SNAPSHOT_CHUNK_PAYLOAD, SNAPSHOT_HEADER_LEN};
-use crate::network::snapshot::{SnapshotBuilder, SnapshotDetail, apply_to_world};
+use crate::network::snapshot::{SnapshotBuilder, SnapshotDetail};
 use crate::network::snapshot_codec::{SnapshotDecoder, SnapshotEncoder};
 
 use super::{MobLayout, populate_bench_world, summarize_us};
@@ -84,7 +84,7 @@ fn profile_snapshot_scene(scene: SnapshotScene) {
     );
     world.simulation_tick = if scene.mobs >= 5_000 { 6_000 } else { 80 };
     world.game_time = world.simulation_tick as f32 * FIXED_SIM_DT;
-    let mut views: Vec<_> = (0..scene.bosses).map(|_| World::seeded(1, true)).collect();
+    let mut views: Vec<_> = (0..scene.bosses).map(|_| crate::network::client_projection::ClientProjection::default()).collect();
 
     let mut encoder = SnapshotEncoder::default();
     let mut decoder = SnapshotDecoder::default();
@@ -132,7 +132,7 @@ fn profile_snapshot_scene(scene: SnapshotScene) {
             }
 
             let now = Instant::now();
-            apply_to_world(decoded, view, recipient);
+            assert!(view.accept(decoded, recipient, now));
             let projected = now.elapsed();
 
             if cycle == 0 {

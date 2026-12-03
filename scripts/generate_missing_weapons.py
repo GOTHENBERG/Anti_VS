@@ -12,7 +12,7 @@ Outputs are saved to `assets/icons/` and mirrored to `assets/icons/weapons/`.
 
 Usage:
     python scripts/generate_missing_weapons.py
-    python scripts/generate_missing_weapons.py --out-root .
+    python scripts/generate_missing_weapons.py --out-root scratch/missing_weapons-preview
 """
 
 from __future__ import annotations
@@ -22,6 +22,8 @@ from pathlib import Path
 from typing import Callable, Tuple
 
 from PIL import Image, ImageDraw
+
+from asset_output import parse_generation_args
 
 RGBA = Tuple[int, int, int, int]
 SIZE = 32
@@ -333,16 +335,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Generate Boss Weapons 22, 23, 28 32x32 RGBA pixel-art icons."
     )
-    parser.add_argument(
-        "--out-root",
-        type=Path,
-        default=Path("."),
-        help="Project root directory where assets/icons/ will be written.",
-    )
-    args = parser.parse_args()
+    root = parse_generation_args(parser, Path(__file__).stem).out_root
 
-    files = generate_all(args.out_root)
-    print(f"Generated {len(files)} PNG files under {(args.out_root / 'assets' / 'icons').resolve()}")
+    files = generate_all(root)
+    print(f"Generated {len(files)} PNG files under {(root / 'assets' / 'icons').resolve()}")
 
 
 if __name__ == "__main__":

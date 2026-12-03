@@ -2,8 +2,11 @@ pub mod codex;
 pub mod cursor;
 pub mod dossier;
 pub mod font;
+#[cfg(feature = "allocation-profile")]
+pub(crate) mod gl_metrics;
 pub mod item_dossier;
 pub mod main_menu;
+pub(crate) mod mob_culling;
 pub mod renderer;
 pub mod settings;
 pub mod sprites;

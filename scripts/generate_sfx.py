@@ -11,11 +11,14 @@ Usage:
 
 from __future__ import annotations
 
+import argparse
 import math
 import random
 import struct
 import wave
 from pathlib import Path
+
+from asset_output import parse_generation_args
 
 
 def generate_obelisk_activate(output_path: Path) -> None:
@@ -78,6 +81,11 @@ def generate_obelisk_activate(output_path: Path) -> None:
     print(f"Synthesized '{output_path}' successfully ({duration}s, {sample_rate}Hz, 16-bit PCM).")
 
 
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Generate the obelisk activation sound (PCM WAV).")
+    root = parse_generation_args(parser, Path(__file__).stem).out_root
+    generate_obelisk_activate(root / "assets" / "audio" / "obelisk_activate.wav")
+
+
 if __name__ == "__main__":
-    out_dir = Path("assets/audio")
-    generate_obelisk_activate(out_dir / "obelisk_activate.wav")
+    main()

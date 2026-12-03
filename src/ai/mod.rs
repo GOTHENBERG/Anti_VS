@@ -1,5 +1,9 @@
 mod checkpoint;
 pub(crate) use checkpoint::content_hash_hex;
+pub(crate) use checkpoint::{stage_release as stage_release_models, verify_release as verify_release_models};
+pub(crate) mod fitness_audit;
+mod fitness_audit_pairs;
+mod fitness_audit_panel;
 pub mod flow_field;
 pub mod league;
 pub mod models;

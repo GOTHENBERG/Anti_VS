@@ -147,7 +147,7 @@ pub struct PassiveSlot {
     pub level: u8,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PerkChoice {
     UpgradeWeapon(WeaponType),
     UpgradePassive(PassiveType),
@@ -156,9 +156,9 @@ pub enum PerkChoice {
     LimitBreakDamage { weapon_idx: usize, name: String },
     LimitBreakCooldown { weapon_idx: usize, name: String },
     LimitBreakProjectiles { weapon_idx: usize, name: String },
-    LimitBreakTitanVigor,     // +150 Max HP, +25% Heal
-    LimitBreakAdaptiveArmor,  // +2.0 Flat Armor, +3% Resists
-    LimitBreakPredatorSpeed,  // +6% Move Speed
+    LimitBreakTitanVigor,     // +160 Max HP, heal 25% of the new maximum
+    LimitBreakAdaptiveArmor,  // +2 flat armor, +3 points physical and fire resistance
+    LimitBreakPredatorSpeed,  // +8% movement speed
 }
 
 /// Источник входящего урона по Боссу
@@ -236,6 +236,8 @@ pub struct BossDamageStats {
     pub melee_hits_count: usize,
     pub ranged_hits_count: usize,
     pub hazard_hits_count: usize,
+    #[serde(skip)]
+    pub full_health_lethal_hits: usize,
 }
 
 impl BossDamageStats {
@@ -302,17 +304,15 @@ pub struct BossInventory {
 
 impl BossInventory {
     pub fn new() -> Self {
+        Self::with_weapons(vec![WeaponSlot {
+            damage: 28.0, // The starting blade has a different roll from a drafted blade.
+            ..crate::content::weapons::get_weapon_def(WeaponType::WindBlade).initial_slot()
+        }])
+    }
+
+    pub(crate) fn with_weapons(weapons: Vec<WeaponSlot>) -> Self {
         Self {
-            weapons: vec![WeaponSlot {
-                kind: WeaponType::WindBlade,
-                level: 1,
-                cooldown_timer: 0.0,
-                base_cooldown: 1.1,
-                damage: 28.0,
-                is_evolved: false,
-                limit_break_level: 0,
-                bonus_projectiles: 0,
-            }],
+            weapons,
             passives: Vec::new(),
             level: 1,
             current_xp: 0.0,
@@ -377,12 +377,12 @@ impl BossInventory {
     /// Проверка эволюции: Оружие 8 уровня + Связанная пассивка 1 уровня и выше
     pub fn can_evolve(&self, weapon_idx: usize) -> Option<WeaponType> {
         let weapon = self.weapons.get(weapon_idx)?;
-        if weapon.level < MAX_WEAPON_LEVEL || weapon.is_evolved {
+        if weapon.level < crate::content::weapons::EvolutionRecipe::WEAPON_LEVEL || weapon.is_evolved {
             return None;
         }
 
         let recipe = crate::content::weapons::evolution_for_base(weapon.kind)?;
-        self.has_passive(recipe.passive).then_some(recipe.evolved)
+        (self.get_passive_level(recipe.passive) >= crate::content::weapons::EvolutionRecipe::PASSIVE_LEVEL).then_some(recipe.evolved)
     }
 
     pub fn get_evolution_passive_for_weapon(kind: WeaponType) -> Option<PassiveType> {

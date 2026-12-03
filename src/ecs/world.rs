@@ -323,15 +323,33 @@ pub struct BossPlayerState {
     pub input_move_dir: Vec2,
     pub input_aim_dir: Vec2,
     pub input_dash_pressed: bool,
+    /// Acknowledged by the host and consumed on the next simulation tick, including during reconnect.
+    pub accepted_remote_dash: Option<crate::ecs::systems::tick::AcceptedRemoteDash>,
     pub waypoints: VecDeque<Vec2>,
 }
 
 impl BossPlayerState {
+    pub(crate) fn queue_waypoint(&mut self, requested: Vec2, append: bool) -> Option<MoveClickEffect> {
+        if !requested.is_finite() {
+            return None;
+        }
+        let pos = requested.clamp(Vec2::splat(35.0), Vec2::new(crate::core::MAP_WIDTH - 35.0, crate::core::MAP_HEIGHT - 35.0));
+        if !append {
+            self.waypoints.clear();
+        }
+        self.waypoints.push_back(pos);
+        Some(MoveClickEffect { pos, timer: 0.45, duration: 0.45 })
+    }
+
     /// Reports applied HP loss to combat telemetry and the caller's match total.
     pub fn apply_damage(&mut self, amount: f32, damage_type: DamageType, source: DamageSourceKind) -> f32 {
+        let was_full = self.boss_health.current == self.boss_health.max;
         let applied = self.boss_health.take_damage(amount);
         if applied > 0.0 {
             self.boss_inventory.record_damage_taken(applied, damage_type, source);
+            if was_full && !self.boss_health.is_alive() {
+                self.boss_inventory.damage_stats.full_health_lethal_hits += 1;
+            }
             self.boss_damage_taken_timer = 3.0;
             self.boss_still_time = 0.0;
         }
@@ -395,6 +413,7 @@ impl BossPlayerState {
             input_move_dir: Vec2::ZERO,
             input_aim_dir: Vec2::X,
             input_dash_pressed: false,
+            accepted_remote_dash: None,
             waypoints: VecDeque::new(),
         }
     }
@@ -480,12 +499,12 @@ impl std::ops::IndexMut<usize> for BossRoster {
 }
 
 #[derive(Default)]
-pub(in crate::ecs) struct PresentationState {
+pub(crate) struct PresentationState {
     suppressed: bool,
     floating_texts: Vec<FloatingTextEntity>,
     particles: Vec<ParticleEntity>,
     lightning_arcs: Vec<LightningArc>,
-    move_click_effects: Vec<MoveClickEffect>,
+    pub(crate) move_click_effects: Vec<MoveClickEffect>,
     screen_shake: f32,
     audio_events: Vec<AudioEvent>,
 }
@@ -493,6 +512,34 @@ pub(in crate::ecs) struct PresentationState {
 type LightningArc = (Vec2, Vec2, f32);
 
 impl PresentationState {
+    pub fn add_floating_text(&mut self, pos: Vec2, text: String, color: Color, scale: f32) {
+        if self.floating_texts.len() < 300 {
+            self.floating_texts.push(FloatingTextEntity {
+                pos: pos + Vec2::new(crate::core::visual_rand::gen_range(-10.0, 10.0), crate::core::visual_rand::gen_range(-10.0, 5.0)),
+                vel: Vec2::new(crate::core::visual_rand::gen_range(-15.0, 15.0), -45.0),
+                text,
+                color,
+                lifetime: 0.8,
+                scale,
+            });
+        }
+    }
+
+    pub(crate) fn replace_replicated_arcs(&mut self, arcs: impl IntoIterator<Item = LightningArc>) {
+        self.lightning_arcs.clear();
+        self.lightning_arcs.extend(arcs);
+    }
+
+    pub fn visual_effects(&self) -> VisualEffects<'_> {
+        VisualEffects {
+            floating_texts: &self.floating_texts,
+            particles: &self.particles,
+            lightning_arcs: &self.lightning_arcs,
+            move_click_effects: &self.move_click_effects,
+            screen_shake: self.screen_shake,
+        }
+    }
+
     fn interactive() -> Self {
         Self { floating_texts: Vec::with_capacity(500), particles: Vec::with_capacity(2000), ..Self::default() }
     }
@@ -765,7 +812,7 @@ impl World {
         !self.is_headless && !self.presentation.suppressed
     }
 
-    fn match_view(&self) -> MatchView<'_> {
+    pub(crate) fn match_view(&self) -> MatchView<'_> {
         MatchView {
             bosses: &self.bosses,
             directors: &self.directors,
@@ -781,13 +828,7 @@ impl World {
     }
 
     pub fn visual_effects(&self) -> VisualEffects<'_> {
-        VisualEffects {
-            floating_texts: &self.presentation.floating_texts,
-            particles: &self.presentation.particles,
-            lightning_arcs: &self.presentation.lightning_arcs,
-            move_click_effects: &self.presentation.move_click_effects,
-            screen_shake: self.presentation.screen_shake,
-        }
+        self.presentation.visual_effects()
     }
 
     pub fn render_frame(&self) -> RenderFrame<'_> {
@@ -837,8 +878,7 @@ impl World {
     }
 
     pub(crate) fn replace_replicated_arcs(&mut self, arcs: impl IntoIterator<Item = LightningArc>) {
-        self.presentation.lightning_arcs.clear();
-        self.presentation.lightning_arcs.extend(arcs);
+        self.presentation.replace_replicated_arcs(arcs);
     }
 
     pub(in crate::ecs) fn age_local_effects(&mut self, dt: f32) {
@@ -953,16 +993,10 @@ impl World {
     }
 
     pub fn queue_boss_waypoint(&mut self, requested: Vec2, append: bool) {
-        if !requested.is_finite() {
-            return;
-        }
-        let pos = requested.clamp(Vec2::splat(35.0), Vec2::new(crate::core::MAP_WIDTH - 35.0, crate::core::MAP_HEIGHT - 35.0));
-        if !append {
-            self.bosses[0].waypoints.clear();
-        }
-        self.bosses[0].waypoints.push_back(pos);
-        if self.presentation_enabled() {
-            self.presentation.move_click_effects.push(MoveClickEffect { pos, timer: 0.45, duration: 0.45 });
+        if let Some(effect) = self.bosses[0].queue_waypoint(requested, append)
+            && self.presentation_enabled()
+        {
+            self.presentation.move_click_effects.push(effect);
         }
     }
 
@@ -980,18 +1014,8 @@ impl World {
     }
 
     pub fn add_floating_text(&mut self, pos: Vec2, text: String, color: Color, scale: f32) {
-        if !self.presentation_enabled() {
-            return;
-        }
-        if self.presentation.floating_texts.len() < 300 {
-            self.presentation.floating_texts.push(FloatingTextEntity {
-                pos: pos + Vec2::new(crate::core::visual_rand::gen_range(-10.0, 10.0), crate::core::visual_rand::gen_range(-10.0, 5.0)),
-                vel: Vec2::new(crate::core::visual_rand::gen_range(-15.0, 15.0), -45.0),
-                text,
-                color,
-                lifetime: 0.8,
-                scale,
-            });
+        if self.presentation_enabled() {
+            self.presentation.add_floating_text(pos, text, color, scale);
         }
     }
 

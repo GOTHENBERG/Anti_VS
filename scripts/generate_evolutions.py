@@ -5,14 +5,13 @@ Generates 20 monumental 32x32 RGBA pixel-art evolution icons in Dark Fantasy
 Gothic style with prestige filigree, plasma cores, 1px dark outlines, and soft
 translucent magical halos.
 
-Outputs are saved to `assets/icons/` and `assets/icons/evolutions/`, including
-all canonical engine aliases (e.g. `icon_calamity_mortar.png`,
-`icon_stormhammer_core.png`, `icon_halo_radiance.png`, `icon_spectral_jar.png`,
-`icon_immortal_aegis.png`, `icon_cinder_heart.png`, etc.).
+Outputs are saved to `assets/icons/` and `assets/icons/evolutions/`.
+For names shared with relics, only the evolutions directory gets the alternate
+art. The relic generator owns the copy loaded from the root icons directory.
 
 Usage:
     python scripts/generate_evolutions.py
-    python scripts/generate_evolutions.py --out-root .
+    python scripts/generate_evolutions.py --out-root scratch/evolutions-preview
 """
 
 from __future__ import annotations
@@ -23,6 +22,8 @@ from pathlib import Path
 from typing import Callable, Tuple
 
 from PIL import Image, ImageDraw
+
+from asset_output import parse_generation_args
 
 RGBA = Tuple[int, int, int, int]
 
@@ -850,7 +851,7 @@ def draw_evo_singularity_collapse() -> Image.Image:
 
 
 # ---------------------------------------------------------------------------
-# Batch Generation Pipeline (Primary Names + Canonical Engine Aliases)
+# Batch Generation Pipeline (Primary Names + Legacy Aliases)
 # ---------------------------------------------------------------------------
 
 GENERATORS: list[tuple[str, list[str], Callable[[], Image.Image]]] = [
@@ -876,16 +877,27 @@ GENERATORS: list[tuple[str, list[str], Callable[[], Image.Image]]] = [
     ("icon_evo_singularity_collapse.png", ["icon_singularity_collapse.png"], draw_evo_singularity_collapse),
 ]
 
+# The game loads the shared weapon/relic icons from assets/icons. Preserve
+# their shipped artwork and keep our separate evolution artwork under evolutions.
+RELIC_ICON_NAMES = frozenset({
+    "icon_cinder_heart.png",
+    "icon_halo_radiance.png",
+    "icon_immortal_aegis.png",
+    "icon_spectral_jar.png",
+    "icon_stormhammer_core.png",
+})
+
 
 def generate_all(out_root: Path) -> list[Path]:
-    out_dirs = [out_root / "assets" / "icons", out_root / "assets" / "icons" / "evolutions"]
-    for d in out_dirs:
-        d.mkdir(parents=True, exist_ok=True)
+    icons_dir = out_root / "assets" / "icons"
+    evolution_dir = icons_dir / "evolutions"
+    evolution_dir.mkdir(parents=True, exist_ok=True)
 
     saved: list[Path] = []
     for primary, aliases, fn in GENERATORS:
         img = fn()
         for filename in [primary, *aliases]:
+            out_dirs = (evolution_dir,) if filename in RELIC_ICON_NAMES else (icons_dir, evolution_dir)
             for d in out_dirs:
                 path = d / filename
                 img.save(path, format="PNG")
@@ -897,16 +909,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Generate 20 Weapon Evolution 32x32 RGBA pixel-art icons + aliases (Group 8)."
     )
-    parser.add_argument(
-        "--out-root",
-        type=Path,
-        default=Path("."),
-        help="Project root directory where assets/icons/ and assets/icons/evolutions/ will be written.",
-    )
-    args = parser.parse_args()
+    root = parse_generation_args(parser, Path(__file__).stem).out_root
 
-    files = generate_all(args.out_root)
-    print(f"Generated {len(files)} PNG files under {(args.out_root / 'assets' / 'icons').resolve()}")
+    files = generate_all(root)
+    print(f"Generated {len(files)} PNG files under {(root / 'assets' / 'icons').resolve()}")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,10 @@
 use macroquad::prelude::*;
 use crate::ecs::components::inventory::WeaponType;
-use crate::ecs::world::{BossPlayerState, MatchView, MoveClickEffect, RenderFrame};
+use crate::ecs::world::{BossPlayerState, MatchView, MobEntity, MoveClickEffect, RenderFrame};
 use crate::render::font::GameFonts;
+use crate::render::mob_culling::{HERO_LABEL_SIZE, ViewBounds, hero_enrage_label};
+#[cfg(feature = "allocation-profile")]
+use crate::render::mob_culling::{MobCullProfile, MobCullingMetrics};
 use crate::render::sprites::{
     draw_blood_altar, draw_boss, draw_environment, draw_mob_details, draw_mob_sprite, draw_obelisk,
     draw_projectile_sprite, draw_wall,
@@ -14,35 +17,54 @@ const ALTAR_TIER_LABELS: [&str; 16] = [
 
 pub fn render_world(frame: &RenderFrame<'_>, fonts: &GameFonts, textures: &GameTextures, cam_pos: Vec2, cam_zoom: f32) {
     let world = &frame.state;
+    render_world_inner(frame, fonts, textures, cam_pos, cam_zoom, |view, time, zoom| {
+        let visible = world.mobs.iter().filter(|mob| view.submits(mob));
+        draw_visible_mobs(visible, time, textures, fonts, world.bosses[0].boss_pos, zoom);
+    });
+}
+
+#[cfg(feature = "allocation-profile")]
+pub(crate) fn render_world_profiled(
+    frame: &RenderFrame<'_>,
+    fonts: &GameFonts,
+    textures: &GameTextures,
+    cam_pos: Vec2,
+    cam_zoom: f32,
+    culling: &mut MobCullProfile<'_>,
+) -> MobCullingMetrics {
+    let world = &frame.state;
+    render_world_inner(frame, fonts, textures, cam_pos, cam_zoom, |view, time, zoom| {
+        let metrics = culling.select(world, view);
+        let visible = culling.selected().iter().map(|&index| &world.mobs[index]);
+        draw_visible_mobs(visible, time, textures, fonts, world.bosses[0].boss_pos, zoom);
+        metrics
+    })
+}
+
+fn render_world_inner<R>(
+    frame: &RenderFrame<'_>,
+    fonts: &GameFonts,
+    textures: &GameTextures,
+    cam_pos: Vec2,
+    cam_zoom: f32,
+    draw_mobs: impl FnOnce(ViewBounds, f32, f32) -> R,
+) -> R {
+    let world = &frame.state;
     let time = get_time() as f32;
 
-    // Расчет границ видимой области экрана (Viewport Frustum Culling)
-    let screen_w = screen_width();
-    let screen_h = screen_height();
     let zoom_clamped = cam_zoom.max(0.15);
-    let half_w = (screen_w / (2.0 * zoom_clamped)) + 90.0;
-    let half_h = (screen_h / (2.0 * zoom_clamped)) + 90.0;
-    let view_min_x = cam_pos.x - half_w;
-    let view_max_x = cam_pos.x + half_w;
-    let view_min_y = cam_pos.y - half_h;
-    let view_max_y = cam_pos.y + half_h;
-
-    let in_view = |pos: Vec2, radius: f32| -> bool {
-        pos.x + radius >= view_min_x
-            && pos.x - radius <= view_max_x
-            && pos.y + radius >= view_min_y
-            && pos.y - radius <= view_max_y
-    };
+    let view = ViewBounds::for_submission(cam_pos, cam_zoom, vec2(screen_width(), screen_height()));
+    let in_view = |pos, radius| view.overlaps_radius(pos, radius);
 
     // 1. Отрисовка большой арены (плиты, разломы, колонны с фрустум-куллингом)
     draw_environment(
         crate::core::MAP_WIDTH,
         crate::core::MAP_HEIGHT,
         textures,
-        view_min_x,
-        view_max_x,
-        view_min_y,
-        view_max_y,
+        view.min.x,
+        view.max.x,
+        view.min.y,
+        view.max.y,
     );
 
     // 2. Кислотные лужи (Poison Pools) — мягкий полупрозрачный токсичный туман
@@ -249,54 +271,7 @@ pub fn render_world(frame: &RenderFrame<'_>, fonts: &GameFonts, textures: &GameT
         }
     }
 
-    // Спрайты и тени используют один атлас. Цветные примитивы рисуются после него,
-    // чтобы каждый моб не создавал отдельные буферы для двух состояний текстуры.
-    let visible_mobs = world.mobs.iter().filter(|mob| in_view(mob.pos, mob.radius + 15.0));
-    for mob in visible_mobs.clone() {
-        draw_mob_sprite(mob, time, textures, world.bosses[0].boss_pos);
-    }
-
-    let status_sides = if zoom_clamped < 0.5 { 6 } else { 12 };
-    for mob in visible_mobs {
-        draw_mob_details(mob, time, textures, world.bosses[0].boss_pos, zoom_clamped);
-
-        // Наложение статусных эффектов (заморозка, горение, яд)
-        if mob.status.is_frozen() {
-            draw_poly(mob.pos.x, mob.pos.y, status_sides, mob.radius + 3.0, 0.0, Color::new(0.5, 0.85, 1.0, 0.4));
-            draw_poly_lines(mob.pos.x, mob.pos.y, status_sides, mob.radius + 3.0, 0.0, 1.5, WHITE);
-        } else if mob.status.burn_timer > 0.0 {
-            let flame_pulse = (time * 15.0 + (mob.id as f32)).sin() * 2.0;
-            draw_poly_lines(mob.pos.x, mob.pos.y, status_sides, mob.radius + flame_pulse, 0.0, 1.5, ORANGE);
-        } else if mob.status.poison_timer > 0.0 {
-            draw_poly_lines(mob.pos.x, mob.pos.y, status_sides, mob.radius + 1.0, 0.0, 1.5, LIME);
-        }
-
-        // Если это Герой (Тир 17/18) — рисуем полосу здоровья босса, обратный отсчёт до ярости или режим ярости
-        if mob.is_hero {
-            let hp_pct = (mob.health.current / mob.health.max).clamp(0.0, 1.0);
-            let bar_w = 110.0;
-            let bar_h = 7.0;
-            let bar_x = mob.pos.x - bar_w / 2.0;
-            let bar_y = mob.pos.y - mob.radius - 22.0;
-
-            draw_rectangle(bar_x - 1.0, bar_y - 1.0, bar_w + 2.0, bar_h + 2.0, Color::new(0.05, 0.05, 0.08, 0.95));
-            draw_rectangle(bar_x, bar_y, bar_w * hp_pct, bar_h, if mob.tier == 17 { Color::new(0.65, 0.25, 0.95, 1.0) } else { RED });
-            draw_rectangle_lines(bar_x, bar_y, bar_w, bar_h, 1.5, GOLD);
-
-            // Обратный отсчёт до ярости / Режим ярости
-            let countdown;
-            let (enrage_str, enrage_col) = if mob.hero_enrage_timer > 0.0 {
-                countdown = format!("ярость через {:.0}", mob.hero_enrage_timer.ceil());
-                (countdown.as_str(), GOLD)
-            } else {
-                let p = (time * 10.0).sin() * 5.0;
-                draw_circle_lines(mob.pos.x, mob.pos.y, mob.radius + 6.0 + p, 2.5, Color::new(1.0, 0.15, 0.15, 0.95));
-                ("ЯРОСТЬ!", RED)
-            };
-            let etw = fonts.measure_heading(enrage_str, 11.0).width;
-            fonts.draw_heading(enrage_str, mob.pos.x - etw / 2.0, bar_y - 5.0, 11.0, enrage_col);
-        }
-    }
+    let culling_metrics = draw_mobs(view, time, zoom_clamped);
 
     // 6. Отрисовка снарядов (с обновленными эффектами для босса и мобов)
     for proj in world.projectiles {
@@ -666,6 +641,61 @@ pub fn render_world(frame: &RenderFrame<'_>, fonts: &GameFonts, textures: &GameT
         let mut color = p.color;
         color.a = alpha;
         draw_circle(p.pos.x, p.pos.y, p.radius, color);
+    }
+    culling_metrics
+}
+
+fn draw_visible_mobs<'a>(
+    visible_mobs: impl Iterator<Item = &'a MobEntity> + Clone,
+    time: f32,
+    textures: &GameTextures,
+    fonts: &GameFonts,
+    boss_pos: Vec2,
+    zoom: f32,
+) {
+    // Спрайты и тени используют один атлас. Цветные примитивы рисуются после него,
+    // чтобы каждый моб не создавал отдельные буферы для двух состояний текстуры.
+    for mob in visible_mobs.clone() {
+        draw_mob_sprite(mob, time, textures, boss_pos);
+    }
+
+    let status_sides = if zoom < 0.5 { 6 } else { 12 };
+    for mob in visible_mobs {
+        draw_mob_details(mob, time, textures, boss_pos, zoom);
+
+        // Наложение статусных эффектов (заморозка, горение, яд)
+        if mob.status.is_frozen() {
+            draw_poly(mob.pos.x, mob.pos.y, status_sides, mob.radius + 3.0, 0.0, Color::new(0.5, 0.85, 1.0, 0.4));
+            draw_poly_lines(mob.pos.x, mob.pos.y, status_sides, mob.radius + 3.0, 0.0, 1.5, WHITE);
+        } else if mob.status.burn_timer > 0.0 {
+            let flame_pulse = (time * 15.0 + (mob.id as f32)).sin() * 2.0;
+            draw_poly_lines(mob.pos.x, mob.pos.y, status_sides, mob.radius + flame_pulse, 0.0, 1.5, ORANGE);
+        } else if mob.status.poison_timer > 0.0 {
+            draw_poly_lines(mob.pos.x, mob.pos.y, status_sides, mob.radius + 1.0, 0.0, 1.5, LIME);
+        }
+
+        if mob.is_hero {
+            let hp_pct = (mob.health.current / mob.health.max).clamp(0.0, 1.0);
+            let bar_w = 110.0;
+            let bar_h = 7.0;
+            let bar_x = mob.pos.x - bar_w / 2.0;
+            let bar_y = mob.pos.y - mob.radius - 22.0;
+
+            draw_rectangle(bar_x - 1.0, bar_y - 1.0, bar_w + 2.0, bar_h + 2.0, Color::new(0.05, 0.05, 0.08, 0.95));
+            draw_rectangle(bar_x, bar_y, bar_w * hp_pct, bar_h, if mob.tier == 17 { Color::new(0.65, 0.25, 0.95, 1.0) } else { RED });
+            draw_rectangle_lines(bar_x, bar_y, bar_w, bar_h, 1.5, GOLD);
+
+            let label = hero_enrage_label(mob);
+            let enrage_color = if mob.hero_enrage_timer > 0.0 {
+                GOLD
+            } else {
+                let p = (time * 10.0).sin() * 5.0;
+                draw_circle_lines(mob.pos.x, mob.pos.y, mob.radius + 6.0 + p, 2.5, Color::new(1.0, 0.15, 0.15, 0.95));
+                RED
+            };
+            let width = fonts.measure_heading(&label, HERO_LABEL_SIZE).width;
+            fonts.draw_heading(&label, mob.pos.x - width / 2.0, bar_y - 5.0, HERO_LABEL_SIZE, enrage_color);
+        }
     }
 }
 

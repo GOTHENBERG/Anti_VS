@@ -113,8 +113,10 @@ impl Journal {
             .iter()
             .map(|projectile| (projectile.id, projectile.pierce))
             .collect::<Vec<_>>();
+        let inventories = world.bosses.iter().map(|boss| &boss.boss_inventory).collect::<Vec<_>>();
         let state = (
             snapshot,
+            inventories,
             mobs,
             projectiles,
             world.next_entity_id,

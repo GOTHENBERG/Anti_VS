@@ -7,7 +7,7 @@ const SIM_TICK_MS: u32 = 1_000 / SIM_TICKS_PER_SECOND;
 const SIM_TICK: Duration = Duration::from_millis(SIM_TICK_MS as u64);
 const DEFAULT_CAP_TICKS: u32 = GAME_DURATION_SECS as u32 * SIM_TICKS_PER_SECOND;
 const MAX_MATCH_MINUTES: u32 = 180;
-const MAX_CAP_TICKS: u32 = MAX_MATCH_MINUTES * 60 * SIM_TICKS_PER_SECOND;
+pub(crate) const MAX_CAP_TICKS: u32 = MAX_MATCH_MINUTES * 60 * SIM_TICKS_PER_SECOND;
 
 fn seconds_to_ticks(seconds: f32) -> u32 {
     (f64::from(seconds) * f64::from(SIM_TICKS_PER_SECOND)).round() as u32
@@ -146,10 +146,11 @@ pub struct GameClock {
 
 impl GameClock {
     pub fn from_world(world: &crate::ecs::world::World) -> Self {
-        Self {
-            elapsed_ticks: world.simulation_tick,
-            cap_ticks: world.match_rules.cap_ticks(),
-        }
+        Self::from_ticks(world.simulation_tick, world.match_rules)
+    }
+
+    pub fn from_ticks(elapsed_ticks: u32, rules: MatchRules) -> Self {
+        Self { elapsed_ticks, cap_ticks: rules.cap_ticks() }
     }
 
     pub fn sync(&mut self, world: &crate::ecs::world::World) {
@@ -160,13 +161,16 @@ impl GameClock {
         ticks_to_seconds(self.cap_ticks.saturating_sub(self.elapsed_ticks))
     }
 
-    pub fn formatted_remaining(&self) -> String {
-        let remaining = self.cap_ticks.saturating_sub(self.elapsed_ticks) / SIM_TICKS_PER_SECOND;
-        format!("{:02}:{:02}", remaining / 60, remaining % 60)
+    pub fn remaining_display_seconds(&self) -> u32 {
+        self.cap_ticks.saturating_sub(self.elapsed_ticks) / SIM_TICKS_PER_SECOND
+    }
+
+    pub fn elapsed_display_seconds(&self) -> u32 {
+        self.elapsed_ticks / SIM_TICKS_PER_SECOND
     }
 
     pub fn formatted_elapsed(&self) -> String {
-        let elapsed = self.elapsed_ticks / SIM_TICKS_PER_SECOND;
+        let elapsed = self.elapsed_display_seconds();
         format!("{:02}:{:02}", elapsed / 60, elapsed % 60)
     }
 }
@@ -174,6 +178,16 @@ impl GameClock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn displayed_seconds_follow_the_tick_and_stop_at_the_cap() {
+        let mut clock = GameClock { elapsed_ticks: 0, cap_ticks: 60 * SIM_TICKS_PER_SECOND };
+        for (tick, elapsed, remaining) in [(0, 0, 60), (1, 0, 59), (19, 0, 59), (20, 1, 59),
+            (21, 1, 58), (1200, 60, 0), (1220, 61, 0), (0, 0, 60)] {
+            clock.elapsed_ticks = tick;
+            assert_eq!((clock.elapsed_display_seconds(), clock.remaining_display_seconds()), (elapsed, remaining));
+        }
+    }
 
     #[test]
     fn match_cap_uses_nearest_whole_tick_and_mode_limits() {

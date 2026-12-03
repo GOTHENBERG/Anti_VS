@@ -1,8 +1,8 @@
 use macroquad::prelude::*;
-use crate::content::passives::{OCCULT_PRISM_DESCRIPTION, OCCULT_PRISM_PROGRESSION, get_passive_def};
+use crate::content::passives::{OCCULT_PRISM_PROGRESSION, get_passive_def};
 use crate::content::weapons::get_weapon_def;
 use crate::ecs::components::inventory::{PassiveType, WeaponType};
-use crate::ecs::world::World;
+use crate::ecs::world::MatchView;
 use crate::render::font::GameFonts;
 use crate::render::textures::GameTextures;
 
@@ -20,14 +20,14 @@ pub fn get_weapon_synthesis_recipe(w: WeaponType) -> Option<(WeaponType, Passive
 
 /// Shows the first matching recipe for passives used by multiple evolutions.
 pub fn get_passive_synthesis_recipe(p: PassiveType) -> Option<(WeaponType, PassiveType, WeaponType)> {
-    crate::content::weapons::EVOLUTION_RECIPES.iter().find(|recipe| recipe.passive == p)
+    crate::content::weapons::evolution_for_passive(p).next()
         .map(|recipe| (recipe.base, recipe.passive, recipe.evolved))
 }
 
 /// Отрисовывает детальное модальное окно осмотра предмета с Древом Синтеза Эволюции
 pub fn draw_item_inspection_modal(
     target: ItemInspectionTarget,
-    world: &World,
+    world: &MatchView<'_>,
     fonts: &GameFonts,
     textures: &GameTextures,
 ) -> bool {
@@ -125,36 +125,32 @@ pub fn draw_item_inspection_modal(
                 crate::ecs::components::combat::DamageType::Physical => "Физический",
                 crate::ecs::components::combat::DamageType::Fire => "Огненный (DoT горение)",
                 crate::ecs::components::combat::DamageType::Ice => "Ледяной (Замедление/Заморозка)",
-                crate::ecs::components::combat::DamageType::Holy => "Святой (Игнорирует 25% брони)",
+                crate::ecs::components::combat::DamageType::Holy => "Святой (+75% базового урона нежити)",
                 crate::ecs::components::combat::DamageType::True => "Чистый (True Damage, игнорирует броню)",
                 _ => "Стихийный",
             };
 
             // Название и тип урона
             fonts.draw_heading(def.name, desc_x, content_y + 26.0, 16.0, GOLD);
-            fonts.draw_text(&format!("Тип: {} | Урон: {} | Откат: {:.2}с | Базовый: {:.0}", def.delivery.name_ru(), dmg_type_str, def.base_cooldown, def.base_damage), desc_x, content_y + 46.0, 11.0, SKYBLUE);
+            fonts.draw_text(&format!("Тип: {} | Урон: {}", def.delivery.name_ru(), dmg_type_str), desc_x, content_y + 46.0, 11.0, SKYBLUE);
 
             // Описание боевой роли
             fonts.draw_text(def.description, desc_x, content_y + 68.0, 11.5, LIGHTGRAY);
 
-            // Детали следующего уровня / Limit Break
+            use crate::content::weapons::{EvolutionRecipe, upgrade_weapon_stats};
+            let inventory = &world.bosses[0].boss_inventory;
+            let actual = inventory.get_weapon(w).filter(|slot| slot.level == level && slot.limit_break_level == lb);
+            let (damage, cooldown) = actual.map_or_else(|| {
+                (1..level).fold((def.base_damage, def.base_cooldown), |(damage, cooldown), _| upgrade_weapon_stats(damage, cooldown))
+            }, |slot| (slot.damage, slot.base_cooldown));
             draw_line(desc_x, content_y + 84.0, content_x + content_w - 16.0, content_y + 84.0, 1.0, DARKGRAY);
-
-            if lb > 0 {
-                fonts.draw_heading("СВЕРХ-ВОЗВЫШЕНИЕ (LIMIT BREAK):", desc_x, content_y + 106.0, 13.0, GOLD);
-                fonts.draw_text(&format!("• Текущий бонус возвышения: +{}% урона, +{} снарядов к каждому залпу", lb * 10, (lb / 3) + 1), desc_x, content_y + 124.0, 12.0, GREEN);
-                fonts.draw_text("• Каждый следующий уровень возвышения увеличивает урон на +10% и сокращает кулдаун атак!", desc_x, content_y + 144.0, 11.5, YELLOW);
-            } else if level >= 8 {
-                fonts.draw_heading("МАКСИМАЛЬНЫЙ БАЗОВЫЙ УРОВЕНЬ (8/8):", desc_x, content_y + 106.0, 13.0, GOLD);
-                fonts.draw_text("• Оружие готово к Синтезу Эволюции! При наличии парной пассивной реликвии при следующем Level-Up", desc_x, content_y + 124.0, 12.0, GREEN);
-                fonts.draw_text("  вам будет предложена карта совершенного оружия. После эволюции откроется Limit Break!", desc_x, content_y + 144.0, 11.5, YELLOW);
-            } else {
-                fonts.draw_heading("ПРОГРЕСС УЛУЧШЕНИЙ:", desc_x, content_y + 106.0, 13.0, SKYBLUE);
-                let next_dmg = def.base_damage * (1.0 + (level as f32) * 0.15);
-                let cur_dmg = def.base_damage * (1.0 + (level as f32 - 1.0) * 0.15);
-                let next_cd = (def.base_cooldown - (level as f32 * 0.04)).max(0.20);
-                fonts.draw_text(&format!("• Текущий урон: {:.0} -> Следующий уровень (Ур. {}): {:.0} (+15%) | Откат: {:.2}с", cur_dmg, level + 1, next_dmg, next_cd), desc_x, content_y + 124.0, 12.0, GREEN);
-                fonts.draw_text("• На 8 уровне полностью открывается рецепт трансформации в Совершенный Артефакт!", desc_x, content_y + 144.0, 11.5, YELLOW);
+            if let Some(slot) = actual.filter(|slot| slot.limit_break_level > 0) {
+                fonts.draw_text(&format!("Возвышений: {} | Урон: {:.0} | Откат: {:.2} с | Доп. снаряды: {}", lb, damage, cooldown, slot.bonus_projectiles), desc_x, content_y + 114.0, 12.0, GOLD);
+            } else if !def.is_evolution && level < EvolutionRecipe::WEAPON_LEVEL {
+                let (next_dmg, next_cd) = upgrade_weapon_stats(damage, cooldown);
+                fonts.draw_text(&format!("Урон: {damage:.0} → {next_dmg:.0} | Откат: {cooldown:.2} → {next_cd:.2} с"), desc_x, content_y + 114.0, 12.0, GREEN);
+            } else if actual.is_some() {
+                fonts.draw_text(&format!("Урон: {damage:.0} | Откат: {cooldown:.2} с"), desc_x, content_y + 114.0, 12.0, GREEN);
             }
         }
         ItemInspectionTarget::Passive(p, level) => {
@@ -165,19 +161,10 @@ pub fn draw_item_inspection_modal(
 
             draw_line(desc_x, content_y + 84.0, content_x + content_w - 16.0, content_y + 84.0, 1.0, DARKGRAY);
 
-            fonts.draw_heading("ЭФФЕКТИВНОСТЬ ПРОКАЧКИ:", desc_x, content_y + 106.0, 13.0, GOLD);
             if p == PassiveType::OccultPrism {
                 fonts.draw_text(OCCULT_PRISM_PROGRESSION, desc_x, content_y + 126.0, 12.0, GREEN);
-            } else if level >= 5 {
-                let cur_bonus = format_passive_bonus(p, level);
-                fonts.draw_text(&format!("• ТЕКУЩИЙ УРОВЕНЬ (5/5 МАКС): {}", cur_bonus), desc_x, content_y + 126.0, 12.0, GREEN);
-                fonts.draw_text("• Достигнут предел силы реликвии! Все сопутствующие эволюции получают максимальный катализ.", desc_x, content_y + 146.0, 11.5, YELLOW);
-            } else {
-                let cur_bonus = format_passive_bonus(p, level);
-                let next_bonus = format_passive_bonus(p, level + 1);
-                fonts.draw_text(&format!("• Сейчас (Ур. {}): {}", level, cur_bonus), desc_x, content_y + 126.0, 12.0, WHITE);
-                fonts.draw_text(&format!("• Следующий (Ур. {}): {}", level + 1, next_bonus), desc_x, content_y + 146.0, 12.0, GREEN);
             }
+            fonts.draw_text(&format!("Текущий уровень: {level}"), desc_x, content_y + 106.0, 12.0, GOLD);
         }
     }
 
@@ -231,7 +218,7 @@ fn draw_synthesis_recipe_tree(
     base_w: WeaponType,
     req_p: PassiveType,
     evo_w: WeaponType,
-    world: &World,
+    world: &MatchView<'_>,
     fonts: &GameFonts,
     textures: &GameTextures,
 ) {
@@ -251,7 +238,9 @@ fn draw_synthesis_recipe_tree(
         .unwrap_or((false, 0));
 
     let is_already_evolved = world.bosses[0].boss_inventory.has_weapon(evo_w);
-    let is_ready_to_evolve = (has_wep && wep_lvl >= 8 && has_pass) || is_already_evolved;
+    use crate::content::weapons::EvolutionRecipe;
+    let catalyst_ready = has_pass && pass_lvl >= EvolutionRecipe::PASSIVE_LEVEL;
+    let is_ready_to_evolve = (has_wep && wep_lvl >= EvolutionRecipe::WEAPON_LEVEL && catalyst_ready) || is_already_evolved;
 
     // Сетка: Слева Компонент 1 (Базовое оружие), По центру `+`, Затем Компонент 2 (Реликвия), Стрелка `➔`, Справа Эволюция!
     let card_w = (w - 120.0) / 3.0;
@@ -259,7 +248,7 @@ fn draw_synthesis_recipe_tree(
 
     // 1. КАРТОЧКА: БАЗОВОЕ ОРУЖИЕ
     let c1_x = x;
-    let (c1_border, c1_status, c1_col) = if is_already_evolved || wep_lvl >= 8 {
+    let (c1_border, c1_status, c1_col) = if is_already_evolved || wep_lvl >= EvolutionRecipe::WEAPON_LEVEL {
         (GREEN, format!("УР. {}/8 [ГОТОВО К СИНТЕЗУ]", wep_lvl), GREEN)
     } else if has_wep {
         (ORANGE, format!("УР. {}/8 [ТРЕБУЕТСЯ УР. 8]", wep_lvl), ORANGE)
@@ -274,7 +263,7 @@ fn draw_synthesis_recipe_tree(
 
     // 2. КАРТОЧКА: ПАССИВНАЯ РЕЛИКВИЯ
     let c2_x = plus_x + 30.0;
-    let (c2_border, c2_status, c2_col) = if has_pass {
+    let (c2_border, c2_status, c2_col) = if catalyst_ready {
         (GREEN, format!("УР. {}/5 [В ИНВЕНТАРЕ]", pass_lvl), GREEN)
     } else {
         (GRAY, "ТРЕБУЕТСЯ НАЙТИ".to_string(), RED)
@@ -302,9 +291,8 @@ fn draw_synthesis_recipe_tree(
     if desc_box_h > 24.0 {
         draw_rectangle(x, desc_box_y, w, desc_box_h, Color::new(0.08, 0.08, 0.14, 0.95));
         draw_rectangle_lines(x, desc_box_y, w, desc_box_h, 1.0, if is_already_evolved { GOLD } else { DARKGRAY });
-        let eff_title = format!("СУПЕРЭФФЕКТ [{}]:", evo_def.name);
-        fonts.draw_heading(&eff_title, x + 14.0, desc_box_y + 19.0, 12.5, GOLD);
-        fonts.draw_text(evo_def.description, x + 14.0, desc_box_y + 36.0, 11.5, WHITE);
+        fonts.draw_heading("ЭФФЕКТ ЭВОЛЮЦИИ", x + 14.0, desc_box_y + 15.0, 12.0, GOLD);
+        fonts.draw_text(evo_def.description, x + 14.0, desc_box_y + 30.0, 11.0, WHITE);
     }
 }
 
@@ -349,48 +337,7 @@ fn draw_component_card(
 
     // Имя и статус компонента справа от иконки
     let tx = ix + icon_s + 10.0;
-    fonts.draw_heading(name, tx, iy + 20.0, 12.0, WHITE);
-    fonts.draw_text(status, tx, iy + 40.0, 10.5, status_col);
-}
-
-fn format_passive_bonus(p: PassiveType, lvl: u8) -> String {
-    match p {
-        PassiveType::SpeedGloves => format!("+{}% к скорости атаки всего оружия", lvl * 15),
-        PassiveType::GiantHeart => format!("+{}% к максимальному здоровью и регенерации", lvl * 25),
-        PassiveType::CooldownTome => format!("-{}% ко всем кулдаунам оружия и рывка", lvl * 20),
-        PassiveType::LightArmor => format!("+{:.0} к броне, +{}% сопротивления физ. урону", lvl as f32 * 8.0, lvl * 15),
-        PassiveType::FrostRing => format!("+{}% к силе и радиусу замедления врагов", lvl * 20),
-        PassiveType::CorrosiveFlask => format!("+{}% к пробитию брони для всех атак", lvl * 15),
-        PassiveType::CrimsonHeartstone => format!("+{}% к общему урону, +{:.1} HP/сек регенерации", lvl * 12, lvl as f32 * 2.5),
-        PassiveType::EagleScope => format!("+{}% к скорости и дальности полета снарядов", lvl * 20),
-        PassiveType::ChronoHourglass => format!("+{}% к длительности заморозки, горения и яда", lvl * 25),
-        PassiveType::MagnetSphere => format!("+{} px к радиусу сбора кристаллов душ", lvl * 45),
-        PassiveType::TeslaCoil => format!("+{}% шанс цепной молнии на 3 цели", lvl * 12),
-        PassiveType::FortuneCoin => format!("+{}% шанс критического удара (х2 урон)", lvl * 12),
-        PassiveType::PrismaticFocus => format!("+{}% к площади поражения (AoE)", lvl * 15),
-        PassiveType::TitanAegis => format!("-{:.1} плоского урона от каждого удара", lvl as f32 * 2.5),
-        PassiveType::RevivalPhylactery => "Воскрешение с 100% HP и отбрасывающей волной".to_string(),
-        PassiveType::ElderMageShard => format!("+{} рикошет, -{}% кд, +{}% AoE", lvl, lvl * 15, lvl * 20),
-        PassiveType::DoomedBlade => format!("+{}% наносимого урона, +{}% входящего", lvl * 60, lvl * 15),
-        PassiveType::OccultPrism => OCCULT_PRISM_DESCRIPTION.to_owned(),
-        PassiveType::SolarRelic => format!("{} святого урона/сек в радиусе 220px, -20% урона мобов", lvl * 40),
-        PassiveType::StaticCore => format!("{}% шанс цепной молнии на 6 целей", lvl * 25),
-        PassiveType::ColossalEye => format!("+{}% урона, +{}% размер снарядов, сквозное пробивание", lvl * 100, lvl * 50),
-        PassiveType::BlessedHeart => format!("+{} HP, +{}% урона, самонаведение всех снарядов", lvl * 150, lvl * 25),
-        PassiveType::Pyromaniac => format!("{}% исцеления от огненного урона и взрывов", lvl * 35),
-        PassiveType::SoulHarvester => format!("{}% шанс вызова мстительных призраков при убийстве", lvl * 20),
-        PassiveType::DivinityAura => format!("{} святого урона/сек вокруг летящих снарядов", lvl * 35),
-        PassiveType::UkuleleResonance => format!("{}% шанс электро-цепочки на 4 цели", lvl * 25),
-        PassiveType::FateWeaver => "Все вероятностные проверки бросаются дважды".to_string(),
-        PassiveType::CalamityMortar => "Прямые попадания вызывают взрывы 55px (50% урона)".to_string(),
-        PassiveType::SporeMushroom => format!("+{:.0} HP/сек (+{:.1}% макс HP) при остановке", lvl as f32 * 18.0, lvl as f32 * 1.5),
-        PassiveType::TwinPrism => format!("+{} дополнительных снаряда ко всем атакам", lvl),
-        PassiveType::AbyssalBrazier => format!("+{}% к радиусу всех взрывов, аур и луж", lvl * 20),
-        PassiveType::AbyssalCurseStone => format!("+{}% к опыту босса, +{}% к общему урону", lvl * 35, lvl * 25),
-        PassiveType::MoonDew => format!("+{:.1} HP/сек регенерации, +{}% сопротивления стихиям", lvl as f32 * 3.0, lvl * 15),
-        PassiveType::GoldenSeal => format!("+{}% урона, +{}% крит, +{}px радиус сбора душ", lvl * 20, lvl * 10, lvl * 35),
-        PassiveType::TitanBloodArmor => format!("+{:.0} к броне, +{}% урона за каждые 10% потерянного HP", lvl as f32 * 12.0, lvl * 8),
-        PassiveType::FrenzyIchor => format!("До +{}% темпа атаки и +{:.1} HP/с регенерации при потере HP", lvl * 20, lvl as f32 * 2.0),
-        PassiveType::MartyrVanguard => format!("До +{}% скорости бега от раненых союзников, +{:.1} HP за убийство моба", lvl * 15, lvl as f32 * 1.5),
-    }
+    let text_width = (x + w - tx - 10.0).max(1.0);
+    let status_y = fonts.draw_text_wrapped(name, tx, iy + 20.0, 12.0, 16.0, text_width, WHITE);
+    fonts.draw_text_wrapped(status, tx, status_y + 4.0, 10.5, 14.0, text_width, status_col);
 }

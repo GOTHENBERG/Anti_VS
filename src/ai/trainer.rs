@@ -179,12 +179,30 @@ fn shuffle<T>(items: &mut [T]) {
 ///
 /// Компоненты (максимум ~1400):
 /// - 600 за то, как рано закончился матч (доля не прожитого времени);
-/// - 400 за убийство Босса;
-/// - 200 за долю снятого здоровья Босса;
-/// - 150 за среднюю долю времени жизни построенных алтарей;
+/// - 400 за долю поверженных Боссов на момент окончания;
+/// - 200 за накопленные потери HP относительно общего максимума HP Боссов;
+/// - 150 за нормированную сумму времени жизни алтарей;
 /// - 50 за конверсию душ в действия (spent / (spent + unspent + 100));
 /// - отрицательный бонус Директору за уничтоженные алтари и деактивированные обелиски.
 pub(crate) fn director_utility(res: &MatchResult) -> f32 {
+    director_fitness_breakdown(res).utility
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+pub(crate) struct DirectorFitnessBreakdown {
+    pub(crate) time_reward: f32,
+    pub(crate) kill_bonus: f32,
+    pub(crate) damage_reward: f32,
+    pub(crate) altar_reward: f32,
+    pub(crate) economy_reward: f32,
+    pub(crate) altars_destroyed_penalty: f32,
+    pub(crate) obelisks_deactivated_penalty: f32,
+    pub(crate) unclamped_utility: f32,
+    pub(crate) utility: f32,
+}
+
+#[inline]
+pub(crate) fn director_fitness_breakdown(res: &MatchResult) -> DirectorFitnessBreakdown {
     let cap = res.match_cap.max(1.0);
     let survival_frac = (res.survival_time / cap).clamp(0.0, 1.0);
     let time_reward = (1.0 - survival_frac) * 600.0;
@@ -199,8 +217,8 @@ pub(crate) fn director_utility(res: &MatchResult) -> f32 {
     let kill_bonus = kill_fraction * 400.0;
     let damage_frac = (res.damage_dealt_to_boss / res.boss_max_health.max(1.0)).clamp(0.0, 1.0);
     let damage_reward = damage_frac * 200.0;
-    // Награда за удержание алтарей: делится на интервалы по базовому КД 45 секунд.
-    // Суммарный бонус за 1020с ограничен 150.0 (как за 17 алтарей при старом кулдауне в 60с).
+    // Нормализатор времени жизни алтарей использует базовый кулдаун постройки
+    // из правил контента (14 секунд в v12). Слагаемое ограничено 150 очками.
     let altar_cooldown = crate::content::structures::ALTAR_BASE_COOLDOWN_SECONDS;
     let altar_intervals = (res.survival_time / altar_cooldown).max(1.0);
     let expected_max_uptime = (res.survival_time * (altar_intervals + 1.0) * 0.5).max(altar_cooldown);
@@ -209,12 +227,23 @@ pub(crate) fn director_utility(res: &MatchResult) -> f32 {
     let economy_denom = res.director_points_spent + res.director_points_unspent + 100.0;
     let economy_reward =
         (res.director_points_spent / economy_denom).clamp(0.0, 1.0) * 50.0;
-    let boss_structure_reward = res.altars_destroyed.min(12) as f32 * 8.0
-        + res.obelisks_deactivated.min(4) as f32 * 25.0;
+    let altars_destroyed_penalty = res.altars_destroyed.min(12) as f32 * 8.0;
+    let obelisks_deactivated_penalty = res.obelisks_deactivated.min(4) as f32 * 25.0;
+    let boss_structure_reward = altars_destroyed_penalty + obelisks_deactivated_penalty;
+    let unclamped_utility = time_reward + kill_bonus + damage_reward + altar_reward + economy_reward
+        - boss_structure_reward;
 
-    (time_reward + kill_bonus + damage_reward + altar_reward + economy_reward
-        - boss_structure_reward)
-        .clamp(-1400.0, 1400.0)
+    DirectorFitnessBreakdown {
+        time_reward,
+        kill_bonus,
+        damage_reward,
+        altar_reward,
+        economy_reward,
+        altars_destroyed_penalty,
+        obelisks_deactivated_penalty,
+        unclamped_utility,
+        utility: unclamped_utility.clamp(-1400.0, 1400.0),
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1214,8 +1243,8 @@ fn train_co_evolution_seed(
     })
 }
 
-/// Запускает обучение на нескольких независимых seed с единой оценкой на Контрольной Лиге,
-/// публикует разброс качества (mean ± std) и атомарно обновляет модели при победе в Лиге (или `--force-promote`).
+/// Запускает обучение на независимых seed с оценкой на Контрольной Лиге.
+/// Публикация требует прохождения holdout. `--force-promote` относится к selection.
 #[allow(clippy::too_many_arguments)]
 pub fn run_multi_seed_training_and_league(
     seeds: &[u64],
@@ -1380,7 +1409,7 @@ pub fn run_multi_seed_training_and_league(
     );
     print_control_league_report("FINAL SELECTED MODELS", &combined_control_report);
 
-    let promotes = allow_promotion && (boss_promoted || dir_promoted) && (passes_holdout || force_promote);
+    let promotes = allow_promotion && (boss_promoted || dir_promoted) && passes_holdout;
     let promoted = if promotes {
         save_models(
             &final_boss,
