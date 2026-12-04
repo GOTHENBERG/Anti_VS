@@ -31,7 +31,15 @@ fn session_now() -> Instant {
     Instant::now()
 }
 
-const PROTOCOL_VERSION: u16 = 5;
+#[cfg(feature = "audit12")]
+#[path = "replication_audit.rs"]
+pub(crate) mod replication_audit;
+const PROTOCOL_VERSION: u16 = 7;
+fn session_version() -> u16 {
+    #[cfg(feature = "audit12")]
+    if replication_audit::delta_enabled() { return 8; }
+    PROTOCOL_VERSION
+}
 const INPUT_INTERVAL: Duration = Duration::from_millis(50);
 const INPUT_TIMEOUT: Duration = Duration::from_millis(350);
 const ACTION_RETRY: Duration = Duration::from_millis(120);
@@ -170,6 +178,10 @@ enum ControlPacket {
         nonce: Capability,
         room_full: bool,
     },
+    #[cfg(feature = "audit12")]
+    KeyAck { credentials: Credentials, sequence: u32 },
+    #[cfg(feature = "audit12")]
+    NeedKey { credentials: Credentials, sequence: u32 },
     ConfirmSnapshot {
         credentials: Credentials,
         sequence: u32,
@@ -202,6 +214,10 @@ enum ControlPacket {
     },
 }
 
+#[cfg(all(test, feature = "audit12", feature = "iroh-net"))]
+#[path = "ordered_action_audit.rs"]
+mod ordered_action_audit;
+
 fn send_control(link: &Link, to: Address, packet: ControlPacket) -> u64 {
     if let Ok(bytes) = serde_json::to_vec(&packet) {
         if bytes.len() <= MAX_DATAGRAM {
@@ -218,7 +234,7 @@ fn advance_deadline(last: &mut Instant, now: Instant, period: Duration) {
     *last = now - Duration::from_nanos(remainder as u64);
 }
 
-fn newer_sequence(candidate: u32, previous: u32) -> bool {
+pub(super) fn newer_sequence(candidate: u32, previous: u32) -> bool {
     let distance = candidate.wrapping_sub(previous);
     distance > 0 && distance <= u32::MAX / 2
 }
@@ -245,6 +261,8 @@ impl Input {
 }
 
 struct Peer {
+    #[cfg(feature = "audit12")]
+    audit: replication_audit::HostBase,
     generation: u64,
     transport_id: Option<u64>,
     confirmed_generation: Option<u64>,
@@ -299,6 +317,8 @@ impl Peer {
     }
 
     fn require_baseline(&mut self) {
+        #[cfg(feature = "audit12")]
+        { self.audit = Default::default(); }
         self.ready = false;
         self.first_baseline = None;
         self.prepared = None;
@@ -498,6 +518,8 @@ impl HostState {
             let Ok(resume) = new_capability() else { return; };
             self.last_generation += 1;
             let peer = Peer {
+                #[cfg(feature = "audit12")]
+                audit: Default::default(),
                 generation: self.last_generation,
                 transport_id,
                 confirmed_generation: None,
@@ -541,7 +563,7 @@ impl HostState {
             address,
             ControlPacket::Welcome {
                 echo: probe.serial,
-                version: PROTOCOL_VERSION,
+                version: session_version(),
                 nonce,
                 credentials: Credentials {
                     generation: peer.generation,
@@ -585,11 +607,11 @@ impl HostState {
                 ControlPacket::Hello {
                     probe, generation, need_baseline, version, nonce, resume, invitation, name, skin,
                 } => {
-                    if version != PROTOCOL_VERSION {
+                    if version != session_version() {
                         send_control(
                             &self.link,
                             address,
-                            ControlPacket::RejectVersion { supported: PROTOCOL_VERSION, nonce },
+                            ControlPacket::RejectVersion { supported: session_version(), nonce },
                         );
                     } else if self.invitation == invitation {
                         self.hello(probe, generation, need_baseline, length, address, nonce, resume, name, skin, now);
@@ -632,6 +654,22 @@ impl HostState {
                     let expected = peer.last_result.map_or(1, |(previous, _)| previous.saturating_add(1));
                     if id == expected && peer.in_flight.is_none() && peer.action_to_deliver.is_none() {
                         peer.action_to_deliver = Some((id, action, peer.next_input.take()));
+                    }
+                }
+                #[cfg(feature = "audit12")]
+                ControlPacket::NeedKey { credentials, sequence } => {
+                    if let Some(index) = self.credentials_match(address, credentials) {
+                        let peer = &mut self.peers[index];
+                        peer.flow.rx += length as u64;
+                        peer.audit.request(sequence);
+                    }
+                }
+                #[cfg(feature = "audit12")]
+                ControlPacket::KeyAck { credentials, sequence } => {
+                    if let Some(index) = self.credentials_match(address, credentials) {
+                        let peer = &mut self.peers[index];
+                        peer.flow.rx += length as u64;
+                        peer.audit.ack(sequence, now);
                     }
                 }
                 ControlPacket::ConfirmSnapshot { credentials, sequence, coverage } => {
@@ -775,42 +813,83 @@ impl HostState {
                     continue;
                 }
             }
-            let count = compressed.len().div_ceil(SNAPSHOT_CHUNK_PAYLOAD);
-            let send_parity = parity_enabled && peer.ready && peer.detail != SnapshotDetail::Full
-                && (2..=MAX_PARITY_DATA_CHUNKS).contains(&count);
-            let mut parity = [0; SNAPSHOT_CHUNK_PAYLOAD];
-            for (index, bytes) in compressed.chunks(SNAPSHOT_CHUNK_PAYLOAD).enumerate() {
-                packet[36..38].copy_from_slice(&(index as u16).to_be_bytes());
-                packet[38..40].copy_from_slice(&(count as u16).to_be_bytes());
-                packet[HEADER_LEN..HEADER_LEN + bytes.len()].copy_from_slice(bytes);
-                peer.flow.tx += (HEADER_LEN + bytes.len()) as u64;
-                self.link.send(peer.address, &packet[..HEADER_LEN + bytes.len()]);
-                if send_parity {
-                    xor_fragment(&mut parity, bytes);
+            let parity = parity_enabled && peer.ready && peer.detail != SnapshotDetail::Full;
+            #[cfg(feature = "audit12")]
+            let alternative = if peer.ready && replication_audit::delta_enabled() {
+                peer.audit.prepare(now, snapshot, compressed, parity)
+            } else { None };
+            #[cfg(feature = "audit12")]
+            if let Some(key) = peer.audit.key_to_send(now) {
+                let mut header = packet;
+                header[..4].copy_from_slice(&replication_audit::KEY);
+                header[24..28].copy_from_slice(&key.sequence.to_be_bytes());
+                #[cfg(feature = "iroh-net")]
+                if let (Link::Iroh(link), Address::Iroh(address)) = (&self.link, peer.address) {
+                    peer.flow.tx += (BASELINE_HEADER_LEN + key.full.len()) as u64;
+                    link.send_baseline(address, &header[..BASELINE_HEADER_LEN], &key.full);
+                } else {
+                    peer.flow.tx += send_fragments(&self.link, peer.address, &mut header, &key.full, parity);
                 }
+                #[cfg(not(feature = "iroh-net"))]
+                { peer.flow.tx += send_fragments(&self.link, peer.address, &mut header, &key.full, parity); }
+                if key.sequence == self.sequence { continue; }
             }
-            if send_parity {
-                // The index range above count stores the final data chunk length minus one.
-                let last_chunk_len = compressed.len() - (count - 1) * SNAPSHOT_CHUNK_PAYLOAD;
-                let parity_index = (count + last_chunk_len - 1) as u16;
-                packet[36..38].copy_from_slice(&parity_index.to_be_bytes());
-                packet[HEADER_LEN..].copy_from_slice(&parity);
-                peer.flow.tx += packet.len() as u64;
-                self.link.send(peer.address, &packet);
-            }
+            #[cfg(feature = "audit12")]
+            let compressed = alternative.as_deref().unwrap_or(compressed);
+            peer.flow.tx += send_fragments(&self.link, peer.address, &mut packet, compressed, parity);
         }
     }
+}
+
+fn send_fragments(link: &Link, address: Address, packet: &mut [u8; SNAPSHOT_DATAGRAM], compressed: &[u8], parity_enabled: bool) -> u64 {
+    let mut sent = 0;
+    let count = compressed.len().div_ceil(SNAPSHOT_CHUNK_PAYLOAD);
+    let send_parity = parity_enabled
+        && (2..=MAX_PARITY_DATA_CHUNKS).contains(&count);
+    let mut parity = [0; SNAPSHOT_CHUNK_PAYLOAD];
+    for (index, bytes) in compressed.chunks(SNAPSHOT_CHUNK_PAYLOAD).enumerate() {
+        packet[36..38].copy_from_slice(&(index as u16).to_be_bytes());
+        packet[38..40].copy_from_slice(&(count as u16).to_be_bytes());
+        packet[HEADER_LEN..HEADER_LEN + bytes.len()].copy_from_slice(bytes);
+        sent += (HEADER_LEN + bytes.len()) as u64;
+        link.send(address, &packet[..HEADER_LEN + bytes.len()]);
+        if send_parity {
+            xor_fragment(&mut parity, bytes);
+        }
+    }
+    if send_parity {
+        // The index range above count stores the final data chunk length minus one.
+        let last_chunk_len = compressed.len() - (count - 1) * SNAPSHOT_CHUNK_PAYLOAD;
+        let parity_index = (count + last_chunk_len - 1) as u16;
+        packet[36..38].copy_from_slice(&parity_index.to_be_bytes());
+        packet[HEADER_LEN..].copy_from_slice(&parity);
+        sent += packet.len() as u64;
+        link.send(address, packet);
+    }
+    sent
 }
 
 struct PendingAction {
     id: u64,
     action: PlayerAction,
     sent: Option<Instant>,
-    dash_input: Option<Input>,
+    metric_enqueued: Option<Instant>,
+}
+
+#[derive(Default)]
+struct WanGuestProbe {
+    next: Option<Instant>,
+    step: u8,
+    last_offer: Option<u64>,
 }
 
 struct ClientState {
+    #[cfg(feature = "audit12")]
+    audit: replication_audit::GuestBase,
     transport_id: Option<u64>,
+    metric_join_started: Option<Instant>,
+    metric_recovery_started: Option<Instant>,
+    metric_probe: WanGuestProbe,
     recovering: bool,
     awaiting_recovery_base: bool,
     flow: Flow,
@@ -829,7 +908,6 @@ struct ClientState {
     last_hello: Instant,
     last_input: Instant,
     pending_input: Option<(Input, Instant)>,
-    last_sent_input: Option<Input>,
     input_seq: u32,
     next_action: u64,
     actions: VecDeque<PendingAction>,
@@ -849,6 +927,30 @@ struct ClientState {
 }
 
 impl ClientState {
+    fn run_wan_probe(&mut self, now: Instant) {
+        if self.outcome.is_some() || !self.actions.is_empty() || !self.connected(now) {
+            return;
+        }
+        if let Some(offer) = self.local_offer.filter(|offer| Some(*offer) != self.metric_probe.last_offer) {
+            self.metric_probe.last_offer = Some(offer);
+            self.enqueue_action(PlayerAction::SelectPerk { choice_index: 0, offer });
+            return;
+        }
+        let next = self.metric_probe.next.get_or_insert(now + Duration::from_secs(3));
+        if now < *next || self.metric_probe.step >= 12 {
+            return;
+        }
+        let step = self.metric_probe.step;
+        self.metric_probe.step += 1;
+        *next = now + Duration::from_secs(4);
+        let action = match step {
+            2 | 7 => PlayerAction::Pause { paused: true },
+            3 | 8 => PlayerAction::Pause { paused: false },
+            _ => PlayerAction::Dash { move_dir: NetVec2 { x: 1.0, y: 0.0 }, aim_dir: NetVec2 { x: 1.0, y: 0.0 } },
+        };
+        self.enqueue_action(action);
+    }
+
     fn connected(&self, now: Instant) -> bool {
         !self.recovering && self.player_id.is_some()
             && self.last_snapshot_received.is_some_and(|received| now.duration_since(received) < SNAPSHOT_STALE)
@@ -863,13 +965,13 @@ impl ClientState {
     }
 
     fn reset_connection(&mut self) {
+        #[cfg(feature = "audit12")]
+        { self.audit = Default::default(); }
         self.recovering = false;
         self.input_seq = 0;
         self.pending_input = None;
-        self.last_sent_input = None;
         for action in &mut self.actions {
             action.sent = None;
-            action.dash_input = None;
         }
         self.local_offer = None;
         self.pending_snapshots.clear();
@@ -889,11 +991,12 @@ impl ClientState {
             self.monitor.warn(session_now(), "Перегрузка · очередь действий заполнена");
             return;
         }
-        let dash_input = match action {
-            PlayerAction::Dash => self.pending_input.map(|(input, _)| input),
-            _ => None,
-        };
-        self.actions.push_back(PendingAction { id: self.next_action, action, sent: None, dash_input });
+        self.actions.push_back(PendingAction {
+            id: self.next_action,
+            action,
+            sent: None,
+            metric_enqueued: super::wan_metrics_enabled().then(session_now),
+        });
         self.next_action += 1;
     }
 
@@ -904,7 +1007,7 @@ impl ClientState {
             {
                 self.pending_input = Some((Input { move_dir, aim_dir }, session_now()));
                 if dash_pressed && self.connected(session_now()) {
-                    self.enqueue_action(PlayerAction::Dash);
+                    self.enqueue_action(PlayerAction::Dash { move_dir, aim_dir });
                 }
             }
             Command::TogglePause { player_id, paused } if Some(player_id) == self.player_id => {
@@ -924,6 +1027,9 @@ impl ClientState {
     fn send_updates(&mut self, now: Instant) {
         let transport_changed = self.credentials.is_some() && self.transport_id != self.link.transport_id(self.host);
         if transport_changed || self.last_snapshot_received.is_some_and(|last| now.duration_since(last) >= SNAPSHOT_STALE) {
+            if super::wan_metrics_enabled() && self.metric_recovery_started.is_none() && self.applied_sequence.is_some() {
+                self.metric_recovery_started = Some(now);
+            }
             self.recovering = true;
         }
         let is_connected = self.connected(now);
@@ -940,7 +1046,7 @@ impl ClientState {
                     probe: self.flow.probe,
                     generation: self.credentials.map(|c| c.generation),
                     need_baseline: self.recovering,
-                    version: PROTOCOL_VERSION,
+                    version: session_version(),
                     nonce: self.nonce,
                     resume: self.credentials.map(|credentials| credentials.resume),
                     invitation: self.invitation,
@@ -966,15 +1072,11 @@ impl ClientState {
             self.flow.tx += send_control(&self.link, self.host, ControlPacket::ConfirmSnapshot { credentials, sequence, coverage });
         }
         if input_due {
-            // On its first transmission, put the sampled dash direction on the wire
-            // before the action. Later frames may already have replaced the held input.
-            let dash_input = self.actions.front_mut().and_then(|action| action.dash_input.take());
             let held = self.pending_input.map(|(sample, sampled_at)| {
                 if now.saturating_duration_since(sampled_at) < INPUT_TIMEOUT { sample }
                 else { Input { move_dir: ZERO, aim_dir: ZERO } }
             });
-            if let Some(input) = dash_input.or(held) {
-                self.last_sent_input = Some(input);
+            if let Some(input) = held {
                 self.input_seq = self.input_seq.wrapping_add(1);
                 self.flow.tx += send_control(
                     &self.link,
@@ -989,10 +1091,7 @@ impl ClientState {
             }
         }
         if let Some(action) = self.actions.front_mut() {
-            if action.dash_input == self.last_sent_input {
-                action.dash_input = None;
-            }
-            if action.dash_input.is_none() && action.sent.is_none_or(|sent| now.duration_since(sent) >= ACTION_RETRY) {
+            if action.sent.is_none_or(|sent| now.duration_since(sent) >= ACTION_RETRY) {
                 action.sent = Some(now);
                 self.flow.tx += send_control(
                     &self.link,
@@ -1006,7 +1105,7 @@ impl ClientState {
     fn receive_control(&mut self, control: ControlPacket, now: Instant) {
         match control {
             ControlPacket::Welcome { echo, version, nonce, credentials, player_id }
-                if version == PROTOCOL_VERSION && nonce == self.nonce && valid_boss_id(player_id) =>
+                if version == session_version() && nonce == self.nonce && valid_boss_id(player_id) =>
             {
                 if let Some(previous) = self.credentials {
                     if previous.room != credentials.room {
@@ -1045,7 +1144,7 @@ impl ClientState {
             }
             ControlPacket::RejectVersion { supported, nonce } if nonce == self.nonce => {
                 self.notice = Some(format!(
-                    "Несовместимая версия сети. У хоста {supported}, у игрока {PROTOCOL_VERSION}."
+                    "Несовместимая версия сети. У хоста {supported}, у игрока {}.", session_version()
                 ));
             }
             ControlPacket::RejectJoin { nonce, room_full } if nonce == self.nonce => {
@@ -1054,7 +1153,12 @@ impl ClientState {
             ControlPacket::Result { generation, room, epoch, id, accepted } => {
                 let current_matches = self.credentials.is_some_and(|c| c.room == room && c.epoch == epoch && c.generation == generation);
                 if current_matches && self.actions.front().is_some_and(|action| action.id == id) {
-                    self.actions.pop_front();
+                    if let Some(action) = self.actions.pop_front()
+                        && let Some(enqueued) = action.metric_enqueued {
+                        eprintln!("[wan11_3] event=action_result kind={} slot={} id={id} accepted={accepted} elapsed_us={}",
+                            super::metric_action_kind(action.action), self.player_id.unwrap_or_default(),
+                            now.saturating_duration_since(enqueued).as_micros());
+                    }
                     if !accepted {
                         self.monitor.warn(now, "Хост отклонил действие");
                     }
@@ -1063,6 +1167,9 @@ impl ClientState {
             ControlPacket::MatchFinished { room, epoch, outcome }
                 if self.credentials.is_some_and(|credentials| credentials.room == room && credentials.epoch == epoch) =>
             {
+                if self.outcome.is_none() && super::wan_metrics_enabled() {
+                    eprintln!("[wan11_3] event=match_finished slot={}", self.player_id.unwrap_or_default());
+                }
                 self.outcome.get_or_insert(outcome);
             }
             _ => {}
@@ -1105,8 +1212,11 @@ impl ClientState {
             }
             None
         };
+        let assembly_limit = MAX_PENDING_SNAPSHOTS;
+        #[cfg(feature = "audit12")]
+        let assembly_limit = assembly_limit - usize::from(!self.audit.pending.is_empty());
         if !self.pending_snapshots.contains_key(&sequence)
-            && self.pending_snapshots.len() >= MAX_PENDING_SNAPSHOTS
+            && self.pending_snapshots.len() >= assembly_limit
         {
             let oldest = *self.pending_snapshots.keys()
                 .min_by_key(|&&seq| self.pending_snapshots[&seq].created)?;
@@ -1150,6 +1260,8 @@ impl ClientState {
     }
 
     fn poll(&mut self, now: Instant) {
+        #[cfg(feature = "audit12")]
+        self.audit.expire(now);
         self.pending_snapshots.retain(|_, pending| now.duration_since(pending.created) < SNAPSHOT_DEADLINE);
         self.send_updates(now);
         let mut buffer = [0u8; MAX_DATAGRAM + 1];
@@ -1163,6 +1275,14 @@ impl ClientState {
                 continue;
             }
             self.flow.rx += length as u64;
+            #[cfg(feature = "audit12")]
+            if buffer[..length].starts_with(&replication_audit::KEY) && replication_audit::delta_enabled() {
+                buffer[..4].copy_from_slice(&SNAPSHOT_MAGIC);
+                if let Some((seq, data)) = self.receive_key_fragment(&buffer[..length], now) {
+                    self.install_key(seq, data, &mut complete);
+                }
+                continue;
+            }
             let bytes = &buffer[..length];
             if bytes.starts_with(&SNAPSHOT_MAGIC) {
                 if let Some((sequence, data)) = self.receive_fragment(bytes, now) {
@@ -1179,12 +1299,24 @@ impl ClientState {
             }
         }
         #[cfg(feature = "iroh-net")]
-        if let Link::Iroh(link) = &mut self.link {
+        {
             for _ in 0..super::iroh_link::BASELINE_RX_QUEUE {
+                let Link::Iroh(link) = &mut self.link else { break; };
                 let Some((address, data)) = link.recv_baseline() else { break; };
                 let Some(credentials) = self.credentials else { continue; };
                 if Address::Iroh(address) == self.host { self.flow.rx += data.len() as u64; }
                 let Some((header, payload)) = data.split_at_checked(BASELINE_HEADER_LEN) else { continue; };
+                #[cfg(feature = "audit12")]
+                if replication_audit::delta_enabled() && header.starts_with(&replication_audit::KEY) {
+                    let mut normalized = [0; BASELINE_HEADER_LEN];
+                    normalized.copy_from_slice(header);
+                    normalized[..4].copy_from_slice(&SNAPSHOT_MAGIC);
+                    if Address::Iroh(address) == self.host && !self.recovering && credentials.matches_snapshot(&normalized) {
+                        let seq = u32::from_be_bytes(header[24..28].try_into().unwrap());
+                        self.install_key(seq, payload.to_vec(), &mut complete);
+                    }
+                    continue;
+                }
                 if Address::Iroh(address) != self.host || self.recovering || !credentials.matches_snapshot(header)
                 {
                     continue;
@@ -1199,7 +1331,16 @@ impl ClientState {
         }
         // Decode only the newest complete snapshot in this service pass.
         if let Some((sequence, data)) = complete {
-            if let Some(snapshot) = self.decoder.get_or_insert_with(SnapshotDecoder::default).decode(&data) {
+            #[cfg(feature = "audit12")]
+            if let Some((credentials, missing)) = self.credentials.zip(self.audit.missing(&data, now)) {
+                self.flow.tx += send_control(&self.link, self.host, ControlPacket::NeedKey {credentials, sequence: missing});
+            }
+            let decoder = self.decoder.get_or_insert_with(SnapshotDecoder::default);
+            #[cfg(feature = "audit12")]
+            let decoded = self.audit.decode(decoder, &data);
+            #[cfg(not(feature = "audit12"))]
+            let decoded = decoder.decode(&data);
+            if let Some(snapshot) = decoded {
                 if snapshot.sequence == sequence
                     && snapshot.bosses.iter().any(|boss| Some(boss.id) == self.player_id)
                     && self.last_sequence.is_none_or(|last| newer_sequence(snapshot.sequence, last))
@@ -1317,13 +1458,18 @@ impl UdpDriver {
     fn new_client(link: Link, host: Address, invitation: Option<Capability>, name: String, skin: u8) -> io::Result<Self> {
         let now = session_now();
         Ok(Self { independent: false, mode: SessionMode::Client(Box::new(ClientState {
+            #[cfg(feature = "audit12")]
+            audit: Default::default(),
             transport_id: None,
+            metric_join_started: super::wan_metrics_enabled().then_some(now),
+            metric_recovery_started: None,
+            metric_probe: WanGuestProbe::default(),
             recovering: false, awaiting_recovery_base: false,
             flow: Flow::default(), awaiting_echo: false, last_welcome: None,
             monitor: Monitor::default(),
             link, host, name: name.chars().take(32).collect(), skin: skin % 5,
             nonce: new_capability()?, invitation, credentials: None, retired_room: None, player_id: None,
-            last_hello: now - Duration::from_secs(2), last_input: now, pending_input: None, last_sent_input: None, input_seq: 0,
+            last_hello: now - Duration::from_secs(2), last_input: now, pending_input: None, input_seq: 0,
             next_action: 1, actions: VecDeque::new(), local_offer: None, pending_snapshots: HashMap::new(),
             latest_snapshot: None, last_sequence: None, last_snapshot_received: None,
             applied_sequence: None, confirmed_at: None,
@@ -1389,7 +1535,18 @@ impl UdpDriver {
                 client.local_offer = boss.level_up_options.as_ref().map(|_| boss.perk_offer_id);
                 client.applied_sequence = Some(sequence);
                 client.interpolation_ms = view.window_ms();
+                if super::wan_probe_enabled() {
+                    client.run_wan_probe(now);
+                }
                 if baseline {
+                    if let Some(start) = client.metric_join_started.take() {
+                        eprintln!("[wan11_3] event=initial_projection slot={id} elapsed_us={}",
+                            now.saturating_duration_since(start).as_micros());
+                    }
+                    if let Some(start) = client.metric_recovery_started.take() {
+                        eprintln!("[wan11_3] event=recovery_projection slot={id} elapsed_us={}",
+                            now.saturating_duration_since(start).as_micros());
+                    }
                     // The first visible arena frame must also show its current connection stage.
                     client.monitor.request_sample();
                     self.record_diagnostics(now);
@@ -1509,7 +1666,7 @@ impl NetworkDriver for UdpDriver {
                         &host.link, peer.address,
                         ControlPacket::Welcome {
                             echo: 0,
-                            version: PROTOCOL_VERSION,
+                            version: session_version(),
                             nonce: peer.nonce,
                             credentials: Credentials { generation: peer.generation, room: host.room, epoch: host.epoch, resume: peer.resume },
                             player_id: peer.id,
@@ -1815,7 +1972,8 @@ mod tests {
         let SessionMode::Host(server) = &mut host.mode else { unreachable!() };
         let now = Instant::now();
         client.last_hello = now;
-        for version in [3, 4] {
+        let current = session_version();
+        for version in [3, 4, 5, 6, if current == 7 { 8 } else { 7 }] {
             client.notice = None;
             send_control(&client.link, client.host, ControlPacket::Hello {
                 version,
@@ -1833,7 +1991,7 @@ mod tests {
             client.poll(now);
             assert_eq!(
                 client.notice.as_deref(),
-                Some("Несовместимая версия сети. У хоста 5, у игрока 5.")
+                Some(format!("Несовместимая версия сети. У хоста {current}, у игрока {current}.").as_str())
             );
             assert_eq!(client.player_id, None);
             assert!(client.credentials.is_none() && client.latest_snapshot.is_none());
@@ -1876,7 +2034,7 @@ mod tests {
         world.boss_by_id_mut(slot).unwrap().death_ray_active.as_mut().unwrap().2 -= 0.1;
         world.replace_replicated_arcs([(origin, origin + Vec2::X * 30.0, 0.12)]);
         world.boss_by_id_mut(slot).unwrap().boss_pos.x += 60.0;
-        world.mobs[0].pos.x += 60.0;
+        world.mobs.positions_mut()[0].x += 60.0;
         world.simulation_tick += 2;
         project(&mut host, &mut client, &world, &mut view, start + SNAPSHOT_INTERVAL);
         assert_eq!(view.bosses[0].boss_pos, origin);
@@ -1899,17 +2057,17 @@ mod tests {
         world.boss_by_id_mut(slot).unwrap().boss_pos = destination;
         world.boss_by_id_mut(slot).unwrap().death_ray_active = Some(ray);
         world.replace_replicated_arcs([]);
-        world.mobs[0].pos = destination;
+        world.mobs.positions_mut()[0] = destination;
         assert_eq!(project(&mut host, &mut client, &world, &mut view, now), GuestUpdate::Baseline);
         assert!(client.network_label().contains("В игре"));
         assert_eq!(view.window_ms(), 0);
         assert_eq!((view.bosses[0].id, view.bosses[0].boss_pos), (slot, destination));
-        assert_eq!((view.mobs[0].id, view.mobs[0].pos), (77, destination));
+        assert_eq!((view.mobs.row(0).id, view.mobs.row(0).pos), (77, destination));
         assert!(view.bosses[0].waypoints.is_empty());
         assert!(view.render_frame().effects.floating_texts.is_empty());
         assert!(view.render_frame().effects.lightning_arcs.is_empty());
         assert_eq!(view.bosses[0].death_ray_active, Some(ray));
-        assert!(view.spatial_grid.covers_slice(&view.mobs, |m| m.pos));
+        assert!(view.spatial_grid.covers_slice(view.mobs.positions(), |&pos| pos));
         let SessionMode::Client(guest) = &client.mode else { unreachable!() };
         assert_eq!(guest.applied_sequence, Some(1));
 
@@ -2014,8 +2172,8 @@ mod tests {
         assert_eq!(view.simulation_tick, 20);
         assert_eq!(view.mobs.len(), 1);
 
-        world.mobs.pop();
-        world.mobs[0].pos += Vec2::X * 20.0;
+        world.mobs.truncate(1);
+        world.mobs.positions_mut()[0] += Vec2::X * 20.0;
         world.simulation_tick = 22;
         let recovered_at = invalid_at + SNAPSHOT_INTERVAL;
         server.publish(&world.replication_frame(), recovered_at);
@@ -2025,7 +2183,7 @@ mod tests {
         assert!(view.accept(snapshot, slot, recovered_at));
         view.advance(recovered_at + SNAPSHOT_INTERVAL);
         assert_eq!(view.simulation_tick, 22);
-        assert_eq!(view.mobs[0].pos, world.mobs[0].pos);
+        assert_eq!(view.mobs.row(0).pos, world.mobs.row(0).pos);
     }
 
     #[test]

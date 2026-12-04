@@ -12,6 +12,10 @@ use tokio::task::JoinSet;
 
 use super::session::MAX_DATAGRAM;
 
+#[cfg(all(test, feature = "audit12"))]
+#[path = "ordered_action_link.rs"]
+pub(super) mod ordered_action_link;
+
 const ALPN: &[u8] = b"anti-vs/2";
 pub(super) const CONTROL_QUEUE: usize = 128;
 pub(super) const SNAPSHOT_QUEUE: usize = 512;
@@ -37,6 +41,8 @@ pub(super) struct IrohLink {
 
 #[derive(Default)]
 struct Metrics {
+    #[cfg(all(test, feature = "audit12"))]
+    ordered_audit: Arc<ordered_action_link::Audit>,
     #[cfg(test)]
     close_connection: std::sync::atomic::AtomicBool,
     #[cfg(test)]
@@ -60,6 +66,11 @@ struct WorkerChannels {
 }
 
 impl IrohLink {
+    #[cfg(all(test, feature = "audit12"))]
+    pub(super) fn ordered_audit(&self) -> Arc<ordered_action_link::Audit> {
+        self.metrics.ordered_audit.clone()
+    }
+
     pub(super) fn start(secret: SecretKey, target: Option<EndpointAddr>) -> io::Result<Self> {
         let relay_only = std::env::args().any(|arg| arg == "--iroh-relay-only");
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
@@ -176,8 +187,17 @@ impl IrohLink {
 
     #[cfg(test)]
     pub(super) fn local_pair(relay_only: bool) -> io::Result<(Self, Self, EndpointId)> {
+        Self::test_pair(relay_only, |_, _| {})
+    }
+
+    #[cfg(test)]
+    pub(super) fn test_pair(
+        relay_only: bool,
+        configure: impl FnOnce(&Self, &Self),
+    ) -> io::Result<(Self, Self, EndpointId)> {
         let (host, host_channels) = Self::channels();
         let (client, client_channels) = Self::channels();
+        configure(&host, &client);
         let host_secret = new_secret()?;
         let host_id = host_secret.public();
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
@@ -331,11 +351,17 @@ async fn run_endpoint(
     let mut active_baselines = HashSet::new();
     let mut connection_serial = 0_u64;
     let mut connections = HashMap::<EndpointId, Connection>::new();
+    #[cfg(all(test, feature = "audit12"))]
+    let mut action_channels = HashMap::new();
     loop {
         tokio::select! {
             packet = next_datagram(&mut outbound_control, &mut outbound_snapshots) => {
                 let Some((address, bytes)) = packet else { break; };
                 if let Some(connection) = connections.get(&address) {
+                    #[cfg(all(test, feature = "audit12"))]
+                    if metrics.ordered_audit.intercept(address, &bytes, &action_channels) {
+                        continue;
+                    }
                     #[cfg(test)]
                     {
                         let limit = metrics.datagram_limit.load(Ordering::Relaxed);
@@ -396,6 +422,12 @@ async fn run_endpoint(
                     let inbound_baselines = inbound_baselines.clone();
                     metrics.routes.lock().unwrap().remove(&address);
                     let metrics = metrics.clone();
+                    #[cfg(all(test, feature = "audit12"))]
+                    let ordered = metrics.ordered_audit.enabled().then(|| {
+                        let (tx, rx) = mpsc::channel(CONTROL_QUEUE);
+                        action_channels.insert(address, tx);
+                        rx
+                    });
                     readers.spawn(async move {
                         let datagrams = async {
                             while let Ok(packet) = connection.read_datagram().await {
@@ -408,25 +440,38 @@ async fn run_endpoint(
                                 }
                             }
                         };
-                        if is_client {
-                            let baselines = async {
-                                while let Ok(mut stream) = connection.accept_uni().await {
-                                    if let Ok(Ok(data)) = tokio::time::timeout(
-                                        BASELINE_TIMEOUT, stream.read_to_end(super::session::MAX_BASELINE_PACKET)
-                                    ).await {
-                                        if inbound_baselines.try_send((address, serial, Bytes::from(data))).is_err() {
-                                            metrics.drops.fetch_add(1, Ordering::Relaxed);
+                        let regular = async {
+                            if is_client {
+                                let baselines = async {
+                                    while let Ok(mut stream) = connection.accept_uni().await {
+                                        if let Ok(Ok(data)) = tokio::time::timeout(
+                                            BASELINE_TIMEOUT, stream.read_to_end(super::session::MAX_BASELINE_PACKET)
+                                        ).await {
+                                            if inbound_baselines.try_send((address, serial, Bytes::from(data))).is_err() {
+                                                metrics.drops.fetch_add(1, Ordering::Relaxed);
+                                            }
                                         }
                                     }
+                                };
+                                tokio::select! {
+                                    _ = datagrams => {},
+                                    _ = baselines => {},
                                 }
-                            };
+                            } else {
+                                datagrams.await;
+                            }
+                        };
+                        #[cfg(all(test, feature = "audit12"))]
+                        if let Some(outgoing) = ordered {
                             tokio::select! {
-                                _ = datagrams => {},
-                                _ = baselines => {},
+                                _ = regular => {},
+                                _ = ordered_action_link::exchange(&connection, is_client, outgoing, &inbound_control, serial) => {},
                             }
                         } else {
-                            datagrams.await;
+                            regular.await;
                         }
+                        #[cfg(not(all(test, feature = "audit12")))]
+                        regular.await;
                         (address, id)
                     });
                 }
@@ -435,6 +480,8 @@ async fn run_endpoint(
                 if let Some(Ok((address, id))) = result {
                     if connections.get(&address).is_some_and(|connection| connection.stable_id() == id) {
                         connections.remove(&address);
+                        #[cfg(all(test, feature = "audit12"))]
+                        action_channels.remove(&address);
                         metrics.connections.lock().unwrap().remove(&address);
                         metrics.routes.lock().unwrap().remove(&address);
                         if connections.is_empty() {

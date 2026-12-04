@@ -1,4 +1,4 @@
-use macroquad::prelude::Vec2;
+use glam::Vec2;
 
 pub const CELL_SIZE: f32 = 128.0;
 
@@ -372,7 +372,7 @@ impl SpatialGrid {
 
     /// Proves that every slice slot is still indexed in its current cell.
     /// Only the batch CSR build records slot-to-cell assignments.
-    pub(crate) fn covers_slice<T>(&self, items: &[T], pos_of: impl Fn(&T) -> Vec2) -> bool {
+    pub fn covers_slice<T>(&self, items: &[T], pos_of: impl Fn(&T) -> Vec2) -> bool {
         self.backend == SpatialGridBackend::DenseCsr
             && self.entities.len() == items.len()
             && self.csr_cell_cache.len() == items.len()
@@ -600,7 +600,7 @@ impl SpatialGrid {
     #[inline]
     pub fn query_nearby_into(&self, pos: Vec2, radius: f32, out: &mut Vec<usize>) {
         #[cfg(feature = "allocation-profile")]
-        let _timing = crate::bench::audit_timing::scope(crate::bench::audit_timing::Section::GridQuery);
+        let _timing = crate::audit_timing::scope(crate::audit_timing::Section::GridQuery);
         out.clear();
         if let Some(bounds) = self.nearby_cell_bounds(pos, radius) {
             self.extend_nearby_in_bounds(bounds, out);
@@ -608,9 +608,9 @@ impl SpatialGrid {
     }
 
     /// Stops at the first accepted broad-phase candidate in the query bounds.
-    pub(crate) fn any_nearby(&self, pos: Vec2, radius: f32, mut accepts: impl FnMut(usize) -> bool) -> bool {
+    pub fn any_nearby(&self, pos: Vec2, radius: f32, mut accepts: impl FnMut(usize) -> bool) -> bool {
         #[cfg(feature = "allocation-profile")]
-        let _timing = crate::bench::audit_timing::scope(crate::bench::audit_timing::Section::GridQuery);
+        let _timing = crate::audit_timing::scope(crate::audit_timing::Section::GridQuery);
         let Some((min_cx, max_cx, min_cy, max_cy)) = self.nearby_cell_bounds(pos, radius) else {
             return false;
         };
@@ -678,7 +678,7 @@ impl SpatialGrid {
     /// Запрос всех сущностей в радиусе (проверяет соседние ячейки сетки).
     pub fn query_nearby(&self, pos: Vec2, radius: f32) -> Vec<usize> {
         #[cfg(feature = "allocation-profile")]
-        let _timing = crate::bench::audit_timing::scope(crate::bench::audit_timing::Section::GridQuery);
+        let _timing = crate::audit_timing::scope(crate::audit_timing::Section::GridQuery);
         let Some(bounds) = self.nearby_cell_bounds(pos, radius) else {
             return Vec::new();
         };
@@ -690,7 +690,7 @@ impl SpatialGrid {
     /// Количество сущностей в окне ячеек вокруг `pos`.
     pub fn count_nearby(&self, pos: Vec2, radius: f32) -> usize {
         #[cfg(feature = "allocation-profile")]
-        let _timing = crate::bench::audit_timing::scope(crate::bench::audit_timing::Section::GridQuery);
+        let _timing = crate::audit_timing::scope(crate::audit_timing::Section::GridQuery);
         let Some((min_cx, max_cx, min_cy, max_cy)) = self.nearby_cell_bounds(pos, radius) else {
             return 0;
         };
@@ -741,7 +741,7 @@ impl SpatialGrid {
         F: FnMut(usize),
     {
         #[cfg(feature = "allocation-profile")]
-        let _timing = crate::bench::audit_timing::scope(crate::bench::audit_timing::Section::GridQuery);
+        let _timing = crate::audit_timing::scope(crate::audit_timing::Section::GridQuery);
         if !min_pos.is_finite() || !max_pos.is_finite() || min_pos.x > max_pos.x || min_pos.y > max_pos.y {
             return;
         }
@@ -846,7 +846,7 @@ impl SpatialGrid {
         F: FnMut(usize),
     {
         #[cfg(feature = "allocation-profile")]
-        let _timing = crate::bench::audit_timing::scope(crate::bench::audit_timing::Section::GridQuery);
+        let _timing = crate::audit_timing::scope(crate::audit_timing::Section::GridQuery);
         if self.entities.is_empty() || self.cols == 0 || self.rows == 0
             || !a.is_finite() || !b.is_finite() || !radius.is_finite() || radius < 0.0
         {

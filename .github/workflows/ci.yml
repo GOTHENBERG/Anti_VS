@@ -31,10 +31,10 @@ jobs:
       - name: Check tracked assets and Rust targets
         run: |
           python3 scripts/validate_assets.py
-          cargo check --locked --all-targets
+          cargo check --locked --workspace --all-targets
       - name: Test and build Linux release
         run: |
-          cargo test --locked --release
+          cargo test --locked --release --workspace
           cargo build --locked --release
       - name: Verify native linkage and open the game with real assets
         run: |
@@ -78,7 +78,7 @@ jobs:
         run: |
           python scripts/validate_assets.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked --release
+          cargo test --locked --release --workspace
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build and verify Windows ZIP
         shell: pwsh

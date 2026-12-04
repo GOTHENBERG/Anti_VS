@@ -1,4 +1,4 @@
-use super::*;
+use super::snapshot_v1::*;
 use crate::network::snapshot_codec::{SnapshotDecoder, SnapshotEncoder, SnapshotError};
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 use std::io::{Read, Write};

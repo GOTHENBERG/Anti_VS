@@ -730,7 +730,7 @@ pub(super) fn draw_director_hud(
 
         // 9. КАРТОЧКИ ПРИЗЫВА МОБОВ (Центральный блок: идеальные отступы от краев, ЛКМ = призыв, кнопка [i] = досье, Shift = на все души)
         let any_obelisk_active = active_obelisk.is_some();
-        let hero_alive = director.mob_page == 2 && world.mobs.iter().any(|m| m.is_hero && m.health.is_alive());
+        let hero_alive = director.mob_page == 2 && world.mobs.any_live_hero();
         let on_hero_cd = director.hero_cooldown > 0.0;
 
         let cards = page_cards(director.mob_page);

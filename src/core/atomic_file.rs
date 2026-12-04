@@ -16,7 +16,7 @@ impl Drop for StagedFile {
 /// Flush a new file, then publish it at the destination in one same-volume rename.
 /// Readers see the old file or the complete replacement. The caller owns directory
 /// creation and uses an exclusive lock for transactions spanning multiple files.
-pub(crate) fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if path.file_name().is_none() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "file name required"));
     }
@@ -41,13 +41,13 @@ pub(crate) fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 /// Keep the returned file open for the transaction. The OS releases the lock
 /// when the file closes, including after process termination.
-pub(crate) fn exclusive_lock(path: &Path) -> io::Result<File> {
+pub fn exclusive_lock(path: &Path) -> io::Result<File> {
     let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
     file.lock()?;
     Ok(file)
 }
 
-pub(crate) fn sync_directory(path: &Path) -> io::Result<()> {
+pub fn sync_directory(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
     return File::open(path)?.sync_all();
     #[cfg(not(unix))]

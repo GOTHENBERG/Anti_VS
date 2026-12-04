@@ -7,7 +7,17 @@ use std::thread;
 const SOL_LIMIT: usize = 1139;
 const FULL_FRAGMENT: usize = 1064;
 
+#[cfg(feature = "audit12")]
+#[derive(Default)]
+struct KeyLoss {
+    first: Option<Instant>,
+    old_packets: Vec<Vec<u8>>,
+    ack_dropped: bool,
+}
+
 struct LanRoute {
+    #[cfg(feature = "audit12")]
+    key_loss: Option<KeyLoss>,
     socket: UdpSocket,
     host: SocketAddr,
     guest: SocketAddr,
@@ -30,6 +40,18 @@ impl LanRoute {
                 assert_eq!(sender, self.guest);
                 self.host
             };
+            #[cfg(feature = "audit12")]
+            if let Some(loss) = &mut self.key_loss {
+                if sender == self.host && packet.starts_with(&replication_audit::KEY)
+                    && loss.first.get_or_insert_with(Instant::now).elapsed() < Duration::from_millis(500) {
+                    loss.old_packets.push(packet[..len].to_vec());
+                    continue;
+                }
+                if sender == self.guest && !loss.ack_dropped && matches!(serde_json::from_slice(&packet[..len]), Ok(ControlPacket::KeyAck {..})) {
+                    loss.ack_dropped = true;
+                    continue;
+                }
+            }
             if len > self.limit {
                 assert!(packet.starts_with(&SNAPSHOT_MAGIC));
                 self.oversized += 1;
@@ -215,6 +237,8 @@ fn lan_small_datagram_limit_delivers_fragmented_join_updates_and_recovery() {
         Link::Iroh(_) => unreachable!(),
     };
     let route = LanRoute {
+        #[cfg(feature = "audit12")]
+        key_loss: None,
         socket,
         host: host.host_local_addr().unwrap(),
         guest: SocketAddr::from(([127, 0, 0, 1], guest_port)),
@@ -324,4 +348,54 @@ fn iroh_small_datagram_limit_delivers_dense_updates_and_keeps_stream_recovery() 
         test.baselines,
         test.snapshots
     );
+}
+
+#[cfg(all(feature = "audit12",feature = "iroh-net"))]
+#[test]
+#[ignore = "step 12 experimental direct transport"]
+fn sol12_direct_delta_reconnect() {
+    assert!(replication_audit::delta_enabled());
+    let (a,b,id) = super::super::iroh_link::IrohLink::local_pair(false).unwrap();
+    let host = UdpDriver::new_host(Link::Iroh(a),None,None).unwrap();
+    let guest = UdpDriver::new_client(Link::Iroh(b),Address::Iroh(id),None,"Guest".into(),0).unwrap();
+    let mut f = Fixture::new(host,guest,None);
+    f.set_dense(true);
+    f.until("delta projected", |f| f.client().audit.applied_deltas > 0 && f.view.mobs.len()==240);
+    let old = f.client().credentials.unwrap();
+    if let Link::Iroh(link) = &f.client().link {link.close_connection();}
+    f.until("new generation delta", |f| f.client().credentials.is_some_and(|c| c.generation>old.generation)
+        && f.client().audit.applied_deltas>0 && f.ready());
+    assert_eq!(f.view.mobs.len(),240);
+}
+
+#[cfg(feature = "audit12")]
+#[test]
+#[ignore = "step 12 deliberate loss of key, ACK and late prior-match packets"]
+fn sol12_lan_key_loss() {
+    assert!(replication_audit::delta_enabled());
+    let socket=UdpSocket::bind("127.0.0.1:0").unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let host=UdpDriver::host("127.0.0.1:0").unwrap();
+    let guest=UdpDriver::client(socket.local_addr().unwrap(),"Guest".into(),0).unwrap();
+    let SessionMode::Client(c)=&guest.mode else {unreachable!()};
+    let Link::Udp(sock)=&c.link else {unreachable!()};
+    let route=LanRoute{key_loss: Some(Default::default()),host:host.host_local_addr().unwrap(),
+        guest:SocketAddr::from(([127,0,0,1],sock.local_addr().unwrap().port())),socket,limit:FULL_FRAGMENT,oversized:0};
+    let mut f=Fixture::new(host,guest,Some(route));
+    f.set_dense(true);
+    f.until("retry key and ACK", |f| f.client().audit.applied_deltas>0 && f.server().peers[0].audit.retries>=2);
+    let old=f.client().credentials.unwrap();
+    assert!(f.lan.as_ref().unwrap().key_loss.as_ref().unwrap().ack_dropped);
+    f.host.begin_match();
+    f.until("new match and compression base", |f| f.client().credentials.is_some_and(|c| c.epoch!=old.epoch)
+        && f.client().audit.applied_deltas>0);
+    let c=f.client().credentials;
+    let key=f.client().audit.key.clone();
+    let route=f.lan.as_ref().unwrap();
+    let packets=&route.key_loss.as_ref().unwrap().old_packets;
+    assert!(packets.len()>1);
+    for packet in packets {route.socket.send_to(packet,route.guest).unwrap();}
+    f.guest.service_network(Instant::now());
+    assert!(f.client().credentials == c);
+    assert_eq!(f.client().audit.key,key);
 }

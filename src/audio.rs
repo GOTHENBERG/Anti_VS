@@ -1,6 +1,6 @@
 use macroquad::audio::{load_sound, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
 
-pub use crate::ecs::world::AudioEvent;
+pub use anti_vs_sim::presentation::AudioEvent;
 
 pub struct MusicTrack {
     pub title: &'static str,

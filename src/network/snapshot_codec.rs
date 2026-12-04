@@ -7,6 +7,10 @@ pub(super) const MAX_SNAPSHOT_BYTES: usize = 2_000_000;
 pub(super) const MAX_DECOMPRESSED_SNAPSHOT_BYTES: usize = 8_000_000;
 const OUTPUT_BLOCK: usize = 8192;
 
+#[cfg(test)]
+#[path = "replication_delta_tests.rs"]
+mod replication_delta_tests;
+
 pub(crate) struct SnapshotEncoder {
     raw: Vec<u8>,
     compressed: Vec<u8>,
@@ -82,6 +86,9 @@ impl Default for SnapshotDecoder {
 }
 
 impl SnapshotDecoder {
+    #[cfg(feature = "audit12")]
+    pub(super) fn raw_body(&self) -> &[u8] { &self.raw }
+
     pub(crate) fn decode(&mut self, compressed: &[u8]) -> Option<WorldSnapshot> {
         self.decode_v1(compressed).ok()
     }
@@ -111,7 +118,7 @@ impl SnapshotDecoder {
         Ok(snapshot)
     }
 
-    fn inflate(&mut self, compressed: &[u8], prefix_len: usize) -> Option<&[u8]> {
+    pub(super) fn inflate(&mut self, compressed: &[u8], prefix_len: usize) -> Option<&[u8]> {
         if compressed.len() > MAX_SNAPSHOT_BYTES - prefix_len {
             return None;
         }

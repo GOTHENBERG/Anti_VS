@@ -1,4 +1,4 @@
-use macroquad::prelude::Vec2;
+use glam::Vec2;
 
 /// Вычисление силы отталкивания по закону обратных квадратов (Потенциальные поля)
 pub fn calculate_repel_force(target: Vec2, obstacle: Vec2, max_radius: f32, strength: f32) -> Vec2 {

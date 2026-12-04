@@ -1,3 +1,7 @@
+[workspace]
+members = ["sim"]
+resolver = "3"
+
 [package]
 name = "Anti_VS"
 version = "0.1.0"
@@ -8,10 +12,12 @@ description = "Reverse Survivor: The Director — a reverse auto-battler rogueli
 [features]
 default = ["iroh-net"]
 iroh-net = ["dep:iroh", "dep:tokio", "dep:bytes"]
-allocation-profile = []
-sensor-ablation = []
+audit12 = []
+allocation-profile = ["anti_vs_sim/allocation-profile"]
+sensor-ablation = ["anti_vs_sim/sensor-ablation"]
 
 [dependencies]
+anti_vs_sim = { path = "sim" }
 macroquad = { version = "0.4.16", features = ["audio"] }
 rayon = "1.12.0"
 serde = { version = "1.0.229", features = ["derive"] }

@@ -1,4 +1,5 @@
-use macroquad::prelude::*;
+use glam::Vec2;
+use crate::presentation::*;
 use crate::core::rand;
 use crate::core::math::{calculate_attract_force, calculate_repel_force};
 use crate::ai::models::BossModel;
@@ -18,7 +19,11 @@ pub(crate) struct BossMotion {
     pub dashed: bool,
 }
 
-pub fn update_boss_ai(world: &mut World, actor: usize, dt: f32) -> BossMotion {
+pub(crate) fn update_boss_ai(world: &mut World, actor: usize, dt: f32) -> BossMotion {
+    update_boss_ai_with_presentation(&mut NoPresentation, world, actor, dt)
+}
+
+pub(crate) fn update_boss_ai_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, actor: usize, dt: f32) -> BossMotion {
     update_boss_timers(world, actor, dt);
     if !world.bosses[actor].boss_health.is_alive() {
         world.bosses[actor].boss_vel = Vec2::ZERO;
@@ -87,7 +92,7 @@ pub fn update_boss_ai(world: &mut World, actor: usize, dt: f32) -> BossMotion {
     };
 
     if should_dash {
-        resolve_boss_dash(world, actor, dash_dir);
+        resolve_boss_dash_with_presentation(presentation, world, actor, dash_dir);
     } else {
         world.bosses[actor].boss_vel = desired_vel;
         let boss = &mut world.bosses[actor];
@@ -104,7 +109,19 @@ pub fn update_boss_ai(world: &mut World, actor: usize, dt: f32) -> BossMotion {
     }
 }
 
-pub fn update_player_boss(
+pub(crate) fn update_player_boss(
+    world: &mut World,
+    actor: usize,
+    dt: f32,
+    move_dir: Vec2,
+    aim_dir: Vec2,
+    dash_pressed: bool,
+) -> BossMotion {
+    update_player_boss_with_presentation(&mut NoPresentation, world, actor, dt, move_dir, aim_dir, dash_pressed)
+}
+
+pub(crate) fn update_player_boss_with_presentation(
+    presentation: &mut dyn PresentationSink,
     world: &mut World,
     actor: usize,
     dt: f32,
@@ -130,7 +147,7 @@ pub fn update_player_boss(
         } else {
             world.bosses[actor].boss_facing
         };
-        resolve_boss_dash(world, actor, direction);
+        resolve_boss_dash_with_presentation(presentation, world, actor, direction);
     } else {
         let speed = world.bosses[actor].boss_inventory.get_movement_speed(160.0);
         world.bosses[actor].boss_vel = if move_dir.length_squared() > 0.01 {
@@ -164,6 +181,10 @@ fn update_boss_timers(world: &mut World, actor: usize, dt: f32) {
 }
 
 pub fn resolve_boss_dash(world: &mut World, actor: usize, dash_dir: Vec2) {
+    resolve_boss_dash_with_presentation(&mut NoPresentation, world, actor, dash_dir)
+}
+
+pub fn resolve_boss_dash_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, actor: usize, dash_dir: Vec2) {
     let map_w = crate::core::MAP_WIDTH;
     let map_h = crate::core::MAP_HEIGHT;
     let dir = if dash_dir.length_squared() > 0.01 { dash_dir.normalize() } else { world.bosses[actor].boss_facing };
@@ -177,12 +198,7 @@ pub fn resolve_boss_dash(world: &mut World, actor: usize, dash_dir: Vec2) {
     world.bosses[actor].boss_dash_cooldown = BOSS_DASH_BASE_COOLDOWN_SECONDS
         * world.bosses[actor].boss_inventory.get_cooldown_multiplier();
 
-    if world.presentation_enabled() {
-        world.push_audio(crate::audio::AudioEvent::BossDash);
-        world.spawn_particles(old_pos, 20, GOLD, 120.0);
-        world.spawn_particles(dash_target, 20, YELLOW, 140.0);
-        world.add_floating_text(dash_target, "РЫВОК (DASH)!".to_string(), YELLOW, 1.3);
-    }
+    presentation.cue(Cue::Dash { from: old_pos, to: dash_target });
 
     for proj in &mut world.projectiles {
         if proj.faction == crate::ecs::components::combat::Faction::Director
@@ -197,9 +213,9 @@ pub fn resolve_boss_dash(world: &mut World, actor: usize, dash_dir: Vec2) {
     world.spatial_grid.query_aabb_unique(dash_target - pad, dash_target + pad, |idx| {
         if let Some(mob) = world.mobs.get_mut(idx) {
             if mob.health.is_alive() && mob.pos.distance_squared(dash_target) < 90.0 * 90.0 {
-                mob.health.take_attributed_damage(80.0, &mut mob.last_hit_boss_id, Some(owner));
+                mob.health.take_attributed_damage(80.0, mob.last_hit_boss_id, Some(owner));
                 if !mob.knockback_immune {
-                    mob.knockback_vel += dir * 240.0;
+                    *mob.knockback_vel += dir * 240.0;
                 }
             }
         }
@@ -249,10 +265,11 @@ fn compute_heuristic_movement(
     let mut total_force = Vec2::ZERO;
     let mut mobs_in_close = 0;
     let pad = Vec2::splat(180.0);
+    let positions = world.mobs.visible().positions();
     world.spatial_grid.query_aabb_unique(boss_pos - pad, boss_pos + pad, |idx| {
-        if let Some(mob) = world.mobs.get(idx) {
-            mobs_in_close += usize::from(mob.pos.distance_squared(boss_pos) < 90.0 * 90.0);
-            total_force += calculate_repel_force(boss_pos, mob.pos, 180.0, repulsion);
+        if let Some(&pos) = positions.get(idx) {
+            mobs_in_close += usize::from(pos.distance_squared(boss_pos) < 90.0 * 90.0);
+            total_force += calculate_repel_force(boss_pos, pos, 180.0, repulsion);
         }
     });
 
@@ -447,6 +464,10 @@ fn evaluate_perk_choice(
 
 /// Адаптивный выбор из 3 карт при Level-Up босса на основе синергий и ДНК-приоритетов
 pub fn handle_boss_level_up(world: &mut World, actor: usize) {
+    handle_boss_level_up_with_presentation(&mut NoPresentation, world, actor)
+}
+
+pub fn handle_boss_level_up_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, actor: usize) {
     let choices = generate_perk_choices(&world.bosses[actor].boss_inventory);
     if choices.is_empty() {
         return;
@@ -471,7 +492,7 @@ pub fn handle_boss_level_up(world: &mut World, actor: usize) {
     }
 
     // Применение выбранного перка
-    apply_perk_choice(world, actor, best_choice);
+    apply_perk_choice_with_presentation(presentation, world, actor, best_choice);
 }
 
 pub fn generate_perk_choices(inventory: &BossInventory) -> Vec<PerkChoice> {
@@ -638,25 +659,30 @@ pub fn generate_relic_choices(inventory: &BossInventory) -> Vec<PerkChoice> {
 }
 
 fn record_perk_announcement(
+    presentation: &mut dyn PresentationSink,
     world: &mut World,
     actor: usize,
     pos: Vec2,
     text: String,
-    color: Color,
+    color: Tint,
     scale: f32,
     duration: f32,
     particles: Option<(usize, f32)>,
 ) {
     world.bosses[actor].boss_inventory.last_chosen_perk = Some(text.clone());
     world.bosses[actor].boss_inventory.perk_announcement_timer = duration;
-    world.add_floating_text(pos, text, color, scale);
+    presentation.add_floating_text(pos, format_args!("{}", text), color, scale);
     if let Some((count, speed)) = particles {
-        world.spawn_particles(pos, count, color, speed);
+        presentation.spawn_particles(pos, count, color, speed);
     }
 }
 
 pub fn apply_perk_choice(world: &mut World, actor: usize, choice: PerkChoice) {
-    world.push_audio(crate::audio::AudioEvent::BossLevelUp);
+    apply_perk_choice_with_presentation(&mut NoPresentation, world, actor, choice)
+}
+
+pub fn apply_perk_choice_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, actor: usize, choice: PerkChoice) {
+    presentation.push_audio(AudioEvent::BossLevelUp);
     let boss_pos = world.bosses[actor].boss_pos;
     match choice {
         PerkChoice::EvolveWeapon { from, to } => {
@@ -666,14 +692,14 @@ pub fn apply_perk_choice(world: &mut World, actor: usize, choice: PerkChoice) {
                 w.damage *= crate::content::weapons::EvolutionRecipe::DAMAGE_MULTIPLIER;
                 w.base_cooldown *= crate::content::weapons::EvolutionRecipe::COOLDOWN_MULTIPLIER;
 
-                if world.presentation_enabled() {
+                if presentation.enabled() {
                     let name = crate::content::weapons::get_weapon_def(to).name;
-                    record_perk_announcement(
+                    record_perk_announcement(presentation,
                         world,
                         actor,
                         boss_pos,
                         format!("ЭВОЛЮЦИЯ: {}!", name),
-                        GOLD,
+                        Tint::Gold,
                         1.6,
                         3.5,
                         Some((40, 160.0)),
@@ -687,13 +713,13 @@ pub fn apply_perk_choice(world: &mut World, actor: usize, choice: PerkChoice) {
                 (w.damage, w.base_cooldown) = crate::content::weapons::upgrade_weapon_stats(w.damage, w.base_cooldown);
                 let new_level = w.level;
 
-                if world.presentation_enabled() {
-                    record_perk_announcement(
+                if presentation.enabled() {
+                    record_perk_announcement(presentation,
                         world,
                         actor,
                         boss_pos,
                         format!("ОРУЖИЕ +1: {} (Ур. {})", crate::content::weapons::get_weapon_def(kind).name, new_level),
-                        SKYBLUE,
+                        Tint::SkyBlue,
                         1.2,
                         2.0,
                         None,
@@ -702,13 +728,13 @@ pub fn apply_perk_choice(world: &mut World, actor: usize, choice: PerkChoice) {
             } else if world.bosses[actor].boss_inventory.weapons.len() < MAX_WEAPON_SLOTS {
                 let weapon = crate::content::weapons::get_weapon_def(kind).initial_slot();
                 world.bosses[actor].boss_inventory.weapons.push(weapon);
-                if world.presentation_enabled() {
-                    record_perk_announcement(
+                if presentation.enabled() {
+                    record_perk_announcement(presentation,
                         world,
                         actor,
                         boss_pos,
                         format!("НОВОЕ ОРУЖИЕ: {}", crate::content::weapons::get_weapon_def(kind).name),
-                        GREEN,
+                        Tint::Green,
                         1.3,
                         2.5,
                         None,
@@ -784,13 +810,13 @@ pub fn apply_perk_choice(world: &mut World, actor: usize, choice: PerkChoice) {
                 _ => {}
             }
 
-            if world.presentation_enabled() {
-                record_perk_announcement(
+            if presentation.enabled() {
+                record_perk_announcement(presentation,
                     world,
                     actor,
                     boss_pos,
                     format!("ПАССИВКА: {}", crate::content::passives::get_passive_def(kind).name),
-                    VIOLET,
+                    Tint::Violet,
                     1.2,
                     2.0,
                     None,
@@ -801,13 +827,13 @@ pub fn apply_perk_choice(world: &mut World, actor: usize, choice: PerkChoice) {
             if let Some(w) = world.bosses[actor].boss_inventory.weapons.get_mut(weapon_idx) {
                 w.limit_break_level += 1;
                 w.damage *= 1.12;
-                if world.presentation_enabled() {
-                    record_perk_announcement(
+                if presentation.enabled() {
+                    record_perk_announcement(presentation,
                         world,
                         actor,
                         boss_pos,
                         format!("ВОЗВЫШЕНИЕ: {} (+12% Урона)", name),
-                        GOLD,
+                        Tint::Gold,
                         1.4,
                         2.5,
                         Some((25, 150.0)),
@@ -819,13 +845,13 @@ pub fn apply_perk_choice(world: &mut World, actor: usize, choice: PerkChoice) {
             if let Some(w) = world.bosses[actor].boss_inventory.weapons.get_mut(weapon_idx) {
                 w.limit_break_level += 1;
                 w.base_cooldown = (w.base_cooldown * 0.94).max(0.12);
-                if world.presentation_enabled() {
-                    record_perk_announcement(
+                if presentation.enabled() {
+                    record_perk_announcement(presentation,
                         world,
                         actor,
                         boss_pos,
                         format!("ВОЗВЫШЕНИЕ: {} (-6% КД)", name),
-                        SKYBLUE,
+                        Tint::SkyBlue,
                         1.4,
                         2.5,
                         Some((20, 140.0)),
@@ -837,13 +863,13 @@ pub fn apply_perk_choice(world: &mut World, actor: usize, choice: PerkChoice) {
             if let Some(w) = world.bosses[actor].boss_inventory.weapons.get_mut(weapon_idx) {
                 w.limit_break_level += 1;
                 w.bonus_projectiles += 1;
-                if world.presentation_enabled() {
-                    record_perk_announcement(
+                if presentation.enabled() {
+                    record_perk_announcement(presentation,
                         world,
                         actor,
                         boss_pos,
                         format!("ВОЗВЫШЕНИЕ: {} (+1 Снаряд)", name),
-                        ORANGE,
+                        Tint::Orange,
                         1.4,
                         2.5,
                         Some((30, 160.0)),
@@ -855,13 +881,13 @@ pub fn apply_perk_choice(world: &mut World, actor: usize, choice: PerkChoice) {
             let health = &mut world.bosses[actor].boss_health;
             health.max += 160.0;
             health.heal(health.max * 0.25);
-            if world.presentation_enabled() {
-                record_perk_announcement(
+            if presentation.enabled() {
+                record_perk_announcement(presentation,
                     world,
                     actor,
                     boss_pos,
                     "ВОЗВЫШЕНИЕ: Закалка Титана (+160 HP, Лечение)".to_string(),
-                    GREEN,
+                    Tint::Green,
                     1.5,
                     3.0,
                     Some((35, 180.0)),
@@ -872,13 +898,13 @@ pub fn apply_perk_choice(world: &mut World, actor: usize, choice: PerkChoice) {
             world.bosses[actor].boss_resistances.flat_armor += 2.0;
             world.bosses[actor].boss_resistances.physical_res = (world.bosses[actor].boss_resistances.physical_res + 0.03).min(0.75);
             world.bosses[actor].boss_resistances.fire_res = (world.bosses[actor].boss_resistances.fire_res + 0.03).min(0.75);
-            if world.presentation_enabled() {
-                record_perk_announcement(
+            if presentation.enabled() {
+                record_perk_announcement(presentation,
                     world,
                     actor,
                     boss_pos,
                     "ВОЗВЫШЕНИЕ: Адаптивная Броня (+2 Брони, +3% Резисты)".to_string(),
-                    PURPLE,
+                    Tint::Purple,
                     1.5,
                     3.0,
                     Some((25, 160.0)),
@@ -887,13 +913,13 @@ pub fn apply_perk_choice(world: &mut World, actor: usize, choice: PerkChoice) {
         }
         PerkChoice::LimitBreakPredatorSpeed => {
             world.bosses[actor].boss_inventory.bonus_move_speed_multiplier += 0.08;
-            if world.presentation_enabled() {
-                record_perk_announcement(
+            if presentation.enabled() {
+                record_perk_announcement(presentation,
                     world,
                     actor,
                     boss_pos,
                     "ВОЗВЫШЕНИЕ: Скорость Хищника (+8% Скорости бега)".to_string(),
-                    YELLOW,
+                    Tint::Yellow,
                     1.3,
                     2.5,
                     Some((20, 140.0)),
@@ -921,7 +947,7 @@ mod tests {
 
         crate::ecs::systems::movement::update_movement(&mut world, 0.05);
 
-        for mob in &world.mobs {
+        for mob in world.mobs.iter() {
             let direct_to_boss = (world.bosses[0].boss_pos - mob.pos).normalize();
             let mob_heading = mob.vel.normalize_or_zero();
             let cosine = mob_heading.dot(direct_to_boss);
@@ -938,7 +964,8 @@ mod tests {
     #[test]
     fn test_boss_ai_policy_fl_autonomy() {
         let mut world = World::new();
-        world.boss_model = crate::ai::load_trained_boss_model();
+        let models = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../models");
+        world.boss_model = crate::ai::load_models_for_training(&models).unwrap().0;
 
         let initial_pos = world.bosses[0].boss_pos;
         update_boss_ai(&mut world, 0, 0.05);

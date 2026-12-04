@@ -1,12 +1,13 @@
-use macroquad::prelude::*;
+use crate::presentation::*;
+use glam::Vec2;
 #[cfg(feature = "allocation-profile")]
-use crate::bench::audit_timing::{Section, scope};
+use crate::audit_timing::{Section, scope};
 use crate::core::rand;
 use crate::ai::models::{BossModel, DirectorModel};
 use crate::ai::neural_net::{DirectorActionContext, DirectorDecision};
 use crate::content::mobs::{get_squad_config, spawn_squad_in_sector};
 use crate::content::structures::{
-    can_place_blood_altar, spawn_blood_altar, BLOOD_ALTAR_COST,
+    can_place_blood_altar, spawn_blood_altar, spawn_blood_altar_with_presentation, BLOOD_ALTAR_COST,
 };
 use crate::core::{MAP_HEIGHT, MAP_WIDTH};
 use crate::core::time::{FIXED_SIM_DT, MatchRules};
@@ -198,6 +199,7 @@ fn run_headless_simulation_inner(
     while !tick::match_finished(&world) {
         let outcome = step_match(&mut world, None, |world| {
             run_director_decision(
+                &mut NoPresentation,
                 world,
                 world.game_time,
                 director_model,
@@ -270,6 +272,7 @@ fn run_headless_simulation_inner(
 
 /// Один такт решений Директора. Возвращает всё через `world` и счётчики.
 fn run_director_decision(
+    presentation: &mut dyn PresentationSink,
     world: &mut World,
     sim_time: f32,
     model: &DirectorModel,
@@ -282,13 +285,14 @@ fn run_director_decision(
         let ctx = build_director_context(world);
         let decision = net.forward(&obs, &ctx);
 
-        apply_neural_director_decision(world, decision, altars_built, mobs_spawned_by_tier);
+        apply_neural_director_decision(presentation, world, decision, altars_built, mobs_spawned_by_tier);
     } else {
-        run_director_fallback(world, model, altars_built, mobs_spawned_by_tier);
+        run_director_fallback(presentation, world, model, altars_built, mobs_spawned_by_tier);
     }
 }
 
 fn apply_neural_director_decision(
+    presentation: &mut dyn PresentationSink,
     world: &mut World,
     decision: DirectorDecision,
     altars_built: &mut usize,
@@ -314,7 +318,7 @@ fn apply_neural_director_decision(
                 })
                 .unwrap_or(false);
 
-            if spent && crate::content::structures::try_spawn_tier_altar(world, target_pos, altar_tier) {
+            if spent && crate::content::structures::try_spawn_tier_altar_with_presentation(presentation, world, target_pos, altar_tier) {
                 *altars_built += 1;
             }
         }
@@ -392,9 +396,14 @@ fn apply_neural_director_decision(
 
 /// Runs one AI Director action for a live match using the same policy and action masks as training.
 pub fn update_director_policy(world: &mut World, sim_time: f32, model: &DirectorModel) {
+    update_director_policy_with_presentation(&mut NoPresentation, world, sim_time, model)
+}
+
+pub fn update_director_policy_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, sim_time: f32, model: &DirectorModel) {
     let mut altars_built = 0usize;
     let mut mobs_spawned_by_tier = [0usize; 16];
     run_director_decision(
+        presentation,
         world,
         sim_time,
         model,
@@ -426,6 +435,7 @@ fn build_director_context(world: &World) -> DirectorActionContext {
 
 /// Старое весовое поведение Директора для моделей без нейросети.
 fn run_director_fallback(
+    presentation: &mut dyn PresentationSink,
     world: &mut World,
     model: &DirectorModel,
     altars_built: &mut usize,
@@ -453,7 +463,7 @@ fn run_director_fallback(
                 if let Some(director) = world.directors.first_mut() {
                     if director.spend_points(BLOOD_ALTAR_COST) {
                         director.altar_cooldown = director.altar_max_cooldown;
-                        spawn_blood_altar(world, candidate);
+                        spawn_blood_altar_with_presentation(presentation, world, candidate);
                         placed = true;
                         break;
                     }
@@ -588,7 +598,7 @@ mod tests {
         let mut altars = 0;
         let mut spawned = [0; 16];
         world.run_authoritative(|world| {
-            apply_neural_director_decision(world, decision, &mut altars, &mut spawned);
+            apply_neural_director_decision(&mut NoPresentation, world, decision, &mut altars, &mut spawned);
         });
         (altars, spawned)
     }
@@ -796,7 +806,7 @@ mod tests {
         let mut built = 0;
         let mut spawned = [0; 16];
         world.run_authoritative(|world| {
-            run_director_decision(world, 0.0, &fallback, &mut built, &mut spawned);
+            run_director_decision(&mut NoPresentation, world, 0.0, &fallback, &mut built, &mut spawned);
         });
         assert_eq!(built, 1);
         assert_eq!(spawned, [0; 16], "the fallback also checks spent before the altar");
@@ -819,12 +829,12 @@ mod tests {
         let model = force_director_preference(usize::from(tier), None);
         assert_eq!(forecast(&world, &model).target_action, 0);
 
-        crate::execute_command(&mut world, Command::SpawnSquadMax { director_id, tier });
+        crate::authority::execute_command(&mut world, Command::SpawnSquadMax { director_id, tier });
         assert!(world.mobs.is_empty());
         assert_eq!(world.directors[0].points, squad.cost, "bulk command checks unlock");
 
         // The manual command charges the price. The caller UI gates the unlock.
-        crate::execute_command(&mut world, Command::SpawnSquad { director_id, tier });
+        crate::authority::execute_command(&mut world, Command::SpawnSquad { director_id, tier });
         assert_eq!(world.mobs.len(), squad.count);
         assert_eq!(world.directors[0].points, 0.0);
         assert_eq!(world.directors[0].squad_cooldowns[usize::from(tier - 1)], FIXED_SIM_DT);
@@ -851,7 +861,7 @@ mod tests {
                 if runtime {
                     update_director_policy(world, world.game_time, &model);
                 } else {
-                    run_director_decision(world, world.game_time, &model, &mut 0, &mut [0; 16]);
+                    run_director_decision(&mut NoPresentation, world, world.game_time, &model, &mut 0, &mut [0; 16]);
                 }
             }).unwrap();
             assert_eq!(decisions, 1);

@@ -1,6 +1,8 @@
 use macroquad::prelude::*;
+use crate::ecs::mobs::VisibleMobRef;
 use crate::ecs::components::inventory::WeaponType;
-use crate::ecs::world::{BossPlayerState, MatchView, MobEntity, MoveClickEffect, RenderFrame};
+use crate::ecs::world::{BossPlayerState, MatchView, MoveClickEffect};
+use crate::window_presentation::{RenderFrame};
 use crate::render::font::GameFonts;
 use crate::render::mob_culling::{HERO_LABEL_SIZE, ViewBounds, hero_enrage_label};
 #[cfg(feature = "allocation-profile")]
@@ -18,7 +20,9 @@ const ALTAR_TIER_LABELS: [&str; 16] = [
 pub fn render_world(frame: &RenderFrame<'_>, fonts: &GameFonts, textures: &GameTextures, cam_pos: Vec2, cam_zoom: f32) {
     let world = &frame.state;
     render_world_inner(frame, fonts, textures, cam_pos, cam_zoom, |view, time, zoom| {
-        let visible = world.mobs.iter().filter(|mob| view.submits(mob));
+        let visible = world.mobs.positions().iter().zip(world.mobs.radii()).enumerate()
+            .filter(|&(_, (&pos, &radius))| view.submits(pos, radius))
+            .map(|(slot, _)| world.mobs.row(slot));
         draw_visible_mobs(visible, time, textures, fonts, world.bosses[0].boss_pos, zoom);
     });
 }
@@ -35,7 +39,7 @@ pub(crate) fn render_world_profiled(
     let world = &frame.state;
     render_world_inner(frame, fonts, textures, cam_pos, cam_zoom, |view, time, zoom| {
         let metrics = culling.select(world, view);
-        let visible = culling.selected().iter().map(|&index| &world.mobs[index]);
+        let visible = culling.selected().iter().map(|&index| world.mobs.row(index));
         draw_visible_mobs(visible, time, textures, fonts, world.bosses[0].boss_pos, zoom);
         metrics
     })
@@ -646,7 +650,7 @@ fn render_world_inner<R>(
 }
 
 fn draw_visible_mobs<'a>(
-    visible_mobs: impl Iterator<Item = &'a MobEntity> + Clone,
+    visible_mobs: impl Iterator<Item = VisibleMobRef<'a>> + Clone,
     time: f32,
     textures: &GameTextures,
     fonts: &GameFonts,

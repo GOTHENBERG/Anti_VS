@@ -1,6 +1,6 @@
-use macroquad::prelude::Vec2;
+use glam::Vec2;
 #[cfg(feature = "allocation-profile")]
-use crate::bench::audit_timing::{Section, scope};
+use crate::audit_timing::{Section, scope};
 use crate::core::spatial_grid::{SpatialGrid, CELL_SIZE};
 
 pub const CROWD_COLS: usize = 207;
@@ -378,43 +378,6 @@ impl CrowdDensityGrid {
                 *mob_pos += push;
             }
         }
-    }
-}
-
-/// Structure of Arrays (SoA) для координат и скоростей мобов.
-/// Позволяет обрабатывать 20 000 позиций непрерывным потоком в L2-кэше (160 КБ вместо 2.4 МБ).
-#[derive(Default, Clone, Debug)]
-pub struct MobMotionSoA {
-    pub pos: Vec<Vec2>,
-    pub vel: Vec<Vec2>,
-    pub speed: Vec<f32>,
-    pub target: Vec<Vec2>,
-}
-
-impl MobMotionSoA {
-    pub fn with_capacity(cap: usize) -> Self {
-        Self {
-            pos: Vec::with_capacity(cap),
-            vel: Vec::with_capacity(cap),
-            speed: Vec::with_capacity(cap),
-            target: Vec::with_capacity(cap),
-        }
-    }
-
-    #[inline]
-    pub fn clear(&mut self) {
-        self.pos.clear();
-        self.vel.clear();
-        self.speed.clear();
-        self.target.clear();
-    }
-
-    #[inline]
-    pub fn push(&mut self, pos: Vec2, vel: Vec2, speed: f32, target: Vec2) {
-        self.pos.push(pos);
-        self.vel.push(vel);
-        self.speed.push(speed);
-        self.target.push(target);
     }
 }
 

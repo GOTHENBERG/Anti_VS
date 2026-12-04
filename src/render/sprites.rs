@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use macroquad::prelude::*;
-use crate::ecs::world::MobEntity;
+use crate::ecs::mobs::VisibleMobRef;
 use crate::render::textures::GameTextures;
 
 const FLOOR_TILE_SIZE: f32 = 100.0;
@@ -339,7 +339,7 @@ pub fn draw_boss(pos: Vec2, vel: Vec2, facing: Vec2, invulnerable: bool, skin: u
 }
 
 /// Отрисовка моба (текстурные спрайты с процедурным fallback)
-pub fn draw_mob_sprite(mob: &MobEntity, time: f32, textures: &GameTextures, boss_pos: Vec2) {
+pub fn draw_mob_sprite(mob: VisibleMobRef<'_>, time: f32, textures: &GameTextures, boss_pos: Vec2) {
     let frame_idx = (time * 8.0 + (mob.id as f32) * 0.7) as usize;
     let flip_x = mob.vel.x < -0.1;
 
@@ -419,7 +419,7 @@ pub fn draw_mob_sprite(mob: &MobEntity, time: f32, textures: &GameTextures, boss
     }
 }
 
-pub(super) fn mob_sprite_dimensions(mob: &MobEntity) -> (f32, f32) {
+pub(super) fn mob_sprite_dimensions(mob: VisibleMobRef<'_>) -> (f32, f32) {
     let size = match mob.tier {
         1 | 5 => 30.0,
         2 | 11 => 36.0,
@@ -445,7 +445,7 @@ pub(super) fn mob_sprite_dimensions(mob: &MobEntity) -> (f32, f32) {
     }
 }
 
-pub fn draw_mob_details(mob: &MobEntity, time: f32, textures: &GameTextures, boss_pos: Vec2, zoom: f32) {
+pub fn draw_mob_details(mob: VisibleMobRef<'_>, time: f32, textures: &GameTextures, boss_pos: Vec2, zoom: f32) {
     if textures.get_mob_texture(mob.tier, 0).is_some() {
         let (_, draw_h) = mob_sprite_dimensions(mob);
         // Джазовые парящие нотки над танцующими в ритм существами
@@ -494,7 +494,7 @@ pub fn draw_mob_details(mob: &MobEntity, time: f32, textures: &GameTextures, bos
     }
 }
 
-fn draw_void_lord(mob: &MobEntity, time: f32) {
+fn draw_void_lord(mob: VisibleMobRef<'_>, time: f32) {
     let p = mob.pos;
     let r = mob.radius;
     let pulse = (time * 5.0).sin() * 3.0;
@@ -523,7 +523,7 @@ fn draw_void_lord(mob: &MobEntity, time: f32) {
     draw_circle(p.x, p.y - 4.0, 3.5, WHITE);
 }
 
-fn draw_inferno_archdemon(mob: &MobEntity, time: f32) {
+fn draw_inferno_archdemon(mob: VisibleMobRef<'_>, time: f32) {
     let p = mob.pos;
     let r = mob.radius;
     let flame_p = (time * 8.0).sin() * 4.0;
@@ -549,7 +549,7 @@ fn draw_inferno_archdemon(mob: &MobEntity, time: f32) {
 }
 
 /// Тир 1: Скелет-пехотинец (процедурный fallback)
-fn draw_skeleton(mob: &MobEntity, time: f32) {
+fn draw_skeleton(mob: VisibleMobRef<'_>, time: f32) {
     let p = mob.pos;
     let dir = mob.vel.normalize_or_zero();
     let norm = Vec2::new(-dir.y, dir.x);
@@ -573,7 +573,7 @@ fn draw_skeleton(mob: &MobEntity, time: f32) {
 }
 
 /// Тир 2: Чёрная гончая (процедурный fallback)
-fn draw_hound(mob: &MobEntity, time: f32) {
+fn draw_hound(mob: VisibleMobRef<'_>, time: f32) {
     let p = mob.pos;
     let dir = if mob.vel.length_squared() > 1.0 { mob.vel.normalize() } else { Vec2::X };
     let norm = Vec2::new(-dir.y, dir.x);
@@ -593,7 +593,7 @@ fn draw_hound(mob: &MobEntity, time: f32) {
 }
 
 /// Тир 3: Культист-стрелок (процедурный fallback)
-fn draw_cultist(mob: &MobEntity, time: f32) {
+fn draw_cultist(mob: VisibleMobRef<'_>, time: f32) {
     let p = mob.pos;
     let float_y = (time * 4.0 + (mob.id as f32)).sin() * 2.5;
 
@@ -618,7 +618,7 @@ fn draw_cultist(mob: &MobEntity, time: f32) {
 }
 
 /// Тир 4: Ледяной голем (процедурный fallback)
-fn draw_ice_golem(mob: &MobEntity, _time: f32) {
+fn draw_ice_golem(mob: VisibleMobRef<'_>, _time: f32) {
     let p = mob.pos;
     draw_ellipse(p.x, p.y + 20.0, 24.0, 9.0, 0.0, Color::new(0.0, 0.0, 0.0, 0.5));
     draw_circle(p.x, p.y, 20.0, Color::new(0.25, 0.65, 0.85, 1.0));
@@ -633,7 +633,7 @@ fn draw_ice_golem(mob: &MobEntity, _time: f32) {
 }
 
 /// Тир 5: Камикадзе (процедурный fallback)
-fn draw_kamikaze(mob: &MobEntity, time: f32) {
+fn draw_kamikaze(mob: VisibleMobRef<'_>, time: f32) {
     let p = mob.pos;
     let dir = mob.vel.normalize_or_zero();
     let frenzied_bob = (time * 24.0 + (mob.id as f32)).sin() * 2.0;

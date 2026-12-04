@@ -57,6 +57,8 @@ pub async fn run(output: &Path) -> io::Result<()> {
         for guests in if boss_host { [1, 4, 7] } else { [1, 4, 8] } {
             for mobs in [0, 600, 20_000] {
                 for spread in [false, true] {
+                    #[cfg(feature = "audit12")]
+                    if std::env::args().any(|a| a == "--audit12-dense") && (boss_host || guests != 8 || mobs != 20_000) { continue; }
                     if std::env::args().any(|arg| arg == "--audit-network-live-full-room")
                         && !(mobs == 20_000 && spread && guests == if boss_host { 7 } else { 8 })
                     {
@@ -101,46 +103,16 @@ pub async fn run(output: &Path) -> io::Result<()> {
                     // No autonomous altars: the zero-mob fixture must begin empty.
                     world.structures.clear();
                     if spread {
-                        let old: Vec<_> = world.bosses.iter().map(|b| b.boss_pos).collect();
-                        let new: Vec<_> = (0..bosses)
-                            .map(|i| {
-                                vec2(
-                                    2500.0 + (i % 4) as f32 * 6500.0,
-                                    2500.0 + (i / 4) as f32 * 10_000.0,
-                                )
-                            })
-                            .collect();
-                        for (i, b) in world.bosses.iter_mut().enumerate() {
-                            b.boss_pos = new[i];
-                        }
-                        for m in &mut world.mobs {
-                            let i = old
-                                .iter()
-                                .enumerate()
-                                .min_by(|(_, a), (_, b)| {
-                                    a.distance_squared(m.pos)
-                                        .total_cmp(&b.distance_squared(m.pos))
-                                })
-                                .unwrap()
-                                .0;
-                            m.pos += new[i] - old[i];
-                        }
-                        for (i, p) in world.projectiles.iter_mut().enumerate() {
-                            let shift = new[i % bosses] - old[i % bosses];
-                            p.pos += shift;
-                            p.prev_pos += shift;
-                        }
-                        for (i, g) in world.gems.iter_mut().enumerate() {
-                            g.pos += new[i % bosses] - old[0];
-                        }
-                        world.rebuild_spatial_grid();
+                        spread_bosses(&mut world);
                     }
+                    let mut presentation = crate::window_presentation::PresentationState::interactive();
                     let mut commands = Vec::new();
                     let mut paused = false;
                     // Join and apply a baseline before starting the live measured interval.
                     let join_start = Instant::now();
                     loop {
-                        crate::apply_pending_frame_commands(
+                        crate::apply_pending_frame_commands_with_presentation(
+                            &mut presentation,
                             &mut world,
                             &mut *host.lock(),
                             &mut paused,
@@ -165,12 +137,16 @@ pub async fn run(output: &Path) -> io::Result<()> {
                         clear_background(BLACK);
                         next_frame().await;
                     }
+                    #[cfg(feature = "audit12")]
+                    let initial_bytes = host.lock().audit12_counts().0;
                     let start = Instant::now();
                     let mut last = start;
                     let mut accumulator = FrameTickAccumulator::default();
                     let mut tick_ms = Vec::new();
                     let mut frame_ms = Vec::new();
                     let mut render_ms = Vec::new();
+                    #[cfg(feature = "audit12")]
+                    let mut age_ms = Vec::new();
                     let mut min_mobs = world.mobs.len();
                     let mut max_mobs = min_mobs;
                     let mut max_projectiles = 0;
@@ -187,7 +163,7 @@ pub async fn run(output: &Path) -> io::Result<()> {
                         let now = Instant::now();
                         let elapsed = (now - last).as_secs_f32();
                         last = now;
-                        world.clear_transient_visuals();
+                        presentation.clear_transient_visuals();
                         for (i, p) in peers.iter_mut().enumerate() {
                             let mut net = p.net.lock();
                             if net.present_guest(&mut p.view, now) != GuestUpdate::Unchanged {
@@ -196,6 +172,8 @@ pub async fn run(output: &Path) -> io::Result<()> {
                                 p.saw_projectiles |= !frame.state.projectiles.is_empty();
                                 p.saw_gems |= !frame.state.gems.is_empty();
                             }
+                            #[cfg(feature = "audit12")]
+                            age_ms.push(f64::from(world.simulation_tick.saturating_sub(p.view.simulation_tick)) * 50.0);
                             if let Some(id) = net.assigned_player_id() {
                                 net.send_command(Command::BossInput {
                                     player_id: id,
@@ -210,23 +188,25 @@ pub async fn run(output: &Path) -> io::Result<()> {
                             }
                         }
                         let tick_start = std::cell::Cell::new(Instant::now());
-                        crate::advance_runtime_frame(
+                        crate::advance_runtime_frame_with_presentation(
+                            &mut presentation,
                             &mut world,
                             &mut accumulator,
                             elapsed,
                             role,
                             &model,
                             &mut input,
-                            |w| {
+                            |w, presentation| {
                                 tick_start.set(Instant::now());
-                                crate::apply_pending_frame_commands(
+                                crate::apply_pending_frame_commands_with_presentation(
+                                    presentation,
                                     w,
                                     &mut *host.lock(),
                                     &mut paused,
                                     &mut commands,
                                 );
                             },
-                            |_, _| {
+                            |_, _, _| {
                                 tick_ms.push(tick_start.get().elapsed().as_secs_f64() * 1000.0);
                             },
                         );
@@ -243,9 +223,9 @@ pub async fn run(output: &Path) -> io::Result<()> {
                             zoom: vec2(0.5 / screen_width(), -0.5 / screen_height()),
                             ..Default::default()
                         });
-                        render_world(&world.render_frame(), &fonts, &textures, center, 0.25);
+                        render_world(&presentation.authority_frame(&world), &fonts, &textures, center, 0.25);
                         set_default_camera();
-                        let frame = world.render_frame();
+                        let frame = presentation.authority_frame(&world);
                         let clock = crate::core::time::GameClock::from_world(&world);
                         if boss_host {
                             crate::render::ui::render_boss_ui(
@@ -313,7 +293,8 @@ pub async fn run(output: &Path) -> io::Result<()> {
                                 && p.saw_projectiles
                                 && p.saw_gems
                         });
-                    let record = json!({"kind":"case","boss_host":boss_host,"guests":guests,
+                    #[allow(unused_mut)]
+                    let mut record = json!({"kind":"case","boss_host":boss_host,"guests":guests,
                         "initial_mobs":mobs,"spread":spread,"passed":passed,
                         "seconds":start.elapsed().as_secs_f64(),"ticks":world.simulation_tick,
                         "frames":frame_ms.len(),"min_mobs":min_mobs,"max_mobs":max_mobs,
@@ -324,6 +305,11 @@ pub async fn run(output: &Path) -> io::Result<()> {
                         "peers":peers.iter().map(|p| json!({"id":p.net.lock().assigned_player_id(),
                             "tick":p.view.simulation_tick,"updates":p.updates,
                             "projectiles":p.saw_projectiles,"gems":p.saw_gems})).collect::<Vec<_>>()});
+                    #[cfg(feature = "audit12")]
+                    {
+                        let (tx,deltas,retries,retained) = host.lock().audit12_counts();
+                        record["replication"] = json!({"host_bytes":tx-initial_bytes,"deltas":deltas,"key_retries":retries,"retained_bytes":retained,"age_p95_ms":quantile(&mut age_ms,0.95)});
+                    }
                     writeln!(file, "{record}")?;
                     file.flush()?;
                     println!("{record}");
@@ -335,4 +321,41 @@ pub async fn run(output: &Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+pub(super) fn spread_bosses(world: &mut crate::ecs::world::World) {
+    let bosses = world.bosses.len();
+    let old: Vec<_> = world.bosses.iter().map(|b| b.boss_pos).collect();
+    let new: Vec<_> = (0..bosses)
+        .map(|i| {
+            vec2(
+                2500.0 + (i % 4) as f32 * 6500.0,
+                2500.0 + (i / 4) as f32 * 10_000.0,
+            )
+        })
+        .collect();
+    for (i, b) in world.bosses.iter_mut().enumerate() {
+        b.boss_pos = new[i];
+    }
+    for pos in world.mobs.positions_mut() {
+        let i = old
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| {
+                a.distance_squared(*pos)
+                    .total_cmp(&b.distance_squared(*pos))
+            })
+            .unwrap()
+            .0;
+        *pos += new[i] - old[i];
+    }
+    for (i, p) in world.projectiles.iter_mut().enumerate() {
+        let shift = new[i % bosses] - old[i % bosses];
+        p.pos += shift;
+        p.prev_pos += shift;
+    }
+    for (i, g) in world.gems.iter_mut().enumerate() {
+        g.pos += new[i % bosses] - old[0];
+    }
+    world.rebuild_spatial_grid();
 }

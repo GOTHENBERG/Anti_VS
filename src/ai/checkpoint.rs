@@ -58,7 +58,7 @@ impl LoadedModels {
     }
 }
 
-pub(crate) fn content_hash_hex(bytes: &[u8]) -> String {
+pub fn content_hash_hex(bytes: &[u8]) -> String {
     let hash = bytes.iter().fold(0xcbf29ce484222325u64, |hash, &byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
     });
@@ -279,7 +279,7 @@ fn read_verified(dir: &Path) -> Result<LoadedModels, LoadError> {
 
 /// Freeze the currently selected pair in a new, self-contained release directory.
 /// A broken current generation must fail the build rather than ship a fallback.
-pub(crate) fn stage_release(root: &Path, destination: &Path) -> io::Result<usize> {
+pub fn stage_release(root: &Path, destination: &Path) -> io::Result<usize> {
     let pointer = root.join(POINTER);
     let source = match read_optional(&pointer).map_err(io::Error::other)? {
         Some(bytes) => {
@@ -307,7 +307,7 @@ pub(crate) fn stage_release(root: &Path, destination: &Path) -> io::Result<usize
     Ok(staged)
 }
 
-pub(crate) fn verify_release(root: &Path) -> io::Result<usize> {
+pub fn verify_release(root: &Path) -> io::Result<usize> {
     let models = read_verified(root).map_err(io::Error::other)?;
     models.manifest.map(|manifest| manifest.generation_id)
         .ok_or_else(|| io::Error::other("release requires a verified model manifest"))

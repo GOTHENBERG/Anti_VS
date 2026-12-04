@@ -1,0 +1,35 @@
+field parity: 120/120
+one 600 p50avg_us 48.07 47.01
+one 20000 p50avg_us 173.24 169.88
+eight 600 p50avg_us 304.27 90.19
+eight 20000 p50avg_us 440.56 224.34
+uniform 600 p50avg_us 397.44 402.41
+uniform 20000 p50avg_us 659.28 639.84
+field parity: 120/120
+one 600 p50avg_us 45.96 44.28
+one 20000 p50avg_us 174.03 170.31
+eight 600 p50avg_us 303.93 90.28
+eight 20000 p50avg_us 443.31 226.31
+uniform 600 p50avg_us 408.10 412.10
+uniform 20000 p50avg_us 633.81 632.20
+field parity: 120/120
+one 600 p50avg_us 45.91 44.40
+one 20000 p50avg_us 174.01 172.80
+eight 600 p50avg_us 306.71 90.51
+eight 20000 p50avg_us 440.84 224.30
+uniform 600 p50avg_us 396.27 405.71
+uniform 20000 p50avg_us 631.14 631.37
+field parity: 120/120
+one 600 p50avg_us 46.41 44.77
+one 20000 p50avg_us 172.73 171.83
+eight 600 p50avg_us 306.07 90.23
+eight 20000 p50avg_us 436.06 224.31
+uniform 600 p50avg_us 388.57 395.60
+uniform 20000 p50avg_us 635.81 635.17
+field parity: 120/120
+one 600 p50avg_us 44.43 45.07
+one 20000 p50avg_us 173.43 174.49
+eight 600 p50avg_us 307.99 93.60
+eight 20000 p50avg_us 440.54 222.63
+uniform 600 p50avg_us 396.08 396.51
+uniform 20000 p50avg_us 630.00 649.37

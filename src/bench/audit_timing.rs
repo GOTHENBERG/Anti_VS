@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Section {
+pub enum Section {
     Movement,
     MobLoop,
     SpatialBeforeMovement,
@@ -25,7 +25,7 @@ pub(crate) enum Section {
 }
 
 impl Section {
-    pub(crate) const ALL: [Self; Self::COUNT] = [
+    pub const ALL: [Self; Self::COUNT] = [
         Self::Movement, Self::MobLoop, Self::SpatialBeforeMovement, Self::SpatialAfterMovement,
         Self::SpatialRepair, Self::GridQuery, Self::Skills, Self::DensitySplat, Self::DensityBlur,
         Self::DensitySat, Self::Homing, Self::Xpbd, Self::SoulLinkDamage, Self::GemMerge, Self::Spawn,
@@ -33,7 +33,7 @@ impl Section {
     ];
     const COUNT: usize = Self::PolicyClone as usize + 1;
 
-    pub(crate) fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::Movement => "movement",
             Self::MobLoop => "mob_loop",
@@ -59,17 +59,17 @@ impl Section {
 }
 
 #[derive(Default)]
-pub(crate) struct Sample {
+pub struct Sample {
     elapsed: [Duration; Section::COUNT],
     calls: [u64; Section::COUNT],
 }
 
 impl Sample {
-    pub(crate) fn duration(&self, section: Section) -> Duration {
+    pub fn duration(&self, section: Section) -> Duration {
         self.elapsed[section as usize]
     }
 
-    pub(crate) fn calls(&self, section: Section) -> u64 {
+    pub fn calls(&self, section: Section) -> u64 {
         self.calls[section as usize]
     }
 }
@@ -83,12 +83,12 @@ struct Capture {
     sample: Sample,
 }
 
-pub(crate) struct Timer {
+pub struct Timer {
     start: Option<Instant>,
     section: Section,
 }
 
-pub(crate) fn scope(section: Section) -> Timer {
+pub fn scope(section: Section) -> Timer {
     let collecting = ACTIVE.with(|active| {
         active.borrow().as_ref().is_some_and(|capture| capture.mask & (1 << section as usize) != 0)
     });
@@ -112,11 +112,11 @@ impl Drop for Timer {
 
 /// Capture inclusive time for the calling thread. A timer surrounding a Rayon
 /// call includes time waiting for its workers. Worker-local timers are excluded.
-pub(crate) fn measure<T>(run: impl FnOnce() -> T) -> (T, Sample) {
+pub fn measure<T>(run: impl FnOnce() -> T) -> (T, Sample) {
     measure_mask(u64::MAX, run)
 }
 
-pub(crate) fn measure_section<T>(section: Section, run: impl FnOnce() -> T) -> (T, Sample) {
+pub fn measure_section<T>(section: Section, run: impl FnOnce() -> T) -> (T, Sample) {
     measure_mask(1 << section as usize, run)
 }
 

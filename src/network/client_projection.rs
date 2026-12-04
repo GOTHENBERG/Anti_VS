@@ -11,16 +11,16 @@ use crate::core::{
     spatial_grid::SpatialGrid,
     time::{FIXED_SIM_DT, MatchRules},
 };
-use crate::ecs::world::{
-    AcidPoolEntity, BlackHoleEntity, BossPlayerState, BossRoster, DirectorState, MatchView,
-    MobEntity, PlayerId, PresentationState, ProjectileEntity, RenderFrame, SoulGemEntity,
-    StructureEntity,
-};
+use crate::ecs::mobs::VisibleMobs;
+use crate::ecs::world::{AcidPoolEntity, BlackHoleEntity, BossPlayerState, BossRoster, DirectorState, MatchView, PlayerId, ProjectileEntity, SoulGemEntity, StructureEntity};
+#[cfg(test)]
+use crate::ecs::world::MobEntity;
+use crate::window_presentation::{PresentationState, RenderFrame};
 
 pub(crate) struct ClientProjection {
     pub bosses: BossRoster,
     pub directors: Vec<DirectorState>,
-    pub mobs: Vec<MobEntity>,
+    pub mobs: VisibleMobs,
     pub projectiles: Vec<ProjectileEntity>,
     pub gems: Vec<SoulGemEntity>,
     structures: Vec<StructureEntity>,
@@ -49,7 +49,7 @@ impl Default for ClientProjection {
         Self {
             bosses: BossRoster::from_players(vec![focus]).unwrap(),
             directors: vec![],
-            mobs: vec![],
+            mobs: VisibleMobs::default(),
             projectiles: vec![],
             gems: vec![],
             structures: vec![],
@@ -137,6 +137,8 @@ impl ClientProjection {
             bosses: &self.bosses,
             directors: &self.directors,
             mobs: &self.mobs,
+            mob_speeds: &[],
+            mob_resistances: &[],
             projectiles: &self.projectiles,
             gems: &self.gems,
             structures: &self.structures,
@@ -228,8 +230,10 @@ impl ClientProjection {
             self.directors.push(director.into());
         }
         self.mobs.clear();
-        self.mobs
-            .extend(snapshot.mobs.into_iter().map(MobEntity::from));
+        self.mobs.reserve(snapshot.mobs.len());
+        for mob in snapshot.mobs {
+            self.mobs.push(mob.into());
+        }
         self.projectiles.clear();
         self.projectiles
             .extend(snapshot.projectiles.into_iter().map(ProjectileEntity::from));
@@ -285,10 +289,10 @@ impl ClientProjection {
             boss.boss_pos = track.sample(alpha);
         }
         let mut rebuild = roster_changed;
-        for (mob, (_, track)) in self.mobs.iter_mut().zip(&self.mob_tracks.current) {
+        for (position, (_, track)) in self.mobs.positions_mut().iter_mut().zip(&self.mob_tracks.current) {
             let pos = track.sample(alpha);
-            rebuild |= mob.pos != pos;
-            mob.pos = pos;
+            rebuild |= *position != pos;
+            *position = pos;
         }
         for (projectile, (_, track)) in self
             .projectiles
@@ -298,7 +302,7 @@ impl ClientProjection {
             projectile.pos = track.sample(alpha);
         }
         if rebuild {
-            self.spatial_grid.rebuild_from_slice(&self.mobs, |m| m.pos);
+            self.spatial_grid.rebuild_from_positions(self.mobs.positions());
         }
     }
 }
@@ -455,21 +459,21 @@ mod tests {
         let halfway = t1 + Duration::from_millis(50);
         view.advance(halfway);
         assert_eq!(
-            (view.mobs[0].pos, view.mobs[1].pos),
+            (view.mobs.row(0).pos, view.mobs.row(1).pos),
             (point(1600.0), point(550.0))
         );
         assert_eq!(
             (view.projectiles[0].pos, view.projectiles[1].pos),
             (point(1200.0), point(650.0))
         );
-        assert!(view.spatial_grid.covers_slice(&view.mobs, |m| m.pos));
+        assert!(view.spatial_grid.covers_slice(view.mobs.positions(), |&pos| pos));
 
         // Unchanged endpoints keep their original clock. Corrections at the same tick snap.
         sample.sequence += 1;
         sample.mobs.reverse();
         sample.projectiles[0].pos = point(1210.0).into();
         assert!(view.accept(sample.clone(), 1, halfway));
-        assert_eq!(view.mobs[0].pos, point(550.0));
+        assert_eq!(view.mobs.row(0).pos, point(550.0));
         assert_eq!(view.projectiles[0].pos, point(1210.0));
         assert_eq!(view.projectiles[1].pos, point(650.0));
 
@@ -486,8 +490,8 @@ mod tests {
             ..absent
         });
         view.accept(sample, 1, t2 + Duration::from_millis(100));
-        assert_eq!(view.mobs[1].pos, point(620.0));
-        assert!(view.spatial_grid.covers_slice(&view.mobs, |m| m.pos));
+        assert_eq!(view.mobs.row(1).pos, point(620.0));
+        assert!(view.spatial_grid.covers_slice(view.mobs.positions(), |&pos| pos));
     }
 
     #[test]

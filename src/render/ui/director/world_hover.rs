@@ -3,7 +3,7 @@ use super::super::panels::draw_world_entity_tooltip;
 use crate::ai::sensors::{BOSS_OBS_SIZE, DIRECTOR_INPUT_SIZE};
 use crate::content::mobs::get_squad_config;
 use crate::ecs::components::inventory::{MAX_PASSIVE_SLOTS, MAX_WEAPON_SLOTS};
-use crate::ecs::world::RenderFrame;
+use crate::window_presentation::{RenderFrame};
 use crate::render::font::GameFonts;
 use macroquad::prelude::*;
 use std::sync::LazyLock;
@@ -152,10 +152,11 @@ impl WorldHover {
             hovered_mob = world
                 .mobs
                 .get(idx)
-                .filter(|mob| position.distance(mob.pos) < mob.radius + 12.0);
+                .filter(|mob| position.distance(mob.pos) < mob.radius + 12.0)
+                .map(|mob| (idx, mob));
             hovered_mob.is_some()
         });
-        let Some(mob) = hovered_mob else { return };
+        let Some((slot, mob)) = hovered_mob else { return };
         let tier = mob.tier;
         let name = get_squad_config(tier).name;
         let squad = self
@@ -163,8 +164,8 @@ impl WorldHover {
             .get(tier, format_args!("[ОТРЯД] {name} (Тир {tier})"));
         let hp = mob.health.current;
         let max_hp = mob.health.max;
-        let speed = mob.speed;
-        let armor = mob.resistances.flat_armor;
+        let speed = world.mob_speeds.get(slot).copied().unwrap_or_default();
+        let armor = world.mob_resistances.get(slot).map_or(0.0, |r| r.flat_armor);
         let stats = self.mob_stats.get(
             (
                 rounded_key(hp, 1.0),

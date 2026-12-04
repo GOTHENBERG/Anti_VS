@@ -1,7 +1,7 @@
 use std::io;
 use std::path::Path;
 
-use macroquad::prelude::{Vec2, vec2};
+use glam::{Vec2, vec2};
 use rayon::prelude::*;
 use serde::Serialize;
 
@@ -454,7 +454,7 @@ fn analyze_role(
     })
 }
 
-pub(crate) fn run_sensor_ablation(output: &Path, threads: usize) -> Result<(), Box<dyn std::error::Error>> {
+pub fn run_sensor_ablation(output: &Path, threads: usize) -> Result<(), Box<dyn std::error::Error>> {
     let ((models, selection, mut holdout), _) = with_game_rng(Pcg32::new(0xAB1A_7108), || (
         super::load_models_for_training(Path::new("models")),
         ControlLeagueRoster::canonical(),

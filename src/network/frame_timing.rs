@@ -15,10 +15,10 @@ pub(super) fn now() -> Option<Instant> {
     FRAME_TIME.get()
 }
 
-struct FrameClock(Option<Instant>);
+pub(super) struct FrameClock(Option<Instant>);
 
 impl FrameClock {
-    fn start(at: Instant) -> Self {
+    pub(super) fn start(at: Instant) -> Self {
         Self(FRAME_TIME.replace(Some(at)))
     }
 }

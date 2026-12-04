@@ -1,4 +1,5 @@
-use macroquad::prelude::*;
+use glam::Vec2;
+use super::mobs::{MobTable, VisibleMobs};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::OnceLock;
 use crate::core::random::{Pcg32, game_rng_state, with_game_rng};
@@ -55,7 +56,6 @@ impl MobEntity {
         crate::content::mobs::is_ranged_tier(self.tier)
     }
 
-    #[cfg(test)]
     pub fn new_test(id: usize, pos: Vec2, tier: u8) -> Self {
         Self {
             id,
@@ -142,52 +142,10 @@ pub struct AcidPoolEntity {
 }
 
 #[derive(Clone, Debug)]
-pub struct FloatingTextEntity {
-    pub pos: Vec2,
-    pub vel: Vec2,
-    pub text: String,
-    pub color: Color,
-    pub lifetime: f32,
-    pub scale: f32,
-}
-
-#[derive(Clone, Debug)]
-pub struct ParticleEntity {
-    pub pos: Vec2,
-    pub vel: Vec2,
-    pub color: Color,
-    pub radius: f32,
-    pub lifetime: f32,
-    pub max_lifetime: f32,
-}
-
-#[derive(Clone, Debug)]
 pub struct MoveClickEffect {
     pub pos: Vec2,
     pub timer: f32,
     pub duration: f32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum AudioEvent {
-    BossHit,
-    BossDash,
-    BossLevelUp,
-    BossDeath,
-    BladeSlash,
-    FireBlast,
-    LaserBeam,
-    ArcaneScepter,
-    LightningStrike,
-    IceFreeze,
-    RocketSwarm,
-    SummonMob,
-    AltarBuild,
-    UpgradeGrade,
-    UiClick,
-    BookOpen,
-    BookClose,
-    ObeliskActivate,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -329,7 +287,7 @@ pub struct BossPlayerState {
 }
 
 impl BossPlayerState {
-    pub(crate) fn queue_waypoint(&mut self, requested: Vec2, append: bool) -> Option<MoveClickEffect> {
+    pub fn queue_waypoint(&mut self, requested: Vec2, append: bool) -> Option<MoveClickEffect> {
         if !requested.is_finite() {
             return None;
         }
@@ -368,7 +326,7 @@ impl BossPlayerState {
         Self::with_inventory(id, pos, name.into(), skin, BossInventory::new())
     }
 
-    pub(crate) fn with_inventory(id: PlayerId, pos: Vec2, name: String, skin: u8, inventory: BossInventory) -> Self {
+    pub fn with_inventory(id: PlayerId, pos: Vec2, name: String, skin: u8, inventory: BossInventory) -> Self {
         Self {
             id,
             boss_pos: pos,
@@ -498,67 +456,6 @@ impl std::ops::IndexMut<usize> for BossRoster {
     }
 }
 
-#[derive(Default)]
-pub(crate) struct PresentationState {
-    suppressed: bool,
-    floating_texts: Vec<FloatingTextEntity>,
-    particles: Vec<ParticleEntity>,
-    lightning_arcs: Vec<LightningArc>,
-    pub(crate) move_click_effects: Vec<MoveClickEffect>,
-    screen_shake: f32,
-    audio_events: Vec<AudioEvent>,
-}
-
-type LightningArc = (Vec2, Vec2, f32);
-
-pub(crate) const LIGHTNING_ARC_LIFETIME: f32 = 0.22;
-pub(crate) const DEATH_RAY_LIFETIME: f32 = 0.28;
-
-impl PresentationState {
-    pub fn add_floating_text(&mut self, pos: Vec2, text: String, color: Color, scale: f32) {
-        if self.floating_texts.len() < 300 {
-            self.floating_texts.push(FloatingTextEntity {
-                pos: pos + Vec2::new(crate::core::visual_rand::gen_range(-10.0, 10.0), crate::core::visual_rand::gen_range(-10.0, 5.0)),
-                vel: Vec2::new(crate::core::visual_rand::gen_range(-15.0, 15.0), -45.0),
-                text,
-                color,
-                lifetime: 0.8,
-                scale,
-            });
-        }
-    }
-
-    pub(crate) fn replace_replicated_arcs(&mut self, arcs: impl IntoIterator<Item = LightningArc>) {
-        self.lightning_arcs.clear();
-        self.lightning_arcs.extend(arcs);
-    }
-
-    pub fn visual_effects(&self) -> VisualEffects<'_> {
-        VisualEffects {
-            floating_texts: &self.floating_texts,
-            particles: &self.particles,
-            lightning_arcs: &self.lightning_arcs,
-            move_click_effects: &self.move_click_effects,
-            screen_shake: self.screen_shake,
-        }
-    }
-
-    fn interactive() -> Self {
-        Self { floating_texts: Vec::with_capacity(500), particles: Vec::with_capacity(2000), ..Self::default() }
-    }
-
-    pub(in crate::ecs) fn age_lightning_arcs(&mut self, dt: f32) {
-        self.lightning_arcs.retain_mut(|(_, _, timer)| {
-            *timer -= dt;
-            *timer > 0.0
-        });
-    }
-
-    pub(in crate::ecs) fn emit_particle(&mut self, event: ParticleEntity) {
-        self.particles.push(event);
-    }
-}
-
 /// Reusable storage owned by the simulation. Its contents are valid only in
 /// the phase that fills them and never belong to a render frame or snapshot.
 pub(in crate::ecs) struct TickScratch {
@@ -596,7 +493,9 @@ impl Default for TickScratch {
 pub struct MatchView<'a> {
     pub bosses: &'a BossRoster,
     pub directors: &'a [DirectorState],
-    pub mobs: &'a [MobEntity],
+    pub mobs: &'a VisibleMobs,
+    pub mob_speeds: &'a [f32],
+    pub mob_resistances: &'a [Resistances],
     pub projectiles: &'a [ProjectileEntity],
     pub gems: &'a [SoulGemEntity],
     pub structures: &'a [StructureEntity],
@@ -606,25 +505,9 @@ pub struct MatchView<'a> {
     pub soul_link_tension: f32,
 }
 
-pub struct VisualEffects<'a> {
-    pub floating_texts: &'a [FloatingTextEntity],
-    pub particles: &'a [ParticleEntity],
-    pub lightning_arcs: &'a [LightningArc],
-    pub move_click_effects: &'a [MoveClickEffect],
-    pub screen_shake: f32,
-}
-
-pub struct BossModelInfo {
-    pub total_synapses: usize,
-    pub generation: u32,
-    pub fitness: f32,
-}
-
-pub struct RenderFrame<'a> {
-    pub state: MatchView<'a>,
-    pub effects: VisualEffects<'a>,
-    pub boss_model: Option<BossModelInfo>,
-}
+pub type LightningArc = (Vec2, Vec2, f32);
+pub const LIGHTNING_ARC_LIFETIME: f32 = 0.22;
+pub const DEATH_RAY_LIFETIME: f32 = 0.28;
 
 pub struct ReplicationFrame<'a> {
     state: MatchView<'a>,
@@ -638,14 +521,14 @@ pub struct ReplicationFrame<'a> {
 }
 
 impl ReplicationFrame<'_> {
-    pub(crate) fn state(&self) -> &MatchView<'_> {
+    pub fn state(&self) -> &MatchView<'_> {
         &self.state
     }
 
     /// Reuse the proof across recipients of this immutable frame.
-    pub(crate) fn spatial_grid_current(&self) -> bool {
+    pub fn spatial_grid_current(&self) -> bool {
         *self.spatial_grid_current.get_or_init(|| {
-            self.state.spatial_grid.covers_slice(self.state.mobs, |mob| mob.pos)
+            self.state.spatial_grid.covers_slice(self.state.mobs.positions(), |&pos| pos)
         })
     }
 }
@@ -665,10 +548,10 @@ pub struct World {
     // Сетка сплошной среды для гидродинамики толпы (Continuum Crowds)
     pub crowd_grid: crate::core::crowd::CrowdDensityGrid,
     pub(in crate::ecs) scratch: TickScratch,
-    pub(in crate::ecs) presentation: PresentationState,
+    pub(in crate::ecs) lightning_arcs: Vec<LightningArc>,
 
     // Мобы, снаряды, кристаллы (Data-Oriented плоские массивы)
-    pub mobs: Vec<MobEntity>,
+    pub mobs: MobTable,
     pub projectiles: Vec<ProjectileEntity>,
     pub gems: Vec<SoulGemEntity>,
     pub structures: Vec<StructureEntity>,
@@ -811,15 +694,13 @@ impl World {
         }
     }
 
-    pub fn presentation_enabled(&self) -> bool {
-        !self.is_headless && !self.presentation.suppressed
-    }
-
-    pub(crate) fn match_view(&self) -> MatchView<'_> {
+    pub fn match_view(&self) -> MatchView<'_> {
         MatchView {
             bosses: &self.bosses,
             directors: &self.directors,
-            mobs: &self.mobs,
+            mobs: self.mobs.visible(),
+            mob_speeds: self.mobs.speeds(),
+            mob_resistances: self.mobs.resistances(),
             projectiles: &self.projectiles,
             gems: &self.gems,
             structures: &self.structures,
@@ -827,22 +708,6 @@ impl World {
             black_holes: &self.black_holes,
             spatial_grid: &self.spatial_grid,
             soul_link_tension: self.soul_link_tension,
-        }
-    }
-
-    pub fn visual_effects(&self) -> VisualEffects<'_> {
-        self.presentation.visual_effects()
-    }
-
-    pub fn render_frame(&self) -> RenderFrame<'_> {
-        RenderFrame {
-            state: self.match_view(),
-            effects: self.visual_effects(),
-            boss_model: self.boss_model.as_ref().map(|model| BossModelInfo {
-                total_synapses: model.total_synapses,
-                generation: model.generation,
-                fitness: model.fitness,
-            }),
         }
     }
 
@@ -854,79 +719,25 @@ impl World {
             match_rules: self.match_rules,
             is_paused: self.is_network_paused,
             pause_initiator: self.pause_initiator.as_deref(),
-            lightning_arcs: &self.presentation.lightning_arcs,
+            lightning_arcs: &self.lightning_arcs,
             spatial_grid_current: OnceLock::new(),
         }
     }
 
-    pub(crate) fn set_presentation_suppressed(&mut self, suppressed: bool) {
-        self.presentation.suppressed = suppressed;
-    }
-
-    pub(crate) fn clear_transient_visuals(&mut self) {
-        self.presentation.particles.clear();
-        self.presentation.floating_texts.clear();
-    }
-
-    pub(in crate::ecs) fn emit_particle(&mut self, event: ParticleEntity) {
-        if self.presentation_enabled() {
-            self.presentation.emit_particle(event);
-        }
+    pub fn lightning_arcs(&self) -> &[LightningArc] {
+        &self.lightning_arcs
     }
 
     pub(in crate::ecs) fn emit_lightning_arc(&mut self, start: Vec2, end: Vec2, lifetime: f32) {
-        if self.presentation_enabled() {
-            self.presentation.lightning_arcs.push((start, end, lifetime));
-        }
+        self.lightning_arcs.push((start, end, lifetime));
     }
 
-    pub(crate) fn replace_replicated_arcs(&mut self, arcs: impl IntoIterator<Item = LightningArc>) {
-        self.presentation.replace_replicated_arcs(arcs);
+    pub fn replace_replicated_arcs(&mut self, arcs: impl IntoIterator<Item = LightningArc>) {
+        self.lightning_arcs.clear();
+        self.lightning_arcs.extend(arcs);
     }
 
-    pub(in crate::ecs) fn age_local_effects(&mut self, dt: f32) {
-        let effects = &mut self.presentation;
-        effects.floating_texts.retain_mut(|text| {
-            text.pos += text.vel * dt;
-            text.lifetime -= dt;
-            text.lifetime > 0.0
-        });
-        effects.particles.retain_mut(|particle| {
-            particle.pos += particle.vel * dt;
-            particle.vel *= 0.95;
-            particle.lifetime -= dt;
-            particle.lifetime > 0.0
-        });
-        if effects.screen_shake > 0.0 {
-            effects.screen_shake = (effects.screen_shake - dt * 15.0).max(0.0);
-        }
-        effects.move_click_effects.retain_mut(|effect| {
-            effect.timer -= dt;
-            effect.timer > 0.0
-        });
-    }
-
-    pub fn shake_screen(&mut self, amount: f32) {
-        if self.presentation_enabled() {
-            self.presentation.screen_shake = amount;
-        }
-    }
-
-    pub fn push_audio(&mut self, event: AudioEvent) {
-        if self.presentation_enabled() && self.presentation.audio_events.len() < 32 {
-            self.presentation.audio_events.push(event);
-        }
-    }
-
-    pub(crate) fn pending_audio_events(&self) -> &[AudioEvent] {
-        &self.presentation.audio_events
-    }
-
-    pub(crate) fn drain_audio_events(&mut self) -> impl Iterator<Item = AudioEvent> + '_ {
-        self.presentation.audio_events.drain(..)
-    }
-
-    pub(crate) fn pending_damage_count(&self) -> usize {
+    pub fn pending_damage_count(&self) -> usize {
         self.damage_queue.len()
     }
 
@@ -944,13 +755,13 @@ impl World {
     }
 
     /// Authority entry point for a tick or a command. Use the existing stream within the phase.
-    pub(crate) fn run_authoritative<T>(&mut self, run: impl FnOnce(&mut Self) -> T) -> T {
+    pub fn run_authoritative<T>(&mut self, run: impl FnOnce(&mut Self) -> T) -> T {
         let (result, updated) = with_game_rng(self.simulation_rng, || run(self));
         self.simulation_rng = updated;
         result
     }
 
-    pub(crate) fn simulation_rng_preview(&self) -> u32 {
+    pub fn simulation_rng_preview(&self) -> u32 {
         let mut rng = self.simulation_rng;
         rng.next_u32()
     }
@@ -972,8 +783,8 @@ impl World {
             spatial_grid: SpatialGrid::new(crate::core::MAP_WIDTH, crate::core::MAP_HEIGHT),
             crowd_grid: crate::core::crowd::CrowdDensityGrid::new(crate::core::MAP_WIDTH, crate::core::MAP_HEIGHT),
             scratch: TickScratch::default(),
-            presentation: if is_headless { PresentationState::default() } else { PresentationState::interactive() },
-            mobs: Vec::with_capacity(3000),
+            lightning_arcs: Vec::new(),
+            mobs: MobTable::with_capacity(3000),
             projectiles: Vec::with_capacity(1500),
             gems: Vec::with_capacity(3000),
             structures: Vec::new(),
@@ -995,12 +806,8 @@ impl World {
         }
     }
 
-    pub fn queue_boss_waypoint(&mut self, requested: Vec2, append: bool) {
-        if let Some(effect) = self.bosses[0].queue_waypoint(requested, append)
-            && self.presentation_enabled()
-        {
-            self.presentation.move_click_effects.push(effect);
-        }
+    pub fn queue_boss_waypoint(&mut self, requested: Vec2, append: bool) -> Option<MoveClickEffect> {
+        self.bosses[0].queue_waypoint(requested, append)
     }
 
     pub fn alloc_id(&mut self) -> usize {
@@ -1013,34 +820,6 @@ impl World {
     /// Индексы соответствуют ячейкам в момент сборки. Перемещение между
     /// ячейками и изменение порядка элементов могут его нарушить.
     pub fn rebuild_spatial_grid(&mut self) {
-        self.spatial_grid.rebuild_from_slice(&self.mobs, |mob| mob.pos);
-    }
-
-    pub fn add_floating_text(&mut self, pos: Vec2, text: String, color: Color, scale: f32) {
-        if self.presentation_enabled() {
-            self.presentation.add_floating_text(pos, text, color, scale);
-        }
-    }
-
-    pub fn spawn_particles(&mut self, pos: Vec2, count: usize, color: Color, speed_range: f32) {
-        if !self.presentation_enabled() {
-            return;
-        }
-        if self.presentation.particles.len() + count < 1500 {
-            for _ in 0..count {
-                let angle = crate::core::visual_rand::gen_range(0.0, std::f32::consts::PI * 2.0);
-                let speed = crate::core::visual_rand::gen_range(20.0, speed_range);
-                let vel = Vec2::new(angle.cos(), angle.sin()) * speed;
-                let lifetime = crate::core::visual_rand::gen_range(0.2, 0.5);
-                self.presentation.particles.push(ParticleEntity {
-                    pos,
-                    vel,
-                    color,
-                    radius: crate::core::visual_rand::gen_range(1.5, 3.5),
-                    lifetime,
-                    max_lifetime: lifetime,
-                });
-            }
-        }
+        self.spatial_grid.rebuild_from_positions(self.mobs.visible().positions());
     }
 }

@@ -1,10 +1,11 @@
-use macroquad::prelude::*;
-use rayon::prelude::*;
+use glam::Vec2;
+use crate::presentation::*;
+use crate::ecs::mobs::MotionRow;
 #[cfg(feature = "allocation-profile")]
-use crate::bench::audit_timing::{Section, scope};
+use crate::audit_timing::{Section, scope};
 use crate::ecs::components::combat::{DamagePacket, DamageType, Faction};
 use crate::ecs::components::inventory::{PassiveType, WeaponType};
-use crate::ecs::world::{MAX_BOSSES, MobEntity, PRIMARY_BOSS_ID, PlayerId, World};
+use crate::ecs::world::{MAX_BOSSES, PRIMARY_BOSS_ID, PlayerId, World};
 
 #[cfg(feature = "allocation-profile")]
 std::thread_local! {
@@ -13,7 +14,7 @@ std::thread_local! {
 
 /// Lets a benchmark switch only the mob loop in the same interactive simulation.
 #[cfg(feature = "allocation-profile")]
-pub(crate) fn with_mob_parallel<T>(parallel: bool, run: impl FnOnce() -> T) -> T {
+pub fn with_mob_parallel<T>(parallel: bool, run: impl FnOnce() -> T) -> T {
     struct Restore(Option<bool>);
     impl Drop for Restore {
         fn drop(&mut self) {
@@ -42,12 +43,13 @@ struct LiveBoss {
 
 #[inline(always)]
 fn mob_target_pos(
-    mob: &MobEntity,
+    target_boss_id: Option<PlayerId>,
+    pos: Vec2,
     primary_boss_pos: Vec2,
     primary_boss_alive: bool,
     live_coop_bosses: &[LiveBoss],
 ) -> Vec2 {
-    if let Some(id) = mob.target_boss_id {
+    if let Some(id) = target_boss_id {
         if id == PRIMARY_BOSS_ID && primary_boss_alive {
             return primary_boss_pos;
         }
@@ -57,9 +59,9 @@ fn mob_target_pos(
     }
 
     let mut nearest = primary_boss_alive
-        .then(|| (primary_boss_pos, primary_boss_pos.distance_squared(mob.pos)));
+        .then(|| (primary_boss_pos, primary_boss_pos.distance_squared(pos)));
     for player in live_coop_bosses {
-        let distance = player.pos.distance_squared(mob.pos);
+        let distance = player.pos.distance_squared(pos);
         if nearest.is_none_or(|(_, best)| distance < best) {
             nearest = Some((player.pos, distance));
         }
@@ -70,7 +72,7 @@ fn mob_target_pos(
 #[inline(always)]
 fn update_single_mob(
     mob_idx: usize,
-    mob: &mut MobEntity,
+    mob: MotionRow<'_>,
     primary_boss_pos: Vec2,
     primary_boss_alive: bool,
     live_coop_bosses: &[LiveBoss],
@@ -81,7 +83,7 @@ fn update_single_mob(
 ) {
     // Обновление таймеров статусов: вычисляем замедление/заморозку на текущий тик ДО декремента
     // и обнуляем суб-эпсилонный float-остаток, чтобы длительность N * 0.05с работала ровно N тиков.
-    mob.status.tick_damage(&mut mob.health, &mob.resistances, &mut mob.last_hit_boss_id, dt);
+    mob.status.tick_damage(mob.health, mob.resistances, mob.last_hit_boss_id, dt);
     let speed_mult = mob.status.get_speed_multiplier();
     if mob.status.slow_timer > 0.0 {
         tick_status_timer(&mut mob.status.slow_timer, dt);
@@ -91,15 +93,15 @@ fn update_single_mob(
     }
 
     // Кулдаун атаки уменьшается непрерывно, в том числе во время движения к боссу
-    if mob.attack_timer > 0.0 {
-        mob.attack_timer = (mob.attack_timer - dt).max(0.0);
+    if *mob.attack_timer > 0.0 {
+        *mob.attack_timer = (*mob.attack_timer - dt).max(0.0);
     }
 
     // Сначала назначенный живой Босс, затем ближайший живой в порядке слотов.
-    let target_pos = mob_target_pos(mob, primary_boss_pos, primary_boss_alive, live_coop_bosses);
+    let target_pos = mob_target_pos(mob.target_boss_id, *mob.pos, primary_boss_pos, primary_boss_alive, live_coop_bosses);
 
     // Движение к цели с учетом замедления и заморозки
-    let diff = target_pos - mob.pos;
+    let diff = target_pos - *mob.pos;
     let dist = diff.length();
 
     if dist > 2.0 && speed_mult > 0.0 {
@@ -107,25 +109,25 @@ fn update_single_mob(
         let speed = mob.speed * speed_mult;
 
         // Continuum Crowds: комбинируем вектор цели с градиентом давления толпы
-        mob.vel = crowd_grid.compute_steering(mob.pos, goal_dir, speed);
-        mob.pos += mob.vel * dt;
+        *mob.vel = crowd_grid.compute_steering(*mob.pos, goal_dir, speed);
+        *mob.pos += *mob.vel * dt;
 
         // Микро-отталкивание для мобов в той же ячейке (проверяет не более 1-2 соседей)
         crate::core::crowd::CrowdDensityGrid::micro_separate_same_cell(
             mob_idx,
-            &mut mob.pos,
+            mob.pos,
             prev_positions,
             spatial_grid,
             mob.radius * 1.8,
         );
     } else {
-        mob.vel = Vec2::ZERO;
+        *mob.vel = Vec2::ZERO;
     }
 
     // Применение импульса отбрасывания (knockback), кроме иммунных големов
     if !mob.knockback_immune && mob.knockback_vel.length_squared() > 1.0 {
-        mob.pos += mob.knockback_vel * dt;
-        mob.knockback_vel *= 0.88; // Плавное затухание импульса
+        *mob.pos += *mob.knockback_vel * dt;
+        *mob.knockback_vel *= 0.88; // Плавное затухание импульса
     }
 
     // Ограничение координат мобов границами карты (защита от вылета за карту при отталкивании)
@@ -135,8 +137,12 @@ fn update_single_mob(
 }
 
 pub fn update_movement(world: &mut World, dt: f32) {
+    update_movement_with_presentation(&mut NoPresentation, world, dt)
+}
+
+pub fn update_movement_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, dt: f32) {
     #[cfg(feature = "allocation-profile")]
-    let _movement_timing = crate::bench::audit_timing::scope(crate::bench::audit_timing::Section::Movement);
+    let _movement_timing = crate::audit_timing::scope(crate::audit_timing::Section::Movement);
     let boss_pos = world.bosses[0].boss_pos;
     let boss_vel = world.bosses[0].boss_vel;
     let primary_boss_alive = world.bosses[0].boss_health.is_alive();
@@ -150,9 +156,7 @@ pub fn update_movement(world: &mut World, dt: f32) {
 
     // 1. Построение плоского массива позиций (SoA) и сетки плотностей Continuum Crowds
     world.scratch.prev_mob_positions.clear();
-    for mob in &world.mobs {
-        world.scratch.prev_mob_positions.push(mob.pos);
-    }
+    world.scratch.prev_mob_positions.extend_from_slice(world.mobs.visible().positions());
     world.crowd_grid.clear();
     world.crowd_grid.splat_positions(&world.scratch.prev_mob_positions);
     world.crowd_grid.compute_blurred_gradients();
@@ -175,36 +179,13 @@ pub fn update_movement(world: &mut World, dt: f32) {
     let spatial_grid = &world.spatial_grid;
 
     #[cfg(feature = "allocation-profile")]
-    let mob_timing = crate::bench::audit_timing::scope(crate::bench::audit_timing::Section::MobLoop);
-    if is_headless {
-        world.mobs.iter_mut().enumerate().for_each(|(idx, mob)| {
-            update_single_mob(
-                idx,
-                mob,
-                boss_pos,
-                primary_boss_alive,
-                live_coop_bosses,
-                crowd_grid,
-                prev_positions,
-                spatial_grid,
-                dt,
-            );
-        });
-    } else {
-        world.mobs.par_iter_mut().enumerate().for_each(|(idx, mob)| {
-            update_single_mob(
-                idx,
-                mob,
-                boss_pos,
-                primary_boss_alive,
-                live_coop_bosses,
-                crowd_grid,
-                prev_positions,
-                spatial_grid,
-                dt,
-            );
-        });
-    }
+    let mob_timing = crate::audit_timing::scope(crate::audit_timing::Section::MobLoop);
+    world.mobs.for_each_motion(!is_headless, |idx, mob| {
+        update_single_mob(
+            idx, mob, boss_pos, primary_boss_alive, live_coop_bosses,
+            crowd_grid, prev_positions, spatial_grid, dt,
+        );
+    });
 
     #[cfg(feature = "allocation-profile")]
     drop(mob_timing);
@@ -242,15 +223,19 @@ pub fn update_movement(world: &mut World, dt: f32) {
             if proj.faction == Faction::Boss {
                 // Ищем ближайшего живого моба через Spatial Grid без аллокаций
                 world.spatial_grid.query_nearby_into(proj.pos, search_radius, homing_buf);
+                let mobs = world.mobs.visible();
+                let positions = mobs.positions();
+                let health = mobs.health();
+                let velocities = mobs.velocities();
                 for &idx in homing_buf.iter() {
-                    if let Some(mob) = world.mobs.get(idx) {
-                        if mob.health.is_alive() {
-                            let dist_sq = mob.pos.distance_squared(proj.pos);
-                            if dist_sq < min_dist_sq {
-                                min_dist_sq = dist_sq;
-                                closest_target_pos = Some(mob.pos);
-                                closest_target_vel = mob.vel;
-                            }
+                    if let Some(&pos) = positions.get(idx)
+                        && health[idx].is_alive()
+                    {
+                        let dist_sq = pos.distance_squared(proj.pos);
+                        if dist_sq < min_dist_sq {
+                            min_dist_sq = dist_sq;
+                            closest_target_pos = Some(pos);
+                            closest_target_vel = velocities[idx];
                         }
                     }
                 }
@@ -333,7 +318,7 @@ pub fn update_movement(world: &mut World, dt: f32) {
             for &idx in divinity_buf.iter() {
                 if let Some(mob) = world.mobs.get_mut(idx) {
                     if mob.health.is_alive() && mob.pos.distance_squared(proj.pos) < aura_rad * aura_rad {
-                        mob.health.take_attributed_damage(35.0 * dt, &mut mob.last_hit_boss_id, proj.owner_boss_id);
+                        mob.health.take_attributed_damage(35.0 * dt, mob.last_hit_boss_id, proj.owner_boss_id);
                     }
                 }
             }
@@ -344,7 +329,10 @@ pub fn update_movement(world: &mut World, dt: f32) {
     }
 
     // Обновление таймеров электрических дуг молний
-    world.presentation.age_lightning_arcs(dt);
+    world.lightning_arcs.retain_mut(|(_, _, timer)| {
+        *timer -= dt;
+        *timer > 0.0
+    });
 
     // 4. Обновление кислотных луж Босса (Чумные Сферы и Токсичный Мор)
     for pool in &mut world.acid_pools {
@@ -389,16 +377,7 @@ pub fn update_movement(world: &mut World, dt: f32) {
             world.bosses[0].boss_poison_dps = 0.0;
         }
 
-        if world.presentation_enabled() && crate::core::visual_rand::gen_range(0.0, 1.0) < 0.25 {
-            world.emit_particle(crate::ecs::world::ParticleEntity {
-                pos: world.bosses[0].boss_pos + Vec2::new(crate::core::visual_rand::gen_range(-14.0, 14.0), crate::core::visual_rand::gen_range(-14.0, 14.0)),
-                vel: Vec2::new(crate::core::visual_rand::gen_range(-10.0, 10.0), crate::core::visual_rand::gen_range(-25.0, -8.0)),
-                color: Color::new(0.65, 0.15, 0.85, 0.75),
-                radius: 2.2,
-                lifetime: 0.35,
-                max_lifetime: 0.35,
-            });
-        }
+        presentation.cue(Cue::Miasma { pos: world.bosses[0].boss_pos });
     } else {
         world.bosses[0].boss_poison_dps = 0.0;
     }
@@ -479,12 +458,15 @@ pub fn update_movement(world: &mut World, dt: f32) {
         }
     }
 
-    world.age_local_effects(dt);
+    if presentation.enabled() {
+        presentation.emit(PresentationEvent::Age(dt));
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ecs::world::MobEntity;
 
     #[test]
     fn mob_steering_prioritizes_assigned_boss_then_live_roster_order() {
@@ -494,13 +476,13 @@ mod tests {
             LiveBoss { id: 2, pos: Vec2::NEG_X, vel: Vec2::ZERO },
         ];
         let mut mob = MobEntity::new_test(20, Vec2::ZERO, 1);
-        assert_eq!(mob_target_pos(&mob, primary_pos, true, &live_coop), primary_pos);
-        assert_eq!(mob_target_pos(&mob, primary_pos, false, &live_coop), Vec2::Y);
+        assert_eq!(mob_target_pos(mob.target_boss_id, mob.pos, primary_pos, true, &live_coop), primary_pos);
+        assert_eq!(mob_target_pos(mob.target_boss_id, mob.pos, primary_pos, false, &live_coop), Vec2::Y);
 
         mob.target_boss_id = Some(2);
-        assert_eq!(mob_target_pos(&mob, primary_pos, true, &live_coop), Vec2::NEG_X);
+        assert_eq!(mob_target_pos(mob.target_boss_id, mob.pos, primary_pos, true, &live_coop), Vec2::NEG_X);
         mob.target_boss_id = Some(3);
-        assert_eq!(mob_target_pos(&mob, primary_pos, false, &live_coop), Vec2::Y);
-        assert_eq!(mob_target_pos(&mob, primary_pos, false, &[]), primary_pos);
+        assert_eq!(mob_target_pos(mob.target_boss_id, mob.pos, primary_pos, false, &live_coop), Vec2::Y);
+        assert_eq!(mob_target_pos(mob.target_boss_id, mob.pos, primary_pos, false, &[]), primary_pos);
     }
 }

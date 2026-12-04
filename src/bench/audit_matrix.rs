@@ -5,8 +5,9 @@ use crate::ai::models::{BossModel, DirectorModel};
 use crate::allocation_profile::{self, AllocationCounters, AllocationSample, Phase};
 use crate::core::time::{SIM_TICKS_PER_SECOND, ticks_to_seconds};
 use crate::ecs::components::inventory::BossInventory;
-use crate::ecs::systems::{movement::with_mob_parallel, tick::step_match};
+use crate::ecs::systems::{movement::with_mob_parallel, tick::step_match_with_presentation};
 use crate::ecs::world::World;
+use crate::window_presentation::PresentationState;
 
 use super::audit_timing::{self, Section};
 use super::{DEFAULT_SPATIAL_BACKEND, MobLayout, benchmark_step, populate_bench_world, workload_fingerprint};
@@ -74,17 +75,17 @@ impl Scenario {
         world
     }
 
-    fn step(self, world: &mut World, director_model: &DirectorModel) {
+    fn step(self, presentation: &mut PresentationState, world: &mut World, director_model: &DirectorModel) {
         if self.mobs == 0 {
-            step_match(world, None, |_| {}).expect("zero-mob control must stay in play");
+            step_match_with_presentation(presentation, world, None, |_, _| {}).expect("zero-mob control must stay in play");
         } else {
-            benchmark_step(world, director_model);
+            benchmark_step(presentation, world, director_model);
         }
     }
 
-    fn warm(self, world: &mut World, director_model: &DirectorModel, ticks: usize) {
+    fn warm(self, presentation: &mut PresentationState, world: &mut World, director_model: &DirectorModel, ticks: usize) {
         for _ in 0..ticks {
-            self.step(world, director_model);
+            self.step(presentation, world, director_model);
         }
     }
 }
@@ -134,7 +135,7 @@ fn print_capacity(world: &World) {
         world.mobs.capacity(), world.projectiles.capacity(), world.gems.capacity(),
         world.structures.capacity(), world.acid_pools.capacity(), world.black_holes.capacity(),
         world.directors.capacity(),
-        capacity_bytes(&world.mobs) + capacity_bytes(&world.projectiles) + capacity_bytes(&world.gems)
+        world.mobs.capacity_bytes() + capacity_bytes(&world.projectiles) + capacity_bytes(&world.gems)
             + capacity_bytes(&world.structures) + capacity_bytes(&world.acid_pools)
             + capacity_bytes(&world.black_holes) + capacity_bytes(&world.directors));
 }
@@ -156,12 +157,13 @@ fn run_scenario(scenario: Scenario, boss_model: &BossModel, director_model: &Dir
     let mut section_samples = Vec::with_capacity(SAMPLES);
     let mut allocation_samples = Vec::with_capacity(SAMPLES);
     let mut world = scenario.build(boss_model);
-    scenario.warm(&mut world, director_model, WARMUP);
+    let mut presentation = PresentationState::interactive();
+    scenario.warm(&mut presentation, &mut world, director_model, WARMUP);
     let mut low_mob_count = world.mobs.len();
     let mut high_mob_count = low_mob_count;
     for _ in 0..SAMPLES {
         let start = Instant::now();
-        scenario.step(&mut world, director_model);
+        scenario.step(&mut presentation, &mut world, director_model);
         raw_tick.push(start.elapsed());
         low_mob_count = low_mob_count.min(world.mobs.len());
         high_mob_count = high_mob_count.max(world.mobs.len());
@@ -170,17 +172,18 @@ fn run_scenario(scenario: Scenario, boss_model: &BossModel, director_model: &Dir
     drop(world);
 
     let mut world = scenario.build(boss_model);
-    scenario.warm(&mut world, director_model, WARMUP);
+    let mut presentation = PresentationState::interactive();
+    scenario.warm(&mut presentation, &mut world, director_model, WARMUP);
     for _ in 0..SAMPLES {
-        section_samples.push(audit_timing::measure(|| scenario.step(&mut world, director_model)).1);
+        section_samples.push(audit_timing::measure(|| scenario.step(&mut presentation, &mut world, director_model)).1);
     }
     assert_eq!(fingerprint(&world), expected, "{} in timing branch", scenario.label());
     drop(world);
 
-    let (mut world, setup) = allocation_profile::measure(|| scenario.build(boss_model));
-    let (_, warmup) = allocation_profile::measure(|| scenario.warm(&mut world, director_model, WARMUP));
+    let ((mut world, mut presentation), setup) = allocation_profile::measure(|| (scenario.build(boss_model), PresentationState::interactive()));
+    let (_, warmup) = allocation_profile::measure(|| scenario.warm(&mut presentation, &mut world, director_model, WARMUP));
     for _ in 0..SAMPLES {
-        allocation_samples.push(allocation_profile::measure(|| scenario.step(&mut world, director_model)).1);
+        allocation_samples.push(allocation_profile::measure(|| scenario.step(&mut presentation, &mut world, director_model)).1);
     }
     let end = allocation_profile::live_bytes();
     let tick_peak = allocation_samples.iter().map(|sample| sample.peak_live_bytes)
@@ -211,6 +214,16 @@ fn run_scenario(scenario: Scenario, boss_model: &BossModel, director_model: &Dir
         peak.saturating_sub(setup.start_live_bytes));
     print_capacity(&world);
 
+    if std::env::var_os("ANTI_VS_ECS_PROFILE_RAW").is_some() {
+        for (index, (duration, sample)) in raw_tick.iter().zip(&allocation_samples).enumerate() {
+            let counts = sample.total();
+            println!("MATRIX_RAW,{index},{},{},{},{},{}", duration.as_nanos(), counts.allocations,
+                counts.reallocations, counts.requested_bytes, sample.peak_live_bytes);
+        }
+        let over_budget = raw_tick.iter().filter(|&&duration| duration > Duration::from_millis(50)).count();
+        println!("  TICK_GT_50MS count={over_budget} samples={}", raw_tick.len());
+    }
+
     print_allocations(&allocation_samples, None, "total");
     for (phase, name) in [
         (Phase::Other, "other"), (Phase::Decisions, "decisions"), (Phase::Skills, "skills"),
@@ -228,21 +241,23 @@ fn measure_dispatch(
     movement: &mut Vec<Duration>,
 ) -> (u64, u32) {
     let mut world = scenario.build(boss_model);
+    let mut presentation = PresentationState::interactive();
     // Fix the mob count across measured ticks so the crossover refers to that
     // exact dispatch workload. The remaining interactive systems stay enabled.
     for structure in &mut world.structures {
         structure.spawn_timer = -3600.0;
     }
-    for mob in &mut world.mobs {
+    for slot in 0..world.mobs.len() {
         // The grid's synthetic tier 5 represents kamikaze contacts. Exclude
         // self-destruction from the fixed-count movement comparison.
-        if mob.tier == 5 {
-            mob.tier = 6;
+        if world.mobs.row(slot).tier == 5 {
+            world.mobs.tiers_mut()[slot] = 6;
         }
-        mob.health = crate::ecs::components::combat::Health::new(1_000_000.0);
+        let mob = world.mobs.row_mut(slot);
+        *mob.health = crate::ecs::components::combat::Health::new(1_000_000.0);
     }
-    let step = |world: &mut World| {
-        step_match(world, None, |_| {}).expect("dispatch control must stay in play");
+    let mut step = |world: &mut World| {
+        step_match_with_presentation(&mut presentation, world, None, |_, _| {}).expect("dispatch control must stay in play");
     };
     with_mob_parallel(parallel, || {
         for _ in 0..8 {

@@ -1,12 +1,13 @@
-use macroquad::prelude::Vec2;
+use crate::presentation::*;
+use glam::Vec2;
 
 #[cfg(feature = "allocation-profile")]
-use crate::bench::audit_timing::{Section, scope};
+use crate::audit_timing::{Section, scope};
+use crate::ecs::mobs::MobMut;
 use crate::ecs::world::{
-    BossPlayerState, BossRoster, MAX_BOSSES, MobEntity, PRIMARY_BOSS_ID, ParticleEntity, PlayerId,
-    PresentationState, World,
+    BossPlayerState, BossRoster, MAX_BOSSES, PRIMARY_BOSS_ID, PlayerId, World,
 };
-use crate::ecs::systems::boss_ai::handle_boss_level_up;
+use crate::ecs::systems::boss_ai::handle_boss_level_up_with_presentation;
 
 pub const REVIVE_RADIUS: f32 = 50.0;
 pub const REVIVE_SECONDS: f32 = 6.0;
@@ -14,7 +15,11 @@ const REVIVE_HEALTH_FRACTION: f32 = 0.35;
 
 /// Applies queued level-ups to one actor in the roster.
 pub fn apply_pending_level_ups(world: &mut World, actor: usize) {
-    use crate::ecs::systems::boss_ai::{apply_perk_choice, generate_perk_choices, generate_relic_choices};
+    apply_pending_level_ups_with_presentation(&mut NoPresentation, world, actor)
+}
+
+pub fn apply_pending_level_ups_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, actor: usize) {
+    use crate::ecs::systems::boss_ai::{apply_perk_choice_with_presentation, generate_perk_choices, generate_relic_choices};
 
     let player = &mut world.bosses[actor];
     if player.human_controlled {
@@ -52,7 +57,7 @@ pub fn apply_pending_level_ups(world: &mut World, actor: usize) {
         player.pending_relic_choices -= 1;
         let options = generate_relic_choices(&player.boss_inventory);
         if let Some(first) = options.first().cloned() {
-            apply_perk_choice(world, actor, first);
+            apply_perk_choice_with_presentation(presentation, world, actor, first);
         } else {
             player.boss_health.max += 250.0;
             player.boss_health.heal(250.0);
@@ -64,7 +69,7 @@ pub fn apply_pending_level_ups(world: &mut World, actor: usize) {
         let player = &mut world.bosses[actor];
         player.pending_level_ups -= 1;
         let was_alive = apply_level_up_bonus(player);
-        handle_boss_level_up(world, actor);
+        handle_boss_level_up_with_presentation(presentation, world, actor);
         if !was_alive {
             world.bosses[actor].boss_health.current = 0.0;
         }
@@ -83,6 +88,10 @@ fn apply_level_up_bonus(player: &mut BossPlayerState) -> bool {
 
 /// Applies a choice to the Boss with the given stable player ID.
 pub fn apply_player_perk_choice_by_index(world: &mut World, player_id: PlayerId, choice_index: u8) -> bool {
+    apply_player_perk_choice_by_index_with_presentation(&mut NoPresentation, world, player_id, choice_index)
+}
+
+pub fn apply_player_perk_choice_by_index_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, player_id: PlayerId, choice_index: u8) -> bool {
     let Some(actor) = world.bosses.index_of(player_id) else {
         return false;
     };
@@ -102,7 +111,7 @@ pub fn apply_player_perk_choice_by_index(world: &mut World, player_id: PlayerId,
     } else {
         false
     };
-    crate::ecs::systems::boss_ai::apply_perk_choice(world, actor, choice);
+    crate::ecs::systems::boss_ai::apply_perk_choice_with_presentation(presentation, world, actor, choice);
     let player = &mut world.bosses[actor];
     if keep_downed {
         player.boss_health.current = 0.0;
@@ -114,13 +123,13 @@ pub fn apply_player_perk_choice_by_index(world: &mut World, player_id: PlayerId,
 pub const MAX_SOUL_LINK_LENGTH: f32 = 1000.0;
 
 /// Living Bosses in authoritative roster order, including in a rotated guest view.
-pub(crate) struct SoulLinkRing {
+pub struct SoulLinkRing {
     slots: [usize; MAX_BOSSES],
     len: usize,
 }
 
 impl SoulLinkRing {
-    pub(crate) fn from_bosses(bosses: &BossRoster) -> Self {
+    pub fn from_bosses(bosses: &BossRoster) -> Self {
         let mut ring = Self { slots: [0; MAX_BOSSES], len: 0 };
         let first = bosses.index_of(PRIMARY_BOSS_ID).unwrap_or(0);
         for slot in (first..bosses.len()).chain(0..first) {
@@ -132,11 +141,11 @@ impl SoulLinkRing {
         ring
     }
 
-    pub(crate) fn boss_slots(&self) -> &[usize] {
+    pub fn boss_slots(&self) -> &[usize] {
         &self.slots[..self.len]
     }
 
-    pub(crate) fn edges(&self) -> impl ExactSizeIterator<Item = (usize, usize)> + '_ {
+    pub fn edges(&self) -> impl ExactSizeIterator<Item = (usize, usize)> + '_ {
         let count = match self.len {
             0 | 1 => 0,
             2 => 1,
@@ -164,6 +173,10 @@ pub fn dist_to_segment(p: Vec2, a: Vec2, b: Vec2) -> (f32, Vec2) {
 /// Обновляет связующую Энергетическую цепь (Soul Link) между всеми живыми боссами.
 /// Кольцевая топология, ограничение длины 1000 px, рассекающий урон мобам.
 pub fn update_soul_link(world: &mut World, dt: f32) {
+    update_soul_link_with_presentation(&mut NoPresentation, world, dt)
+}
+
+pub fn update_soul_link_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, dt: f32) {
     let ring = SoulLinkRing::from_bosses(&world.bosses);
     let edge_count = ring.edges().len();
     if edge_count == 0 {
@@ -224,7 +237,6 @@ pub fn update_soul_link(world: &mut World, dt: f32) {
     #[cfg(feature = "allocation-profile")]
     let _timing = scope(Section::SoulLinkDamage);
     let damage_slice = 260.0 * dt;
-    let presentation_enabled = world.presentation_enabled();
     let use_spatial = !world.spatial_grid.is_empty() && world.spatial_grid.len() == world.mobs.len();
 
     for (ia, ib) in ring.edges() {
@@ -234,12 +246,10 @@ pub fn update_soul_link(world: &mut World, dt: f32) {
         if use_spatial {
             let spatial_grid = &world.spatial_grid;
             let mobs = &mut world.mobs;
-            let effects = &mut world.presentation;
             // Запас толщины 176 px покрывает даже максимально разросшегося яростного Героя (радиус 160 + 14)
             spatial_grid.query_segment_thick(pos_a, pos_b, 176.0, |mob_idx| {
                 if let Some(mob) = mobs.get_mut(mob_idx) {
-                    slice_mob_on_soul_link(mob, pos_a, pos_b, damage_slice,
-                        presentation_enabled.then_some(&mut *effects));
+                    slice_mob_on_soul_link(presentation, mob, pos_a, pos_b, damage_slice);
                 }
             });
         } else {
@@ -249,43 +259,32 @@ pub fn update_soul_link(world: &mut World, dt: f32) {
             let min_y = pos_a.y.min(pos_b.y) - 180.0;
             let max_y = pos_a.y.max(pos_b.y) + 180.0;
 
-            for mob in world.mobs.iter_mut() {
+            for slot in 0..world.mobs.len() {
+                let mob = world.mobs.row_mut(slot);
                 if mob.pos.x < min_x || mob.pos.x > max_x || mob.pos.y < min_y || mob.pos.y > max_y {
                     continue;
                 }
-                slice_mob_on_soul_link(mob, pos_a, pos_b, damage_slice,
-                    presentation_enabled.then_some(&mut world.presentation));
+                slice_mob_on_soul_link(presentation, mob, pos_a, pos_b, damage_slice);
             }
         }
     }
 }
 
 fn slice_mob_on_soul_link(
-    mob: &mut MobEntity,
+    presentation: &mut dyn PresentationSink,
+    mob: MobMut<'_>,
     a: Vec2,
     b: Vec2,
     damage: f32,
-    effects: Option<&mut PresentationState>,
 ) {
     if !mob.health.is_alive() {
         return;
     }
     let (distance, hit_point) = dist_to_segment(mob.pos, a, b);
-    if distance <= mob.radius + 14.0 {
+    if distance <= *mob.radius + 14.0 {
         // Link XP is shared via the gem. Personal effects retain the last positive Boss hit.
         mob.health.take_damage(damage);
-        if let Some(effects) = effects
-            && crate::core::visual_rand::gen_range(0.0, 1.0) < 0.25
-        {
-            effects.emit_particle(ParticleEntity {
-                pos: hit_point,
-                vel: (mob.pos - hit_point).normalize_or_zero() * 45.0,
-                color: macroquad::prelude::Color::new(0.4, 0.9, 1.0, 0.9),
-                radius: 3.5,
-                lifetime: 0.35,
-                max_lifetime: 0.35,
-            });
-        }
+        presentation.cue(Cue::SoulLinkSpark { pos: hit_point, toward: mob.pos });
     }
 }
 
@@ -306,8 +305,12 @@ pub fn tick_coop_boss_timers(world: &mut World, dt: f32) {
 
 /// Evaluates Boss effects in roster order with structures between the first and second actor.
 pub fn update_all_boss_effects(world: &mut World, dt: f32) {
+    update_all_boss_effects_with_presentation(&mut NoPresentation, world, dt)
+}
+
+pub fn update_all_boss_effects_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, dt: f32) {
     for actor in 0..world.bosses.len() {
-        apply_pending_level_ups(world, actor);
+        apply_pending_level_ups_with_presentation(presentation, world, actor);
         let boss = &mut world.bosses[actor];
         if let Some((_, _, timer)) = &mut boss.death_ray_active {
             *timer -= dt;
@@ -316,15 +319,15 @@ pub fn update_all_boss_effects(world: &mut World, dt: f32) {
             }
         }
         if world.bosses[actor].boss_health.is_alive() {
-            crate::ecs::systems::meditation::update_meditation(world, actor, dt);
-            crate::ecs::systems::skills::update_skills(world, actor, dt);
+            crate::ecs::systems::meditation::update_meditation_with_presentation(presentation, world, actor, dt);
+            crate::ecs::systems::skills::update_skills_with_presentation(presentation, world, actor, dt);
         }
         if actor == 0 {
-            crate::ecs::systems::skills::update_world_structures(world, dt);
+            crate::ecs::systems::skills::update_world_structures_with_presentation(presentation, world, dt);
         }
     }
     crate::ecs::systems::skills::update_enemy_mob_attacks(world, dt);
-    update_soul_link(world, dt);
+    update_soul_link_with_presentation(presentation, world, dt);
     crate::ecs::systems::skills::update_black_holes(world, dt);
     crate::ecs::systems::skills::update_heroes_and_clones(world, dt);
 }
@@ -345,15 +348,23 @@ fn death_ray_counts_down_after_its_boss_is_downed() {
 
 /// Applies queued level-ups across the roster.
 pub fn apply_all_pending_level_ups(world: &mut World) {
+    apply_all_pending_level_ups_with_presentation(&mut NoPresentation, world)
+}
+
+pub fn apply_all_pending_level_ups_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World) {
     for actor in 0..world.bosses.len() {
-        apply_pending_level_ups(world, actor);
+        apply_pending_level_ups_with_presentation(presentation, world, actor);
     }
 }
 
 /// Runs collision, damage, XP pickup and death processing once per tick for all Boss actors.
 pub fn update_all_boss_combat(world: &mut World, dt: f32) {
+    update_all_boss_combat_with_presentation(&mut NoPresentation, world, dt)
+}
+
+pub fn update_all_boss_combat_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, dt: f32) {
     if world.any_boss_alive() {
-        crate::ecs::systems::combat::update_combat(world, dt);
+        crate::ecs::systems::combat::update_combat_with_presentation(presentation, world, dt);
     } else {
         // The match ends here, so no later tick can drain these tick-local indices.
         world.damage_queue.clear();
@@ -372,27 +383,31 @@ fn terminal_combat_discards_tick_local_hits() {
     world.damage_queue.push(DamagePacket::mob(None, 0, 101, 25.0, DamageType::True, 1.0));
     world.bosses[0].boss_health.current = 0.0;
     let queue_capacity = world.damage_queue.capacity();
-    let mob_health = world.mobs[0].health.current;
+    let mob_health = world.mobs.row(0).health.current;
 
     update_all_boss_combat(&mut world, 0.05);
 
     assert!(world.damage_queue.is_empty());
     assert_eq!(world.damage_queue.capacity(), queue_capacity);
-    assert_eq!(world.mobs[0].health.current, mob_health);
+    assert_eq!(world.mobs.row(0).health.current, mob_health);
 }
 
 /// Runs movement, co-op environment hazards, global combat, and revives in canonical tick order.
 pub fn update_post_effects_tick(world: &mut World, dt: f32) {
+    update_post_effects_tick_with_presentation(&mut NoPresentation, world, dt)
+}
+
+pub fn update_post_effects_tick_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, dt: f32) {
     #[cfg(feature = "allocation-profile")]
     crate::allocation_profile::begin_phase(crate::allocation_profile::Phase::Movement);
-    crate::ecs::systems::movement::update_movement(world, dt);
+    crate::ecs::systems::movement::update_movement_with_presentation(presentation, world, dt);
     update_coop_boss_environment(world, dt);
     #[cfg(feature = "allocation-profile")]
     crate::allocation_profile::begin_phase(crate::allocation_profile::Phase::Combat);
-    update_all_boss_combat(world, dt);
+    update_all_boss_combat_with_presentation(presentation, world, dt);
     #[cfg(feature = "allocation-profile")]
     crate::allocation_profile::begin_phase(crate::allocation_profile::Phase::Revives);
-    update_revives(world, dt);
+    update_revives_with_presentation(presentation, world, dt);
 }
 
 /// Applies the same Director poison, altar miasma and wall collision to each additional player.
@@ -434,6 +449,10 @@ pub fn update_coop_boss_environment(world: &mut World, dt: f32) {
 /// Progresses revive channels for downed Boss players. A dead player's XP and
 /// inventory stay on their player state; reviving only restores a portion of HP.
 pub fn update_revives(world: &mut World, dt: f32) {
+    update_revives_with_presentation(&mut NoPresentation, world, dt)
+}
+
+pub fn update_revives_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, dt: f32) {
     let mut alive_positions = [Vec2::ZERO; MAX_BOSSES];
     let mut alive_count = 0;
     // A player revived here becomes eligible to help on the next tick.
@@ -458,13 +477,14 @@ pub fn update_revives(world: &mut World, dt: f32) {
             player.boss_invulnerable_timer = 1.0;
             player.revive_progress = 0.0;
             let pos = player.boss_pos;
-            world.add_floating_text(pos, "СОЮЗНИК ВОСКРЕШЁН".to_string(), macroquad::prelude::SKYBLUE, 1.5);
+            presentation.add_floating_text(pos, format_args!("СОЮЗНИК ВОСКРЕШЁН"), Tint::SkyBlue, 1.5);
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::ecs::world::MobEntity;
     use super::*;
     use crate::ecs::components::combat::Health;
     use crate::ecs::components::inventory::PerkChoice;
@@ -542,8 +562,8 @@ mod tests {
         assert!(new_dist < 1200.0, "Distance between bosses should decrease due to tether");
 
         // 2. Mob on the link line should take slicing damage (260 * 0.1 = 26 damage)
-        assert!(world.mobs[0].health.current < 100.0, "Mob on soul link must take slicing damage");
-        let dmg = 100.0 - world.mobs[0].health.current;
+        assert!(world.mobs.row(0).health.current < 100.0, "Mob on soul link must take slicing damage");
+        let dmg = 100.0 - world.mobs.row(0).health.current;
         assert!((dmg - 26.0).abs() < 0.01, "Expected ~26 damage, got {}", dmg);
     }
 
@@ -573,7 +593,7 @@ mod tests {
         update_soul_link(&mut world, 0.1);
 
         // Direct link between Boss 1 and Boss 3 is active and slices the mob!
-        assert!(world.mobs[0].health.current < 100.0, "Soul link must connect remaining living bosses in a ring");
+        assert!(world.mobs.row(0).health.current < 100.0, "Soul link must connect remaining living bosses in a ring");
     }
 
     #[test]
@@ -608,8 +628,8 @@ mod tests {
                 }
 
                 update_soul_link(&mut world, 0.05);
-                assert!(!world.mobs[0].health.is_alive());
-                assert_eq!(world.mobs[0].last_hit_boss_id, assisted.then_some(7));
+                assert!(!world.mobs.row(0).health.is_alive());
+                assert_eq!(world.mobs.row(0).last_hit_boss_id, assisted.then_some(7));
 
                 update_all_boss_combat(&mut world, 0.05);
                 assert!(world.mobs.is_empty());
@@ -811,9 +831,9 @@ mod tests {
             new_dist
         );
         assert!(world.soul_link_tension > 0.0, "XPBD must report positive tether tension when taut");
-        assert!(world.mobs[0].health.current < 500.0, "Thick DDA must slice mob on link");
+        assert!(world.mobs.row(0).health.current < 500.0, "Thick DDA must slice mob on link");
         assert!(
-            (world.mobs[1].health.current - world.mobs[1].health.max).abs() < 1e-4,
+            (world.mobs.row(1).health.current - world.mobs.row(1).health.max).abs() < 1e-4,
             "Distant mobs must not take slicing damage"
         );
     }

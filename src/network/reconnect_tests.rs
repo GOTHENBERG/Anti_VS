@@ -261,13 +261,13 @@ fn apply_dash(world: &mut World, host: &mut UdpDriver, command: Command) -> bool
     let Command::RemoteAction {
         player_id,
         action_id,
-        action: PlayerAction::Dash,
+        action: action @ PlayerAction::Dash { .. },
     } = command
     else {
         panic!("expected one dispatched dash");
     };
     assert_eq!(action_id, 1);
-    let accepted = crate::apply_remote_action(world, player_id, action_id, PlayerAction::Dash);
+    let accepted = crate::apply_remote_action(world, player_id, action_id, action);
     host.finish_remote_action(player_id, action_id, accepted);
     accepted
 }
@@ -280,7 +280,13 @@ fn reconnect_completes_or_replays_the_same_action_result() {
             world.is_headless = true;
             world.is_network_paused = !accepted;
             let start = Instant::now();
-            guest(&mut client).enqueue_action(PlayerAction::Dash);
+            // No continuous input is delivered. The first queued sample must survive reattachment.
+            let origin = world.boss_by_id(slot).unwrap().boss_pos;
+            client.send_command(Command::BossInput {
+                player_id: slot, move_dir: NetVec2 { x: 0.0, y: -1.0 },
+                aim_dir: NetVec2 { x: 1.0, y: 0.0 }, dash_pressed: true,
+            });
+            guest(&mut client).pending_input = None;
             guest(&mut client).send_updates(start);
             let mut in_flight = None;
             let mut applications = 0;
@@ -347,6 +353,9 @@ fn reconnect_completes_or_replays_the_same_action_result() {
             assert_eq!(client.network_label().contains("отклонил"), !accepted);
             world.is_network_paused = false;
             let first = crate::ecs::systems::tick::step_match(&mut world, None, |_| {}).unwrap();
+            let position = world.boss_by_id(slot).unwrap().boss_pos;
+            let expected_y = if accepted { origin.y - 180.0 } else { origin.y };
+            assert_eq!((position.x, position.y), (origin.x, expected_y), "{cut:?}");
             let second = crate::ecs::systems::tick::step_match(&mut world, None, |_| {}).unwrap();
             assert_eq!(
                 (first.dashes, second.dashes),

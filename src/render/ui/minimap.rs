@@ -87,7 +87,7 @@ pub(super) fn draw_minimap(
     };
 
     // Двухпиксельные ячейки показывают плотность орды с ограниченным объёмом геометрии.
-    let density = minimap_density(world.mobs.iter().map(|mob| mob.pos));
+    let density = minimap_density(world.mobs.positions().iter().copied());
     let cell_w = mini_w / MINIMAP_COLS as f32;
     let cell_h = mini_h / MINIMAP_ROWS as f32;
     for (y, row) in density.iter().enumerate() {

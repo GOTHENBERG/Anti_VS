@@ -1,7 +1,7 @@
 use std::io::{self, Write};
 use std::path::Path;
 
-use macroquad::prelude::{Vec2, vec2};
+use glam::{Vec2, vec2};
 use serde::Serialize;
 
 use crate::ai::models::{BossModel, DirectorModel};
@@ -79,7 +79,7 @@ struct ObservationRow<'a> {
     values: &'a [f32],
 }
 
-pub(crate) fn write_sensor_corpus(output: &Path, include_active: bool) -> io::Result<()> {
+pub fn write_sensor_corpus(output: &Path, include_active: bool) -> io::Result<()> {
     let active = if include_active {
         let (models, _) = with_game_rng(Pcg32::new(POLICY_SEED), || {
             super::load_models_for_training(Path::new("models"))

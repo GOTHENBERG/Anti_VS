@@ -10,7 +10,7 @@ use serde::Serialize;
 use crate::core::spatial_grid::SpatialGrid;
 #[cfg(any(feature = "allocation-profile", test))]
 use crate::ecs::world::MatchView;
-use crate::ecs::world::MobEntity;
+use crate::ecs::mobs::{VisibleMobRef, VisibleMobs};
 #[cfg(any(feature = "allocation-profile", test))]
 use crate::render::{font::GameFonts, sprites::mob_sprite_dimensions};
 
@@ -42,8 +42,8 @@ impl ViewBounds {
     }
 
     #[inline]
-    pub fn submits(self, mob: &MobEntity) -> bool {
-        self.overlaps_radius(mob.pos, mob.radius + MOB_MARGIN)
+    pub fn submits(self, pos: Vec2, radius: f32) -> bool {
+        self.overlaps_radius(pos, radius + MOB_MARGIN)
     }
 
     #[cfg(any(feature = "allocation-profile", test))]
@@ -87,7 +87,7 @@ pub(crate) struct MobCullingMetrics {
 #[cfg(any(feature = "allocation-profile", test))]
 pub(crate) struct MobCullProfile<'a> {
     mode: MobCullingMode,
-    mobs: &'a [MobEntity],
+    mobs: &'a VisibleMobs,
     grid: &'a SpatialGrid,
     grid_padding: Option<f32>,
     validation_cpu: Duration,
@@ -98,9 +98,9 @@ pub(crate) struct MobCullProfile<'a> {
 impl<'a> MobCullProfile<'a> {
     pub(crate) fn new(mode: MobCullingMode, world: &MatchView<'a>) -> Self {
         let start = Instant::now();
-        let grid_padding = if world.spatial_grid.covers_slice(world.mobs, |mob| mob.pos) {
-            world.mobs.iter().try_fold(0.0_f32, |maximum, mob| {
-                let padding = mob.radius + MOB_MARGIN;
+        let grid_padding = if world.spatial_grid.covers_slice(world.mobs.positions(), |&pos| pos) {
+            world.mobs.radii().iter().try_fold(0.0_f32, |maximum, &radius| {
+                let padding = radius + MOB_MARGIN;
                 padding.is_finite().then(|| maximum.max(padding))
             })
         } else {
@@ -141,7 +141,7 @@ impl<'a> MobCullProfile<'a> {
         if let Some(query) = query {
             self.grid.query_aabb_unique(query.min, query.max, |index| {
                 candidates += 1;
-                if view.submits(&world.mobs[index]) {
+                if view.submits(world.mobs.positions()[index], world.mobs.radii()[index]) {
                     self.selected.push(index);
                 }
             });
@@ -151,10 +151,9 @@ impl<'a> MobCullProfile<'a> {
             candidates = world.mobs.len();
             self.selected.extend(
                 world
-                    .mobs
-                    .iter()
+                    .mobs.positions().iter().zip(world.mobs.radii())
                     .enumerate()
-                    .filter_map(|(index, mob)| view.submits(mob).then_some(index)),
+                    .filter_map(|(index, (&pos, &radius))| view.submits(pos, radius).then_some(index)),
             );
         }
         MobCullingMetrics {
@@ -182,7 +181,7 @@ pub(crate) struct MobCullingAudit {
     pub minimum_padding_slack: Option<f32>,
 }
 
-pub(super) fn hero_enrage_label(mob: &MobEntity) -> Cow<'static, str> {
+pub(super) fn hero_enrage_label(mob: VisibleMobRef<'_>) -> Cow<'static, str> {
     if mob.hero_enrage_timer > 0.0 {
         Cow::Owned(format!("ярость через {:.0}", mob.hero_enrage_timer.ceil()))
     } else {
@@ -212,7 +211,7 @@ pub(crate) fn measure_hero_label_extent(world: &MatchView<'_>, fonts: &GameFonts
 /// and fallback silhouettes are covered. Independent world effects have their own passes.
 #[cfg(any(feature = "allocation-profile", test))]
 fn mob_draw_extents(
-    mob: &MobEntity,
+    mob: VisibleMobRef<'_>,
     boss_pos: Vec2,
     zoom: f32,
     hero_label_extent: Vec2,
@@ -353,6 +352,7 @@ pub(crate) fn audit_mob_culling(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ecs::world::MobEntity;
     use crate::content::mobs::get_mob_base_stats;
     use crate::ecs::world::World;
 
@@ -379,7 +379,8 @@ mod tests {
             world.mobs.push(mob);
         }
         world.rebuild_spatial_grid();
-        let frame = world.render_frame();
+        let presentation = crate::window_presentation::PresentationState::default();
+        let frame = presentation.authority_frame(&world);
         let mut search = MobCullProfile::new(MobCullingMode::SpatialGrid, &frame.state);
         assert!(search.select(&frame.state, bounds).used_spatial_grid);
         assert_eq!(search.selected(), &[0, 1, 2, 3]);
@@ -395,8 +396,9 @@ mod tests {
             .push(MobEntity::new_test(1, Vec2::splat(900.0), 1));
         world.rebuild_spatial_grid();
         for pos in [Vec2::splat(500.0), Vec2::splat(-900.0)] {
-            world.mobs[0].pos = pos;
-            let frame = world.render_frame();
+            world.mobs.positions_mut()[0] = pos;
+            let presentation = crate::window_presentation::PresentationState::default();
+        let frame = presentation.authority_frame(&world);
             let mut search = MobCullProfile::new(MobCullingMode::SpatialGrid, &frame.state);
             let count = search.select(
                 &frame.state,
@@ -426,13 +428,15 @@ mod tests {
                 mob.radius * 1.25
             };
             mob.status.burn_timer = 1.0;
+            if tier == 18 {
+                world.mobs.push(mob.clone());
+                mob.pos.x = center.x + 50.0 + 220.0;
+            }
             world.mobs.push(mob);
         }
-        let mut edge_hero = world.mobs.last().unwrap().clone();
-        edge_hero.pos.x = center.x + 50.0 + 220.0;
-        world.mobs.push(edge_hero);
         world.rebuild_spatial_grid();
-        let frame = world.render_frame();
+        let presentation = crate::window_presentation::PresentationState::default();
+        let frame = presentation.authority_frame(&world);
         let audit = audit_mob_culling(&frame.state, center, 2.0, screen, hero_label);
         assert_eq!(audit.bounds_visible, 37);
         assert_eq!(audit.padding_misses, 0);

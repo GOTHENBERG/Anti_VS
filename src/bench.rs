@@ -10,7 +10,11 @@ use crate::core::time::{GameClock, MatchRules};
 use crate::core::{MAP_HEIGHT, MAP_WIDTH};
 use crate::ecs::components::combat::{DamageType, Faction, Health, Resistances, StatusEffects};
 use crate::ecs::components::inventory::{PassiveSlot, PassiveType, WeaponSlot, WeaponType};
+use anti_vs_sim::presentation::PresentationSink;
+#[cfg(all(feature = "audit12", test))]
 use crate::ecs::systems::tick::step_match;
+use crate::ecs::systems::tick::step_match_with_presentation;
+use crate::window_presentation::PresentationState;
 use crate::ecs::world::{AcidPoolEntity, MobEntity, ProjectileEntity, SoulGemEntity, World};
 use crate::network::session::{SNAPSHOT_CHUNK_PAYLOAD, SNAPSHOT_HEADER_LEN};
 use crate::network::snapshot::WorldSnapshot;
@@ -23,10 +27,12 @@ use crate::render::ui::render_director_ui;
 
 pub(crate) mod audit_io;
 pub(crate) mod network_live;
+#[cfg(all(feature = "audit12", test))]
+mod replication_samples;
 #[cfg(feature = "allocation-profile")]
 pub(crate) mod audit_matrix;
 #[cfg(feature = "allocation-profile")]
-pub(crate) mod audit_timing;
+pub(crate) use anti_vs_sim::audit_timing;
 #[cfg(feature = "allocation-profile")]
 pub(crate) mod audit_training;
 #[cfg(feature = "allocation-profile")]
@@ -446,9 +452,19 @@ fn run_spatial_microbenchmark() {
 }
 
 
-fn benchmark_step(world: &mut World, director_model: &crate::ai::models::DirectorModel) {
-    step_match(world, None, |world| {
-        crate::ai::simulation::update_director_policy(world, world.game_time, director_model);
+fn benchmark_presentation(headless: bool) -> PresentationState {
+    if headless {
+        let mut presentation = PresentationState::default();
+        presentation.set_suppressed(true);
+        presentation
+    } else {
+        PresentationState::interactive()
+    }
+}
+
+fn benchmark_step(presentation: &mut dyn PresentationSink, world: &mut World, director_model: &crate::ai::models::DirectorModel) {
+    step_match_with_presentation(presentation, world, None, |world, sink| {
+        crate::ai::simulation::update_director_policy_with_presentation(sink, world, world.game_time, director_model);
     }).expect("benchmark world must remain in play for its measurement window");
 }
 
@@ -470,7 +486,7 @@ fn workload_fingerprint(world: &World) -> u64 {
         mix(boss.boss_inventory.current_xp.to_bits().into());
     }
     mix(world.mobs.len() as u64);
-    for mob in &world.mobs {
+    for mob in world.mobs.iter() {
         mix(mob.id as u64);
         mix(mob.pos.x.to_bits().into());
         mix(mob.pos.y.to_bits().into());
@@ -500,9 +516,10 @@ fn measure_tick_block(
 ) -> u64 {
     // Start each block from the same seeded scene. Keep the first tick in the sample
     // because the production cadence can make it the most expensive.
+    let mut presentation = benchmark_presentation(world.is_headless);
     for _ in 0..MatchRules::DIRECTOR_DECISION_TICKS {
         let started = Instant::now();
-        benchmark_step(world, director_model);
+        benchmark_step(&mut presentation, world, director_model);
         samples.push(started.elapsed());
     }
     workload_fingerprint(world)
@@ -533,11 +550,12 @@ pub fn run_allocation_profile() {
     for (mobs, bosses, headless) in [(1_000, 1, true), (20_000, 1, true), (20_000, 4, true), (20_000, 4, false)] {
         let mut world = populate_bench_world(DEFAULT_SPATIAL_BACKEND, mobs, bosses,
             MobLayout::DenseHorde, headless, 160, 180);
+        let mut presentation = benchmark_presentation(headless);
         for _ in 0..WARMUP_TICKS {
-            benchmark_step(&mut world, &director_model);
+            benchmark_step(&mut presentation, &mut world, &director_model);
         }
         let samples: Vec<_> = (0..MEASURED_TICKS)
-            .map(|_| measure(|| benchmark_step(&mut world, &director_model)).1)
+            .map(|_| measure(|| benchmark_step(&mut presentation, &mut world, &director_model)).1)
             .collect();
         let counts = summarize(&samples, |sample| sample.total().allocations);
         let reallocs = summarize(&samples, |sample| sample.total().reallocations);
@@ -935,15 +953,16 @@ pub async fn run_live_frame_profile(fonts: &GameFonts, textures: &GameTextures) 
         let mut last_vis_gems = 0usize;
         let mut last_vis_tiles = 0usize;
 
+        let mut presentation = crate::window_presentation::PresentationState::interactive();
         for frame in 0..50 {
-            world.clear_transient_visuals();
+            presentation.clear_transient_visuals();
 
             let t_frame0 = Instant::now();
 
             // Симуляция на каждый 3-й кадр (имитация 20 Гц шага на ~60 Гц рендере)
             if frame % 3 == 0 {
                 let t_s0 = Instant::now();
-                benchmark_step(&mut world, &director_model);
+                benchmark_step(&mut presentation, &mut world, &director_model);
                 clock.sync(&world);
                 if frame >= 10 {
                     sim_samples.push(t_s0.elapsed());
@@ -964,7 +983,7 @@ pub async fn run_live_frame_profile(fonts: &GameFonts, textures: &GameTextures) 
             set_camera(&world_cam);
             clear_background(BLACK);
             let t_rw0 = Instant::now();
-            let frame_view = world.render_frame();
+            let frame_view = presentation.authority_frame(&world);
             render_world(&frame_view, fonts, textures, cam_pos, cam_zoom);
             let d_rw = t_rw0.elapsed();
 

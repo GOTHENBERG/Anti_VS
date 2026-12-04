@@ -8,7 +8,7 @@ use super::models::{FITNESS_RULES_VERSION, MODEL_FORMAT_VERSION};
 use super::sensors::SENSOR_SCHEMA_VERSION;
 use crate::core::atomic_file;
 
-pub(crate) fn run_fitness_audit(
+pub fn run_fitness_audit(
     output: &Path,
     previous_models: &Path,
     threads: usize,

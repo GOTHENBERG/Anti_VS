@@ -271,7 +271,8 @@ pub(crate) async fn run_audio_profile() {
         ("burst-32-eight", 32, EVENT_TYPES.len(), false),
         ("burst-32-muted", 32, EVENT_TYPES.len(), true),
     ];
-    let mut world = World::seeded(1, false);
+    use anti_vs_sim::presentation::{PresentationEvent, PresentationSink};
+    let mut presentation = crate::window_presentation::PresentationState::interactive();
     audio.set_sfx_volume(0.005);
     println!("# SFX times cover draining the game queue, deduplication and sending to the mixer.");
     for (name, count, unique, muted) in cases {
@@ -285,13 +286,13 @@ pub(crate) async fn run_audio_profile() {
         let mut samples = Vec::with_capacity(SAMPLE_FRAMES);
         for frame in 0..(WARMUP_FRAMES + SAMPLE_FRAMES) {
             for index in 0..count {
-                world.push_audio(EVENT_TYPES[index % unique]);
+                presentation.emit(PresentationEvent::Audio(EVENT_TYPES[index % unique]));
             }
-            assert_eq!(world.pending_audio_events().len(), count);
+            assert_eq!(presentation.pending_audio_events().len(), count);
             let now = Instant::now();
-            audio.process_events(world.drain_audio_events());
+            audio.process_events(presentation.drain_audio_events());
             let elapsed = now.elapsed();
-            assert!(world.pending_audio_events().is_empty());
+            assert!(presentation.pending_audio_events().is_empty());
             if frame >= WARMUP_FRAMES {
                 samples.push(elapsed);
             }

@@ -44,7 +44,7 @@ fn unique_ids(ids: impl ExactSizeIterator<Item = u64>, seen: &mut HashSet<u64>) 
 }
 
 impl World {
-    pub(super) fn is_valid(&self) -> bool {
+    pub fn is_valid(&self) -> bool {
         let max_seconds = ticks_to_seconds(MAX_CAP_TICKS);
         if !(1..=MAX_BOSSES).contains(&self.bosses.len())
             || self.mobs.len() > 600

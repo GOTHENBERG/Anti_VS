@@ -1,7 +1,7 @@
-use macroquad::prelude::*;
+use glam::Vec2;
 use std::cell::RefCell;
 #[cfg(feature = "allocation-profile")]
-use crate::bench::audit_timing::{Section, scope};
+use crate::audit_timing::{Section, scope};
 use crate::content::structures::{can_place_blood_altar, BLOOD_ALTAR_COST};
 use crate::ecs::components::combat::Faction;
 use crate::ecs::components::inventory::{WeaponType, PassiveType};
@@ -68,12 +68,12 @@ fn boss_cell_of(dx: f32, dy: f32) -> Option<(usize, usize)> {
 pub(super) fn visit_boss_mob_cells(
     world: &World,
     boss_pos: Vec2,
-    mut visit: impl FnMut(usize, usize, &crate::ecs::world::MobEntity),
+    mut visit: impl FnMut(usize, usize, crate::ecs::mobs::VisibleMobRef<'_>),
 ) {
     with_grid_buffer(|buf| {
         world.spatial_grid.query_nearby_into(boss_pos, BOSS_HALF + 8.0, buf);
         for &idx in buf.iter() {
-            if let Some(mob) = world.mobs.get(idx)
+            if let Some(mob) = world.mobs.visible().get(idx)
                 && mob.health.is_alive()
                 && let Some((row, col)) = boss_cell_of(mob.pos.x - boss_pos.x, mob.pos.y - boss_pos.y)
             {
@@ -262,7 +262,7 @@ fn extract_boss_observations_with_scratch(
     with_grid_buffer(|buf| {
         world.spatial_grid.query_nearby_into(boss_pos, 600.0, buf);
         for &idx in buf.iter() {
-            if let Some(mob) = world.mobs.get(idx) {
+            if let Some(mob) = world.mobs.visible().get(idx) {
                 if !mob.health.is_alive() {
                     continue;
                 }
@@ -271,7 +271,7 @@ fn extract_boss_observations_with_scratch(
                 if dist <= 160.0 {
                     mobs_160 += 1;
                 }
-                let is_ranged = mob.is_ranged();
+                let is_ranged = crate::content::mobs::is_ranged_tier(mob.tier);
                 if is_ranged && dist <= 400.0 {
                     ranged_400 += 1;
                 }
@@ -307,7 +307,7 @@ fn extract_boss_observations_with_scratch(
     let has_nearby_threat = mobs_160 > 0 || with_grid_buffer(|buf| {
         world.spatial_grid.query_nearby_into(boss_pos, 450.0, buf);
         buf.iter().any(|&idx| {
-            world.mobs.get(idx).map_or(false, |m| m.health.is_alive() && m.pos.distance_squared(boss_pos) < 450.0 * 450.0)
+            world.mobs.visible().get(idx).map_or(false, |m| m.health.is_alive() && m.pos.distance_squared(boss_pos) < 450.0 * 450.0)
         })
     });
     let can_meditate = !has_nearby_threat && boss.boss_damage_taken_timer <= 0.0;
@@ -1317,12 +1317,12 @@ pub fn extract_director_observations(world: &World, sim_time: f32) -> [f32; DIRE
     const ARMY_HALF: f32 = 400.0;
     const ARMY_CELL: f32 = 200.0;
 
-    for mob in &world.mobs {
+    for mob in world.mobs.visible().iter() {
         if !mob.health.is_alive() || mob.tier < 1 || mob.tier > 16 {
             continue;
         }
         total_mobs += 1;
-        if mob.is_ranged() {
+        if crate::content::mobs::is_ranged_tier(mob.tier) {
             ranged_mobs += 1;
         }
         tier_counts[(mob.tier - 1) as usize] += 1;
@@ -1544,7 +1544,7 @@ pub fn extract_director_observations(world: &World, sim_time: f32) -> [f32; DIRE
     with_grid_buffer(|nearby_buf| {
         world.spatial_grid.query_nearby_into(boss_pos, 250.0, nearby_buf);
         for &m_idx in nearby_buf.iter() {
-            if let Some(m) = world.mobs.get(m_idx) {
+            if let Some(m) = world.mobs.visible().get(m_idx) {
                 if m.health.is_alive() {
                     mobs_within_250 += 1;
                 }

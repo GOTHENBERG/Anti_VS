@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use macroquad::prelude::Vec2;
+use glam::Vec2;
 
 pub use super::snapshot_v1::World as WorldSnapshot;
 use super::snapshot_v1::{
@@ -86,7 +86,7 @@ fn fill_ring_mob_scores(
     scores.clear();
     for ring in 0..=22 {
         let mut append_score = |idx: usize| {
-            scores.push((min_dist_sq_to_focus(world.mobs[idx].pos, focus), idx));
+            scores.push((min_dist_sq_to_focus(world.mobs.positions()[idx], focus), idx));
         };
         for &(cx, cy) in focus_cells {
             if ring == 0 {
@@ -159,7 +159,7 @@ fn nearest_mob_indices(
         }
     }
 
-    select_nearest_indices(world.mobs, count, |mob| min_dist_sq_to_focus(mob.pos, focus), scores);
+    select_nearest_indices(world.mobs.positions(), count, |&pos| min_dist_sq_to_focus(pos, focus), scores);
 }
 
 impl BossSnapshot {
@@ -192,7 +192,7 @@ impl BossSnapshot {
         }
     }
 
-    pub(super) fn into_player(self) -> BossPlayerState {
+    pub fn into_player(self) -> BossPlayerState {
         let mut player = BossPlayerState::with_inventory(self.id, self.pos.into(), self.name, self.skin, self.inventory.into());
         player.boss_vel = self.vel.into();
         player.boss_facing = self.facing.into();
@@ -218,21 +218,21 @@ impl BossSnapshot {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SnapshotDetail {
+pub enum SnapshotDetail {
     Full,
     Reduced,
     Low,
 }
 
 impl SnapshotDetail {
-    pub(crate) fn reduce(self) -> Self {
+    pub fn reduce(self) -> Self {
         match self {
             Self::Full => Self::Reduced,
             Self::Reduced | Self::Low => Self::Low,
         }
     }
 
-    pub(crate) fn increase(self) -> Self {
+    pub fn increase(self) -> Self {
         match self {
             Self::Full | Self::Reduced => Self::Full,
             Self::Low => Self::Reduced,
@@ -250,21 +250,21 @@ impl SnapshotDetail {
 
 /// Keeps the working distances and outgoing collections across recipients.
 #[derive(Default)]
-pub(crate) struct SnapshotBuilder {
+pub struct SnapshotBuilder {
     scores: Vec<ScoredIndex>,
     snapshot: WorldSnapshot,
 }
 
 impl SnapshotBuilder {
     /// Retain each recipient's buffers while sharing the spatial selection scratch.
-    pub(crate) fn build_into(&mut self, target: &mut WorldSnapshot, frame: &ReplicationFrame<'_>,
+    pub fn build_into(&mut self, target: &mut WorldSnapshot, frame: &ReplicationFrame<'_>,
         recipient: PlayerId, detail: SnapshotDetail, count: usize, previously_sent: &HashSet<u64>) {
         std::mem::swap(target, &mut self.snapshot);
         self.build_snapshot(frame, 0, Some(recipient), detail, count, Some(previously_sent));
         std::mem::swap(target, &mut self.snapshot);
     }
 
-    pub(crate) fn build(
+    pub fn build(
         &mut self,
         frame: &ReplicationFrame<'_>,
         sequence: u32,
@@ -309,10 +309,10 @@ impl SnapshotBuilder {
         nearest_mob_indices(frame, mob_cap, focus, &mut self.scores, recipient_count);
         snapshot.mobs.clear();
         snapshot.mobs.extend(self.scores.iter().map(|&(_, index)| {
-            let mob = &world.mobs[index];
+            let mob = world.mobs.row(index);
             MobSnapshot {
-                id: mob.id as u64, target_boss_id: mob.target_boss_id, pos: mob.pos.into(), vel: mob.vel.into(), health: (&mob.health).into(),
-                status: (&mob.status).into(), tier: mob.tier, radius: mob.radius,
+                id: mob.id as u64, target_boss_id: mob.target_boss_id, pos: mob.pos.into(), vel: mob.vel.into(), health: mob.health.into(),
+                status: mob.status.into(), tier: mob.tier, radius: mob.radius,
                 is_undead: mob.is_undead, is_elite: mob.is_elite,
                 is_hero: mob.is_hero, hero_enrage_timer: mob.hero_enrage_timer,
             }
@@ -414,7 +414,7 @@ impl WorldSnapshot {
         Self::from_frame_with_detail(frame, sequence, recipient, SnapshotDetail::Full)
     }
 
-    pub(crate) fn from_frame_with_detail(
+    pub fn from_frame_with_detail(
         frame: &ReplicationFrame<'_>,
         sequence: u32,
         recipient: Option<PlayerId>,
@@ -425,7 +425,7 @@ impl WorldSnapshot {
         builder.snapshot
     }
 
-    pub(super) fn ids_fit_projection(&self) -> bool {
+    pub fn ids_fit_projection(&self) -> bool {
         if usize::BITS >= u64::BITS { return true; }
         self.mobs.iter().map(|mob| mob.id)
             .chain(self.projectiles.iter().map(|p| p.id))
@@ -435,7 +435,7 @@ impl WorldSnapshot {
             .all(|id| usize::try_from(id).is_ok())
     }
 
-    pub(super) fn valid_bosses(&self) -> bool {
+    pub fn valid_bosses(&self) -> bool {
         let mut seen = 0u16;
         self.bosses.iter().all(|boss| {
             if !valid_boss_id(boss.id) {
@@ -461,140 +461,12 @@ pub fn perk_offer_stamp(world: &World, player_id: PlayerId) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::network::client_projection::ClientProjection;
     use crate::ecs::world::MobEntity;
-
-    #[test]
-    fn test_world_snapshot_pause_synchronization() {
-        let mut world = World::new();
-        world.is_network_paused = true;
-        world.pause_initiator = Some("Босс (Игрок)".to_string());
-
-        let snapshot = WorldSnapshot::from_frame(&world.replication_frame(), 42);
-        assert!(snapshot.is_paused);
-        assert_eq!(snapshot.pause_initiator.as_deref(), Some("Босс (Игрок)"));
-
-        let json = serde_json::to_string(&snapshot).expect("Serialize snapshot");
-        let decoded: WorldSnapshot = serde_json::from_str(&json).expect("Deserialize snapshot");
-        assert!(decoded.is_paused);
-        assert_eq!(decoded.pause_initiator.as_deref(), Some("Босс (Игрок)"));
-
-        let mut client_world = ClientProjection::default();
-        assert!(!client_world.is_network_paused);
-        client_world.accept(decoded, 1, std::time::Instant::now());
-        assert!(client_world.is_network_paused);
-        assert_eq!(client_world.pause_initiator.as_deref(), Some("Босс (Игрок)"));
-    }
-
-    #[test]
-    fn guest_projection_rebuilds_spatial_grid() {
-        let mut host_world = World::new();
-        host_world.match_rules = crate::core::time::MatchRules::with_cap_seconds(30.026);
-        let mob_pos = Vec2::new(1200.0, 900.0);
-        host_world.mobs.push(MobEntity::new_test(501, mob_pos, 1));
-        host_world.rebuild_spatial_grid();
-
-        let snapshot = WorldSnapshot::from_frame(&host_world.replication_frame(), 7);
-        assert_eq!(snapshot.match_duration_secs, 30.05);
-        let mut client_world = ClientProjection::default();
-        client_world.accept(snapshot, 1, std::time::Instant::now());
-
-        assert_eq!(client_world.mobs.len(), 1);
-        assert_eq!(client_world.match_rules.cap_ticks(), 601);
-        assert_eq!(client_world.spatial_grid.len(), 1);
-        let nearby = client_world.spatial_grid.query_nearby(mob_pos, 100.0);
-        assert_eq!(nearby, vec![0]);
-    }
-
-    #[test]
-    fn snapshot_preserves_stable_ids_and_focuses_the_guest_without_losing_its_waypoint() {
-        let mut host = World::new();
-        assert!(host.add_coop_boss(4, Vec2::new(400.0, 800.0), "focus", 2));
-        assert!(host.add_coop_boss(2, Vec2::new(500.0, 900.0), "ally", 1));
-        let focus = host.boss_by_id_mut(4).unwrap();
-        focus.boss_health.current = 314.0;
-        focus.boss_inventory.current_xp = 27.0;
-        focus.revive_progress = 1.25;
-        host.simulation_tick = 40;
-        let snapshot = WorldSnapshot::from_frame(&host.replication_frame(), 8);
-        assert!(snapshot.is_valid());
-        assert_eq!(snapshot.bosses.iter().map(|boss| boss.id).collect::<Vec<_>>(), [1, 4, 2]);
-
-        let mut view = ClientProjection::default();
-        let waypoint = Vec2::new(420.0, 830.0);
-        view.accept(snapshot.clone(), 4, std::time::Instant::now());
-        view.bosses[0].waypoints.push_back(waypoint);
-        view.bosses[0].human_controlled = true;
-        view.accept(snapshot.clone(), 4, std::time::Instant::now());
-        assert_eq!(view.bosses.iter().map(|boss| boss.id).collect::<Vec<_>>(), [4, 2, 1]);
-        assert!(view.bosses[0].human_controlled);
-        assert_eq!(view.bosses[0].waypoints.front().copied(), Some(waypoint));
-        assert_eq!(view.bosses[0].boss_health.current, 314.0);
-        assert_eq!(view.bosses[0].boss_inventory.current_xp, 27.0);
-        assert_eq!(view.bosses[0].revive_progress, 1.25);
-
-        let mut malformed = snapshot;
-        malformed.simulation_tick = 200;
-        malformed.bosses[0].id = 4;
-        assert!(!malformed.is_valid());
-        view.accept(malformed, 4, std::time::Instant::now());
-        assert_eq!(view.simulation_tick, 40, "reject a malformed roster atomically");
-        assert_eq!(view.bosses[0].waypoints.front().copied(), Some(waypoint));
-    }
-
-    #[test]
-    fn guest_focus_keeps_host_soul_link_edges_with_a_downed_boss() {
-        use crate::ecs::systems::coop::SoulLinkRing;
-
-        fn edges(bosses: &crate::ecs::world::BossRoster) -> Vec<(PlayerId, PlayerId)> {
-            let ring = SoulLinkRing::from_bosses(bosses);
-            ring.edges().map(|(a, b)| (bosses[a].id, bosses[b].id)).collect()
-        }
-
-        let mut host = World::new();
-        for id in [7, 4, 8, 3] {
-            assert!(host.add_coop_boss(id, Vec2::ZERO, "ally", 0));
-        }
-        host.bosses[0].boss_health.current = 0.0;
-        let snapshot = WorldSnapshot::from_frame(&host.replication_frame(), 9);
-        let mut guest = ClientProjection::default();
-        guest.accept(snapshot, 4, std::time::Instant::now());
-        assert_eq!(guest.bosses[0].id, 4);
-        assert_eq!(edges(&host.bosses), [(7, 4), (4, 8), (8, 3), (3, 7)]);
-        assert_eq!(edges(&guest.bosses), edges(&host.bosses));
-    }
-
-    #[test]
-    fn snapshot_carries_replicated_arcs_and_excludes_local_events() {
-        use crate::ecs::world::AudioEvent;
-        use macroquad::prelude::WHITE;
-
-        let mut host = World::new();
-        host.replace_replicated_arcs([(Vec2::X, Vec2::Y, 0.2)]);
-        let baseline = WorldSnapshot::from_frame(&host.replication_frame(), 10);
-
-        host.push_audio(AudioEvent::BossDash);
-        host.add_floating_text(Vec2::ZERO, "local".into(), WHITE, 1.0);
-        host.spawn_particles(Vec2::ZERO, 2, WHITE, 40.0);
-        let frame = host.render_frame();
-        assert_eq!(frame.effects.lightning_arcs, [(Vec2::X, Vec2::Y, 0.2)]);
-        assert_eq!(frame.effects.floating_texts.len(), 1);
-        assert_eq!(frame.effects.particles.len(), 2);
-
-        let outgoing = WorldSnapshot::from_frame(&host.replication_frame(), 10);
-        assert_eq!(serde_json::to_value(&outgoing).unwrap(), serde_json::to_value(&baseline).unwrap());
-        let mut guest = ClientProjection::default();
-        guest.accept(outgoing, 1, std::time::Instant::now());
-        assert_eq!(guest.render_frame().effects.lightning_arcs, [(Vec2::X, Vec2::Y, 0.2)]);
-        assert!(guest.render_frame().effects.particles.is_empty());
-        assert_eq!(host.drain_audio_events().collect::<Vec<_>>(), [AudioEvent::BossDash]);
-        assert!(host.pending_audio_events().is_empty());
-    }
 
     #[test]
     fn snapshot_prioritizes_new_lightning_arcs_when_the_budget_is_full() {
         let mut host = World::new();
-        let cap = crate::network::snapshot_v1::MAX_LIGHTNING_ARCS;
+        let cap = crate::protocol::snapshot_v1::MAX_LIGHTNING_ARCS;
         host.replace_replicated_arcs((0..=cap).map(|i| (Vec2::X * i as f32, Vec2::Y, 0.2)));
         let snapshot = WorldSnapshot::from_frame(&host.replication_frame(), 1);
         assert_eq!(snapshot.lightning_arcs.len(), cap);
@@ -684,8 +556,8 @@ mod tests {
         let focus = [Vec2::new(5000.0, 5000.0)];
         let mut world = spatial_test_world(3000, &focus, true);
         let moved = 0;
-        assert!(world.mobs[moved].pos.distance_squared(focus[0]) > 3000.0 * 3000.0);
-        world.mobs[moved].pos = focus[0];
+        assert!(world.mobs.row(moved).pos.distance_squared(focus[0]) > 3000.0 * 3000.0);
+        world.mobs.positions_mut()[moved] = focus[0];
         assert_eq!(world.spatial_grid.len(), world.mobs.len());
 
         let mut scores = Vec::new();
@@ -779,7 +651,7 @@ mod tests {
         let mut popped = 0;
         while let Some(std::cmp::Reverse((_, x, y))) = heap.pop() {
             grid.visit_cell_with_mask(x, y, &mut visited, &mut |index| {
-                scores.push((min_dist_sq_to_focus(world.mobs[index].pos, focus), index));
+                scores.push((min_dist_sq_to_focus(world.mobs.row(index).pos, focus), index));
             });
             if x > 0 { push_cell(heap, x - 1, y); }
             if x + 1 < cols { push_cell(heap, x + 1, y); }
@@ -839,10 +711,10 @@ mod tests {
                     let scores = &mut scores[variant];
                     let start = Instant::now();
                     match variant {
-                        0 => select_nearest_indices(&world.mobs, k, |mob| min_dist_sq_to_focus(mob.pos, focus), scores),
+                        0 => select_nearest_indices(world.mobs.visible().positions(), k, |&pos| min_dist_sq_to_focus(pos, focus), scores),
                         1 => {
                             if !fill_ring_mob_scores(frame.state(), k, focus, scores) {
-                                select_nearest_indices(&world.mobs, k, |mob| min_dist_sq_to_focus(mob.pos, focus), scores);
+                                select_nearest_indices(world.mobs.visible().positions(), k, |&pos| min_dist_sq_to_focus(pos, focus), scores);
                             }
                         }
                         2 => fill_best_bound_scores(frame.state(), k, focus, scores, &mut heap),

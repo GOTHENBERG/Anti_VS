@@ -7,7 +7,7 @@ const SIM_TICK_MS: u32 = 1_000 / SIM_TICKS_PER_SECOND;
 const SIM_TICK: Duration = Duration::from_millis(SIM_TICK_MS as u64);
 const DEFAULT_CAP_TICKS: u32 = GAME_DURATION_SECS as u32 * SIM_TICKS_PER_SECOND;
 const MAX_MATCH_MINUTES: u32 = 180;
-pub(crate) const MAX_CAP_TICKS: u32 = MAX_MATCH_MINUTES * 60 * SIM_TICKS_PER_SECOND;
+pub const MAX_CAP_TICKS: u32 = MAX_MATCH_MINUTES * 60 * SIM_TICKS_PER_SECOND;
 
 fn seconds_to_ticks(seconds: f32) -> u32 {
     (f64::from(seconds) * f64::from(SIM_TICKS_PER_SECOND)).round() as u32

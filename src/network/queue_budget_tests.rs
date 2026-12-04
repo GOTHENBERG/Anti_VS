@@ -155,7 +155,8 @@ fn iroh_queue_overflow_recovers_a_fresh_base_and_replays_the_original_result() {
     host_route.forward_to(&guest_route);
 
     let g = guest_state(&mut guest);
-    g.enqueue_action(PlayerAction::Dash);
+    let dash = PlayerAction::Dash { move_dir: ZERO, aim_dir: NetVec2 { x: 1.0, y: 0.0 } };
+    g.enqueue_action(dash);
     for _ in 0..MAX_PENDING_ACTIONS {
         g.enqueue_action(PlayerAction::Pause { paused: true });
     }
@@ -165,8 +166,8 @@ fn iroh_queue_overflow_recovers_a_fresh_base_and_replays_the_original_result() {
     guest_route.forward_to(&host_route);
     let commands = host_state(&mut host).poll(retry_base);
     assert!(matches!(commands.as_slice(), [Command::RemoteAction {
-        player_id, action_id: 1, action: PlayerAction::Dash
-    }] if *player_id == slot));
+        player_id, action_id: 1, action
+    }] if *player_id == slot && *action == dash));
 
     let Link::Iroh(link) = &host_state(&mut host).link else {
         unreachable!()
@@ -174,7 +175,7 @@ fn iroh_queue_overflow_recovers_a_fresh_base_and_replays_the_original_result() {
     for _ in 0..CONTROL_QUEUE {
         link.send(guest_id, b"queued control");
     }
-    let accepted = crate::apply_remote_action(&mut world, slot, 1, PlayerAction::Dash);
+    let accepted = crate::apply_remote_action(&mut world, slot, 1, dash);
     assert!(accepted);
     host.finish_remote_action(slot, 1, accepted);
     assert_eq!(queues(&host_state(&mut host).link).1, 4);

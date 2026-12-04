@@ -1,14 +1,17 @@
 //! A small scripted acceptance scenario for the authoritative tick.
+use anti_vs_sim::replay_fixture::{Journal, SCRIPT, VisualTick, scenario_world};
 use macroquad::prelude::*;
-use serde::Serialize;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::ai::models::DirectorModel;
-use crate::core::time::{FrameTickAccumulator, MatchRules};
-use crate::ecs::systems::tick::{self, BossInput, TickSummary};
+use crate::core::time::FrameTickAccumulator;
+#[cfg(test)]
+use crate::core::time::MatchRules;
+use crate::ecs::systems::tick::{self, BossInput};
 use crate::ecs::world::World;
-use crate::network::{driver::NetworkDriver, session::UdpDriver, snapshot::WorldSnapshot};
+use crate::network::{driver::NetworkDriver, session::UdpDriver};
 use crate::protocol::commands::Command;
+use crate::window_presentation::PresentationState;
 use crate::render::{font::GameFonts, main_menu::GameRole, textures::GameTextures};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,148 +30,28 @@ impl Mode {
     }
 }
 
-#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
-enum Event {
-    MoveEast,
-    DashEast,
-    Pause,
-    Resume,
-    Retreat,
-    Rest,
-}
-
-const SCRIPT: [(u32, Event); 6] = [
-    (0, Event::MoveEast),
-    (4, Event::DashEast),
-    (8, Event::Pause),
-    (8, Event::Resume),
-    (12, Event::Retreat),
-    (64, Event::Rest),
-];
-const SCENARIO_SECONDS: f32 = 4.8;
-
-impl Event {
-    fn command(self) -> Command {
-        let movement = match self {
-            Self::MoveEast | Self::DashEast => Vec2::X,
-            Self::Retreat => -Vec2::X,
-            Self::Rest => Vec2::ZERO,
-            Self::Pause | Self::Resume => {
-                return Command::TogglePause {
-                    player_id: 0,
-                    paused: self == Self::Pause,
-                };
-            }
-        };
-        Command::BossInput {
-            player_id: 1,
-            move_dir: movement.into(),
-            aim_dir: Vec2::X.into(),
-            dash_pressed: self == Self::DashEast,
-        }
-    }
-}
-
-#[derive(Debug, Serialize, PartialEq, Eq)]
-struct GameTick {
-    tick: u32,
-    digest: String,
-    boss_health_bits: u32,
-    boss_xp_bits: u32,
-    knockback_velocity_bits: [u32; 2],
-    dashes: usize,
-    meditating_bosses: usize,
-}
-
-#[derive(Debug, Serialize, PartialEq, Eq)]
-struct VisualTick {
-    tick: u32,
-    particles: usize,
-    texts: Vec<String>,
-    lightning_arcs: usize,
-    shake_bits: u32,
-    audio: Vec<String>,
-}
-
-#[derive(Default, Serialize)]
-struct Journal {
-    commands: Vec<(u32, Event)>,
-    gameplay: Vec<GameTick>,
-    presentation: Vec<VisualTick>,
-}
-
-impl Journal {
-    fn record(&mut self, world: &mut World, summary: TickSummary) {
-        // The fixture stays below the replication limits. Include internal gameplay
-        // state that the snapshot omits, and remove its visual-only arcs.
-        let mut snapshot = WorldSnapshot::from_frame(&world.replication_frame(), 0);
-        snapshot.lightning_arcs.clear();
-        let mobs = world
-            .mobs
+fn visual_tick(world: &World, presentation: &mut PresentationState) -> VisualTick {
+    let effects = presentation.visual_effects();
+    VisualTick {
+        tick: world.simulation_tick,
+        particles: effects.particles.len(),
+        texts: effects
+            .floating_texts
             .iter()
-            .map(|mob| (mob.id, mob.knockback_vel.to_array(), mob.attack_timer))
-            .collect::<Vec<_>>();
-        let projectiles = world
-            .projectiles
-            .iter()
-            .map(|projectile| (projectile.id, projectile.pierce))
-            .collect::<Vec<_>>();
-        let inventories = world.bosses.iter().map(|boss| &boss.boss_inventory).collect::<Vec<_>>();
-        let state = (
-            snapshot,
-            inventories,
-            mobs,
-            projectiles,
-            world.next_entity_id,
-            world.simulation_rng_preview(),
-            world.bosses[0].input_move_dir.to_array(),
-            world.bosses[0].input_aim_dir.to_array(),
-            world.bosses[0].input_dash_pressed,
-            world.bosses[0].boss_damage_taken_timer,
-            world.pending_damage_count(),
-        );
-        let bytes = postcard::to_allocvec(&state).expect("serialize replay gameplay");
-        let digest = crate::ai::content_hash_hex(&bytes);
-        let tick = world.simulation_tick;
-        self.gameplay.push(GameTick {
-            tick,
-            digest,
-            boss_health_bits: world.bosses[0].boss_health.current.to_bits(),
-            boss_xp_bits: world.bosses[0].boss_inventory.current_xp.to_bits(),
-            knockback_velocity_bits: world
-                .mobs
-                .first()
-                .map_or([0; 2], |mob| mob.knockback_vel.to_array().map(f32::to_bits)),
-            dashes: summary.dashes,
-            meditating_bosses: summary.meditating_bosses,
-        });
-        let effects = world.visual_effects();
-        self.presentation.push(VisualTick {
-            tick,
-            particles: effects.particles.len(),
-            texts: effects
-                .floating_texts
-                .iter()
-                .map(|text| text.text.clone())
-                .collect(),
-            lightning_arcs: effects.lightning_arcs.len(),
-            shake_bits: effects.screen_shake.to_bits(),
-            audio: world
-                .drain_audio_events()
-                .map(|event| format!("{event:?}"))
-                .collect(),
-        });
-    }
-
-    fn write(&self, output: &Path) -> Result<(), Box<dyn std::error::Error>> {
-        std::fs::write(output, serde_json::to_vec_pretty(self)?)?;
-        Ok(())
+            .map(|text| text.text.clone())
+            .collect(),
+        lightning_arcs: world.lightning_arcs().len(),
+        shake_bits: effects.screen_shake.to_bits(),
+        audio: presentation
+            .drain_audio_events()
+            .map(|event| format!("{event:?}"))
+            .collect(),
     }
 }
 
 struct Replay {
-    mode: Mode,
     world: World,
+    presentation: PresentationState,
     driver: UdpDriver,
     director: DirectorModel,
     accumulator: FrameTickAccumulator,
@@ -179,33 +62,13 @@ struct Replay {
 
 impl Replay {
     fn new(mode: Mode, show_vfx: bool) -> std::io::Result<Self> {
-        let mut world = World::seeded(202, mode == Mode::Headless);
+        let world = scenario_world(false);
         crate::core::visual_rand::seed(202);
-        world.match_rules = MatchRules::with_cap_seconds(SCENARIO_SECONDS);
-        world.set_presentation_suppressed(!show_vfx);
-        world.bosses[0].human_controlled = true;
-        world.bosses[0].boss_pos = vec2(1000.0, 1000.0);
-        world.bosses[0].boss_health.current *= 0.5;
-        world.bosses[0].boss_inventory.weapons.clear();
-        world.run_authoritative(|world| {
-            crate::content::mobs::spawn_single_mob_at_pos(world, 1, vec2(1230.0, 1000.0));
-            for index in 0..32 {
-                crate::content::mobs::spawn_single_mob_at_pos(
-                    world,
-                    1,
-                    vec2(5_000.0 + index as f32 * 180.0, 5_000.0),
-                );
-            }
-        });
-        for mob in &mut world.mobs {
-            mob.speed = 0.0;
-            mob.damage = 0.0;
-            mob.health = crate::ecs::components::combat::Health::new(200.0);
-        }
-        world.rebuild_spatial_grid();
+        let mut presentation = PresentationState::interactive();
+        presentation.set_suppressed(!show_vfx);
         Ok(Self {
             world,
-            mode,
+            presentation,
             driver: mode.driver()?,
             director: DirectorModel::default(),
             accumulator: FrameTickAccumulator::default(),
@@ -228,7 +91,8 @@ impl Replay {
                 self.journal.commands.push((boundary, event));
             }
         }
-        crate::apply_pending_frame_commands(
+        crate::apply_pending_frame_commands_with_presentation(
+            &mut self.presentation,
             &mut self.world, &mut self.driver, &mut self.paused, &mut self.frame_commands,
         );
         assert_eq!(
@@ -236,25 +100,24 @@ impl Replay {
             "command batch advanced physics"
         );
         if was_running && !self.paused {
-            if self.mode == Mode::Headless {
-                let summary = tick::step_match(&mut self.world, None, |_| {}).unwrap();
-                self.journal.record(&mut self.world, summary);
-            } else {
-                crate::advance_runtime_frame(
-                    &mut self.world,
-                    &mut self.accumulator,
-                    elapsed_secs,
-                    GameRole::Director,
-                    &self.director,
-                    &mut BossInput {
-                        movement: Vec2::ZERO,
-                        aim: Vec2::X,
-                        dash: false,
-                    },
-                    |_| {},
-                    |world, summary| self.journal.record(world, summary),
-                );
-            }
+            crate::advance_runtime_frame_with_presentation(
+                &mut self.presentation,
+                &mut self.world,
+                &mut self.accumulator,
+                elapsed_secs,
+                GameRole::Director,
+                &self.director,
+                &mut BossInput {
+                    movement: Vec2::ZERO,
+                    aim: Vec2::X,
+                    dash: false,
+                },
+                |_, _| {},
+                |world, presentation, summary| {
+                    let visual = visual_tick(world, presentation);
+                    self.journal.record(world, summary, visual);
+                },
+            );
         } else {
             self.accumulator.reset();
         }
@@ -267,6 +130,9 @@ fn run(
     vfx: bool,
     frame_pattern: &[f32],
 ) -> Result<Journal, Box<dyn std::error::Error>> {
+    if mode == Mode::Headless {
+        return Ok(anti_vs_sim::replay_fixture::headless_journal());
+    }
     let mut replay = Replay::new(mode, vfx)?;
     for frame in 0..2_000 {
         replay.frame(frame_pattern[frame % frame_pattern.len()]);
@@ -316,7 +182,7 @@ async fn run_window(mode: Mode, vfx: bool, output: PathBuf) {
             zoom: vec2(2.0 / screen_width(), -2.0 / screen_height()),
             ..Default::default()
         });
-        crate::render::renderer::render_world(&replay.world.render_frame(), &fonts, &textures, target, 1.0);
+        crate::render::renderer::render_world(&replay.presentation.authority_frame(&replay.world), &fonts, &textures, target, 1.0);
         next_frame().await;
     }
     replay
@@ -398,7 +264,7 @@ mod tests {
                 world.bosses[0].human_controlled = true;
                 world.bosses[0].boss_inventory.weapons.clear();
                 let mut driver = mode.driver().unwrap();
-                driver.send_command(Event::MoveEast.command());
+                driver.send_command(anti_vs_sim::replay_fixture::Event::MoveEast.command());
                 let mut paused = false;
                 crate::apply_pending_frame_commands(&mut world, &mut driver, &mut paused, &mut Vec::new());
                 let mut accumulator = FrameTickAccumulator::default();

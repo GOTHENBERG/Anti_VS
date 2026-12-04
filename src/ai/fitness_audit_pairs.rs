@@ -1,6 +1,6 @@
 //! Counterfactual terminal results and small gameplay probes for the v12 fitness audit.
 
-use macroquad::prelude::vec2;
+use glam::vec2;
 use serde::Serialize;
 
 use super::simulation::MatchResult;

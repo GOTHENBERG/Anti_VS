@@ -7,27 +7,28 @@ pub struct NetVec2 {
 }
 
 impl NetVec2 {
-    pub(crate) fn is_finite(self) -> bool {
+    pub fn is_finite(self) -> bool {
         self.x.is_finite() && self.y.is_finite()
     }
 }
 
-impl From<macroquad::prelude::Vec2> for NetVec2 {
-    fn from(v: macroquad::prelude::Vec2) -> Self {
+impl From<glam::Vec2> for NetVec2 {
+    fn from(v: glam::Vec2) -> Self {
         Self { x: v.x, y: v.y }
     }
 }
 
-impl From<NetVec2> for macroquad::prelude::Vec2 {
+impl From<NetVec2> for glam::Vec2 {
     fn from(v: NetVec2) -> Self {
         Self::new(v.x, v.y)
     }
 }
 
 /// Discrete actions for which the host returns an application result.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum PlayerAction {
-    Dash,
+    /// Held controls at the moment of the press, retained with the action ID across retries.
+    Dash { move_dir: NetVec2, aim_dir: NetVec2 },
     SelectPerk { choice_index: u8, offer: u64 },
     Pause { paused: bool },
 }

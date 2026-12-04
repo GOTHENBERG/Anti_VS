@@ -1,4 +1,4 @@
-use macroquad::prelude::Vec2;
+use glam::Vec2;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Position(pub Vec2);

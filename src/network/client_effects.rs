@@ -5,9 +5,8 @@ use macroquad::prelude::Vec2;
 
 use super::snapshot_v1::MAX_LIGHTNING_ARCS;
 use crate::core::time::FIXED_SIM_DT;
-use crate::ecs::world::{
-    BossRoster, DEATH_RAY_LIFETIME, LIGHTNING_ARC_LIFETIME, PlayerId, PresentationState,
-};
+use crate::ecs::world::{BossRoster, DEATH_RAY_LIFETIME, LIGHTNING_ARC_LIFETIME, PlayerId};
+use crate::window_presentation::{PresentationState};
 use crate::protocol::commands::NetVec2;
 
 // At most six live host ticks fit in a trace's lifetime. Keep a fixed bound

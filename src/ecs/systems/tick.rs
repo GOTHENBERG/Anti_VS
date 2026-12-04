@@ -1,4 +1,5 @@
-use macroquad::prelude::Vec2;
+use crate::presentation::*;
+use glam::Vec2;
 
 use crate::core::time::{FIXED_SIM_DT, MatchRules, ticks_to_seconds};
 use crate::ecs::world::{PlayerId, World};
@@ -72,16 +73,26 @@ pub fn step_match(
     boss_input: Option<BossInput>,
     director_decision: impl FnOnce(&mut World),
 ) -> Option<TickSummary> {
+    step_match_with_presentation(&mut NoPresentation, world, boss_input, |world, _| director_decision(world))
+}
+
+pub fn step_match_with_presentation(
+    presentation: &mut dyn PresentationSink,
+    world: &mut World,
+    boss_input: Option<BossInput>,
+    director_decision: impl FnOnce(&mut World, &mut dyn PresentationSink),
+) -> Option<TickSummary> {
     if world.is_network_paused || match_finished(world) {
         return None;
     }
-    Some(world.run_authoritative(|world| advance_tick(world, boss_input, director_decision)))
+    Some(world.run_authoritative(|world| advance_tick(presentation, world, boss_input, director_decision)))
 }
 
 fn advance_tick(
+    presentation: &mut dyn PresentationSink,
     world: &mut World,
     boss_input: Option<BossInput>,
-    director_decision: impl FnOnce(&mut World),
+    director_decision: impl FnOnce(&mut World, &mut dyn PresentationSink),
 ) -> TickSummary {
     world.simulation_tick += 1;
     world.game_time = ticks_to_seconds(world.simulation_tick);
@@ -90,7 +101,7 @@ fn advance_tick(
     crate::allocation_profile::begin_phase(crate::allocation_profile::Phase::Decisions);
     director::update_director(world, dt);
     if MatchRules::director_decision_due(world.simulation_tick) {
-        director_decision(world);
+        director_decision(world, presentation);
     }
 
     let mut summary = TickSummary::default();
@@ -106,7 +117,7 @@ fn advance_tick(
         let pending_dash = player.accepted_remote_dash.take();
         let player_id = player.id;
         let input = pending_dash.map(|dash| dash.input).or(input);
-        let motion = update_boss(world, actor, input);
+        let motion = update_boss(presentation, world, actor, input);
         if let Some(dash) = pending_dash {
             let event = if motion.dashed { "applied" } else { "skipped" };
             log_remote_dash(event, player_id, dash.action_id, world.simulation_tick);
@@ -116,17 +127,17 @@ fn advance_tick(
 
     #[cfg(feature = "allocation-profile")]
     crate::allocation_profile::begin_phase(crate::allocation_profile::Phase::Skills);
-    coop::update_all_boss_effects(world, dt);
+    coop::update_all_boss_effects_with_presentation(presentation, world, dt);
     summary.meditating_bosses = world.bosses.iter().filter(|player| player.boss_still_time >= 1.2).count();
-    coop::update_post_effects_tick(world, dt);
+    coop::update_post_effects_tick_with_presentation(presentation, world, dt);
     summary
 }
 
-fn update_boss(world: &mut World, actor: usize, input: Option<BossInput>) -> boss_ai::BossMotion {
+fn update_boss(presentation: &mut dyn PresentationSink, world: &mut World, actor: usize, input: Option<BossInput>) -> boss_ai::BossMotion {
     if let Some(input) = input {
-        boss_ai::update_player_boss(world, actor, FIXED_SIM_DT, input.movement, input.aim, input.dash)
+        boss_ai::update_player_boss_with_presentation(presentation, world, actor, FIXED_SIM_DT, input.movement, input.aim, input.dash)
     } else {
-        boss_ai::update_boss_ai(world, actor, FIXED_SIM_DT)
+        boss_ai::update_boss_ai_with_presentation(presentation, world, actor, FIXED_SIM_DT)
     }
 }
 

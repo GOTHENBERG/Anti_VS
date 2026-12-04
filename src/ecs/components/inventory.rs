@@ -608,7 +608,7 @@ impl Default for BossInventory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use macroquad::prelude::Vec2;
+    use glam::Vec2;
 
     #[test]
     fn test_chain_lightning_and_crit_passives() {

@@ -1,6 +1,7 @@
-use macroquad::prelude::*;
+use glam::Vec2;
+use crate::presentation::*;
 #[cfg(feature = "allocation-profile")]
-use crate::bench::audit_timing::{Section, scope};
+use crate::audit_timing::{Section, scope};
 use crate::core::rand;
 use crate::ecs::components::combat::{DamagePacket, DamageType, Faction};
 use crate::ecs::components::inventory::{DamageSourceKind, WeaponType};
@@ -56,14 +57,17 @@ pub fn select_nearest_target(world: &World, boss_pos: Vec2, max_range: f32) -> O
 
     // 1. Поиск ближайшего живого противника через Spatial Grid O(1)
     let pad = Vec2::splat(max_range);
+    let mobs = world.mobs.visible();
+    let positions = mobs.positions();
+    let health = mobs.health();
     world.spatial_grid.query_aabb_unique(boss_pos - pad, boss_pos + pad, |idx| {
-        if let Some(mob) = world.mobs.get(idx) {
-            if mob.health.is_alive() {
-                let d_sq = mob.pos.distance_squared(boss_pos);
-                if d_sq < min_dist_sq {
-                    min_dist_sq = d_sq;
-                    nearest_target = Some(mob.pos);
-                }
+        if let Some(&pos) = positions.get(idx)
+            && health[idx].is_alive()
+        {
+            let d_sq = pos.distance_squared(boss_pos);
+            if d_sq < min_dist_sq {
+                min_dist_sq = d_sq;
+                nearest_target = Some(pos);
             }
         }
     });
@@ -104,6 +108,9 @@ pub fn select_cluster_density_target(world: &World, boss_pos: Vec2, max_range: f
             let aoe_radius_sq = aoe_radius * aoe_radius;
             let expanded_rad = aoe_radius + world.crowd_grid.cell_size * 0.5;
             let mut center = coarse_center;
+            let mobs = world.mobs.visible();
+            let positions = mobs.positions();
+            let health = mobs.health();
 
             for step in 0..2 {
                 let (query_r, query_r_sq) = if step == 0 {
@@ -116,11 +123,12 @@ pub fn select_cluster_density_target(world: &World, boss_pos: Vec2, max_range: f
                 let mut count = 0.0f32;
 
                 world.spatial_grid.query_aabb_unique(center - pad, center + pad, |m_idx| {
-                    if let Some(m) = world.mobs.get(m_idx) {
-                        if m.health.is_alive() && m.pos.distance_squared(center) <= query_r_sq {
-                            sum_pos += m.pos;
-                            count += 1.0;
-                        }
+                    if let Some(&pos) = positions.get(m_idx)
+                        && health[m_idx].is_alive()
+                        && pos.distance_squared(center) <= query_r_sq
+                    {
+                        sum_pos += pos;
+                        count += 1.0;
                     }
                 });
 
@@ -140,6 +148,10 @@ pub fn select_cluster_density_target(world: &World, boss_pos: Vec2, max_range: f
 }
 
 pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
+    update_skills_with_presentation(&mut NoPresentation, world, actor, dt)
+}
+
+pub fn update_skills_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, actor: usize, dt: f32) {
     #[cfg(feature = "allocation-profile")]
     let _timing = scope(Section::Skills);
     let boss_pos = world.bosses[actor].boss_pos;
@@ -197,69 +209,69 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
             let sfx = match weapon.kind {
                 WeaponType::WindBlade | WeaponType::BladeSquall | WeaponType::ExecutionerAxe |
                 WeaponType::WhirlwindCleaver | WeaponType::BloodDaggers | WeaponType::BloodHarvest => {
-                    Some(crate::audio::AudioEvent::BladeSlash)
+                    Some(AudioEvent::BladeSlash)
                 }
                 WeaponType::FireAura | WeaponType::NetherBlaze | WeaponType::PoisonOrbs | WeaponType::ToxicPestilence => {
-                    Some(crate::audio::AudioEvent::FireBlast)
+                    Some(AudioEvent::FireBlast)
                 }
                 WeaponType::ArcaneScepter | WeaponType::HolyHammer | WeaponType::LightBastion |
                 WeaponType::CelestialBow | WeaponType::StarfallBarrage => {
-                    Some(crate::audio::AudioEvent::ArcaneScepter)
+                    Some(AudioEvent::ArcaneScepter)
                 }
                 WeaponType::DeathRay | WeaponType::BrimstoneRay | WeaponType::InfernalCataclysm => {
-                    Some(crate::audio::AudioEvent::LaserBeam)
+                    Some(AudioEvent::LaserBeam)
                 }
                 WeaponType::ThunderOrb | WeaponType::ThunderstormWrath | WeaponType::SingularityOrb | WeaponType::EventHorizon => {
-                    Some(crate::audio::AudioEvent::LightningStrike)
+                    Some(AudioEvent::LightningStrike)
                 }
                 WeaponType::IceShards | WeaponType::BlizzardStorm | WeaponType::ChainFrost | WeaponType::AbsoluteZero => {
-                    Some(crate::audio::AudioEvent::IceFreeze)
+                    Some(AudioEvent::IceFreeze)
                 }
                 WeaponType::MissileSwarm | WeaponType::DoomsdayBarrage => {
-                    Some(crate::audio::AudioEvent::RocketSwarm)
+                    Some(AudioEvent::RocketSwarm)
                 }
                 WeaponType::ChainLightning | WeaponType::StormGodWrath => {
-                    Some(crate::audio::AudioEvent::LightningStrike)
+                    Some(AudioEvent::LightningStrike)
                 }
                 WeaponType::DivineBell | WeaponType::CathedralAura | WeaponType::AegisOrbiters | WeaponType::InvincibleBastion => {
-                    Some(crate::audio::AudioEvent::BladeSlash)
+                    Some(AudioEvent::BladeSlash)
                 }
                 WeaponType::SoulPhantoms | WeaponType::BansheeWail => {
-                    Some(crate::audio::AudioEvent::ArcaneScepter)
+                    Some(AudioEvent::ArcaneScepter)
                 }
                 WeaponType::FallingLuminary | WeaponType::ArmageddonStorm => {
-                    Some(crate::audio::AudioEvent::FireBlast)
+                    Some(AudioEvent::FireBlast)
                 }
                 WeaponType::VoidRift | WeaponType::SingularityCollapse => {
-                    Some(crate::audio::AudioEvent::LaserBeam)
+                    Some(AudioEvent::LaserBeam)
                 }
                 WeaponType::SacredScriptures | WeaponType::InfernalLiturgy => {
-                    Some(crate::audio::AudioEvent::ArcaneScepter)
+                    Some(AudioEvent::ArcaneScepter)
                 }
                 WeaponType::FaithBoomerang | WeaponType::HeavenlyJudgment => {
-                    Some(crate::audio::AudioEvent::BladeSlash)
+                    Some(AudioEvent::BladeSlash)
                 }
                 WeaponType::CursedChalice | WeaponType::BloodDeluge => {
-                    Some(crate::audio::AudioEvent::FireBlast)
+                    Some(AudioEvent::FireBlast)
                 }
                 WeaponType::VampiricAura | WeaponType::SoulFeast => {
-                    Some(crate::audio::AudioEvent::ArcaneScepter)
+                    Some(AudioEvent::ArcaneScepter)
                 }
                 WeaponType::RunicPrism | WeaponType::SpatialShatter => {
-                    Some(crate::audio::AudioEvent::LaserBeam)
+                    Some(AudioEvent::LaserBeam)
                 }
                 WeaponType::AbyssalBeam | WeaponType::ApocalypseCascade => {
-                    Some(crate::audio::AudioEvent::LaserBeam)
+                    Some(AudioEvent::LaserBeam)
                 }
                 WeaponType::ChronoStasis | WeaponType::InfiniteDilation => {
-                    Some(crate::audio::AudioEvent::IceFreeze)
+                    Some(AudioEvent::IceFreeze)
                 }
                 WeaponType::AstralCloak | WeaponType::BloodEmperorShroud => {
-                    Some(crate::audio::AudioEvent::BladeSlash)
+                    Some(AudioEvent::BladeSlash)
                 }
             };
             if let Some(ev) = sfx {
-                world.push_audio(ev);
+                presentation.push_audio(ev);
             }
 
             match weapon.kind {
@@ -326,7 +338,7 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
                         }
                     }
 
-                    world.spawn_particles(boss_pos, 25, ORANGE, 150.0);
+                    presentation.spawn_particles(boss_pos, 25, Tint::Orange, 150.0);
                 }
 
                 // 1.4 Пекло Преисподней (ЭВОЛЮЦИЯ): процентный урон по площади + взрыв трупов
@@ -364,7 +376,7 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
                         }
                     }
 
-                    world.spawn_particles(boss_pos, 45, RED, 190.0);
+                    presentation.spawn_particles(boss_pos, 45, Tint::Red, 190.0);
                 }
 
                 // 1.5 Скипетр Арканы: быстрые стрелы в тактическую цель
@@ -398,12 +410,12 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
 
                 // 1.7 Святой Молот (ОРБИТАЛЬНЫЙ НАВЫК): непрерывно вращающиеся освященные молоты вокруг босса
                 WeaponType::HolyHammer => {
-                    world.spawn_particles(boss_pos, 8, GOLD, 90.0);
+                    presentation.spawn_particles(boss_pos, 8, Tint::Gold, 90.0);
                 }
 
                 // 1.8 Бастион Света (ЭВОЛЮЦИЯ, ОРБИТАЛЬНЫЙ НАВЫК): священные щиты с вампиризмом
                 WeaponType::LightBastion => {
-                    world.spawn_particles(boss_pos, 12, GOLD, 110.0);
+                    presentation.spawn_particles(boss_pos, 12, Tint::Gold, 110.0);
                 }
 
                 // 1.9 Ледяные Осколки: веер замедляющих кристаллов
@@ -474,7 +486,7 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
                         }
                     }
 
-                    world.spawn_particles(boss_pos, 40, SKYBLUE, 160.0);
+                    presentation.spawn_particles(boss_pos, 40, Tint::SkyBlue, 160.0);
                 }
 
                 // 1.11 Чумные Сферы: кислотные лужи на земле
@@ -627,7 +639,7 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
                             source_weapon: Some(WeaponType::StarfallBarrage),
                         });
                     }
-                    world.spawn_particles(boss_pos, 25, GOLD, 180.0);
+                    presentation.spawn_particles(boss_pos, 25, Tint::Gold, 180.0);
                 }
 
                 // 1.17 Грозовая Сфера: молниевые разряды
@@ -661,8 +673,8 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
                     for _ in 0..count {
                         let offset = Vec2::new(rand::gen_range(-350.0, 350.0), rand::gen_range(-350.0, 350.0));
                         let strike_pos = boss_pos + offset;
-                        world.spawn_particles(strike_pos, 30, YELLOW, 220.0);
-                        world.spawn_particles(strike_pos, 15, WHITE, 260.0);
+                        presentation.spawn_particles(strike_pos, 30, Tint::Yellow, 220.0);
+                        presentation.spawn_particles(strike_pos, 15, Tint::White, 260.0);
 
                         world.spatial_grid.query_nearby_into(strike_pos, 120.0, &mut nearby_mobs);
                         for &idx in &nearby_mobs {
@@ -963,7 +975,7 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
                             source_weapon: Some(WeaponType::DoomsdayBarrage),
                         });
                     }
-                    world.spawn_particles(boss_pos, 25, RED, 180.0);
+                    presentation.spawn_particles(boss_pos, 25, Tint::Red, 180.0);
                 }
 
                 // 1.29 Цепная Молния (Static Arc): дуговые разряды молнии
@@ -1020,7 +1032,7 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
                             source_weapon: Some(WeaponType::StormGodWrath),
                         });
                     }
-                    world.spawn_particles(boss_pos, 30, SKYBLUE, 220.0);
+                    presentation.spawn_particles(boss_pos, 30, Tint::SkyBlue, 220.0);
                 }
 
                 // 1.31 Священный Колокол: резонансный набат
@@ -1033,7 +1045,7 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
                             if d_sq < radius * radius {
                                 let push_dir = (mob.pos - boss_pos).normalize_or_zero();
                                 if !mob.knockback_immune {
-                                    mob.knockback_vel += push_dir * 180.0;
+                                    *mob.knockback_vel += push_dir * 180.0;
                                 }
                                 world.damage_queue.push(DamagePacket::mob(
                                     Some(0),
@@ -1046,7 +1058,7 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
                             }
                         }
                     }
-                    world.spawn_particles(boss_pos, 25, GOLD, 200.0);
+                    presentation.spawn_particles(boss_pos, 25, Tint::Gold, 200.0);
                 }
 
                 // 1.32 Аура Собора (ЭВОЛЮЦИЯ): священный хор, очищающий все вокруг
@@ -1067,7 +1079,7 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
                             }
                         }
                     }
-                    world.spawn_particles(boss_pos, 35, Color::new(1.0, 0.9, 0.3, 0.9), 300.0);
+                    presentation.spawn_particles(boss_pos, 35, Tint::CathedralAura, 300.0);
                 }
 
                 // 1.33 Голодные Призраки: стая духов, проходящих сквозь стены и врагов
@@ -1118,17 +1130,17 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
                             source_weapon: Some(WeaponType::BansheeWail),
                         });
                     }
-                    world.spawn_particles(boss_pos, 40, Color::new(0.4, 1.0, 0.7, 0.9), 240.0);
+                    presentation.spawn_particles(boss_pos, 40, Tint::BansheeWail, 240.0);
                 }
 
                 // 1.35 Орбитальные Бастионы (ОРБИТАЛЬНЫЙ НАВЫК): непрерывно вращающиеся защитные бастионы
                 WeaponType::AegisOrbiters => {
-                    world.spawn_particles(boss_pos, 10, Color::new(0.3, 0.9, 1.0, 0.9), 110.0);
+                    presentation.spawn_particles(boss_pos, 10, Tint::AegisOrbiters, 110.0);
                 }
 
                 // 1.36 Несокрушимая Крепость (ЭВОЛЮЦИЯ, ОРБИТАЛЬНЫЙ НАВЫК): гигантские крепостные щиты с защитным полем
                 WeaponType::InvincibleBastion => {
-                    world.spawn_particles(boss_pos, 18, Color::new(0.35, 0.95, 1.0, 0.95), 130.0);
+                    presentation.spawn_particles(boss_pos, 18, Tint::InvincibleBastion, 130.0);
                 }
 
                 // 1.37 Падающее Светило: падающий метеорит с колоссальным взрывом
@@ -1177,7 +1189,7 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
                             source_weapon: Some(WeaponType::ArmageddonStorm),
                         });
                     }
-                    world.spawn_particles(boss_pos, 40, ORANGE, 260.0);
+                    presentation.spawn_particles(boss_pos, 40, Tint::Orange, 260.0);
                 }
 
                 // 1.39 Разрыв Бездны: космическая воронка, притягивающая врагов
@@ -1228,17 +1240,17 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
                             source_weapon: Some(WeaponType::SingularityCollapse),
                         });
                     }
-                    world.spawn_particles(boss_pos, 50, MAGENTA, 320.0);
+                    presentation.spawn_particles(boss_pos, 50, Tint::Magenta, 320.0);
                 }
 
                 // 1.41 Орбитальный Гримуар (ОРБИТАЛЬНЫЙ НАВЫК): священные фолианты непрерывно кружатся вокруг босса
                 WeaponType::SacredScriptures => {
-                    world.spawn_particles(boss_pos, 16, GOLD, 100.0);
+                    presentation.spawn_particles(boss_pos, 16, Tint::Gold, 100.0);
                 }
 
                 // 1.42 Инфернальная Литургия (ЭВОЛЮЦИЯ, ОРБИТАЛЬНЫЙ НАВЫК): пылающие адские скрижали
                 WeaponType::InfernalLiturgy => {
-                    world.spawn_particles(boss_pos, 28, ORANGE, 125.0);
+                    presentation.spawn_particles(boss_pos, 28, Tint::Orange, 125.0);
                 }
 
                 // 1.43 Клинок Веры: крестообразный бумеранг, прорезающий ряды врагов и возвращающийся назад
@@ -1295,7 +1307,7 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
                             source_weapon: Some(WeaponType::HeavenlyJudgment),
                         });
                     }
-                    world.spawn_particles(boss_pos, 40, YELLOW, 260.0);
+                    presentation.spawn_particles(boss_pos, 40, Tint::Yellow, 260.0);
                 }
 
                 // 1.45 Осквернённая Чаша: бросок кубка с разливающейся лужей священного пламени
@@ -1341,16 +1353,16 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
                         });
                     }
                     world.bosses[actor].boss_health.heal(effective_damage * 0.15);
-                    world.spawn_particles(boss_pos, 30, RED, 200.0);
+                    presentation.spawn_particles(boss_pos, 30, Tint::Red, 200.0);
                 }
 
                 // 1.47–1.48 Аура Вампиризма и Пиршество Душ лечат после разрешения очереди.
                 WeaponType::VampiricAura | WeaponType::SoulFeast => {
                     let (radius, damage, ratio, cap, particles, color) = if weapon.kind == WeaponType::SoulFeast {
                         // The evolved hit dealt 1.4× base damage and healed 25% of base at full HP.
-                        (230.0, effective_damage * 1.4, 0.25 / 1.4, 95.0, 45, DARKPURPLE)
+                        (230.0, effective_damage * 1.4, 0.25 / 1.4, 95.0, 45, Tint::DarkPurple)
                     } else {
-                        (140.0 + weapon.level as f32 * 10.0, effective_damage, 0.12, 45.0, 18, PURPLE)
+                        (140.0 + weapon.level as f32 * 10.0, effective_damage, 0.12, 45.0, 18, Tint::Purple)
                     };
                     let aura_radius = radius * aoe_mult;
                     world.spatial_grid.query_nearby_into(boss_pos, aura_radius, &mut nearby_mobs);
@@ -1375,7 +1387,7 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
                             packets: start..end, owner, ratio, cap, healing: 0.0,
                         });
                     }
-                    world.spawn_particles(boss_pos, particles, color, aura_radius);
+                    presentation.spawn_particles(boss_pos, particles, color, aura_radius);
                 }
 
                 // 1.49 Руническая Призма: рикошетящие лучи-осколки
@@ -1428,7 +1440,7 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
                             source_weapon: Some(WeaponType::SpatialShatter),
                         });
                     }
-                    world.spawn_particles(boss_pos, 35, SKYBLUE, 250.0);
+                    presentation.spawn_particles(boss_pos, 35, Tint::SkyBlue, 250.0);
                 }
 
                 // 1.51 Столп Бездны: вертикальный карающий луч Бездны
@@ -1465,7 +1477,7 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
                                 ).with_owner(owner_boss_id));
                             }
                         }
-                        world.spawn_particles(target, 40, DARKPURPLE, beam_rad * 1.5);
+                        presentation.spawn_particles(target, 40, Tint::DarkPurple, beam_rad * 1.5);
                     }
                 }
 
@@ -1503,7 +1515,7 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
                                 ).with_owner(owner_boss_id));
                             }
                         }
-                        world.spawn_particles(strike_pt, 50, MAGENTA, beam_rad * 1.8);
+                        presentation.spawn_particles(strike_pt, 50, Tint::Magenta, beam_rad * 1.8);
                     }
                 }
 
@@ -1511,9 +1523,9 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
                 WeaponType::ChronoStasis | WeaponType::InfiniteDilation => {
                     let evolved = weapon.kind == WeaponType::InfiniteDilation;
                     let (radius, freeze, kind, penetration, particles, color) = if evolved {
-                        (420.0, 4.0, DamageType::True, 1.0, 70, SKYBLUE)
+                        (420.0, 4.0, DamageType::True, 1.0, 70, Tint::SkyBlue)
                     } else {
-                        (240.0 * aoe_mult, 3.0, DamageType::Ice, armor_pen + 0.3, 30, BLUE)
+                        (240.0 * aoe_mult, 3.0, DamageType::Ice, armor_pen + 0.3, 30, Tint::Blue)
                     };
                     world.spatial_grid.query_nearby_into(boss_pos, radius, &mut nearby_mobs);
                     for &idx in &nearby_mobs {
@@ -1528,14 +1540,14 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
                             ).with_owner(owner_boss_id));
                         }
                     }
-                    world.spawn_particles(boss_pos, particles, color, radius);
+                    presentation.spawn_particles(boss_pos, particles, color, radius);
                 }
 
                 // 1.55 Астральный Саван: генерация защитных барьеров
                 WeaponType::AstralCloak => {
                     if world.bosses[actor].boss_inventory.astral_cloak_charges < 3 {
                         world.bosses[actor].boss_inventory.astral_cloak_charges += 1;
-                        world.spawn_particles(boss_pos, 25, BLANK, 60.0);
+                        presentation.spawn_particles(boss_pos, 25, Tint::Blank, 60.0);
                     }
                 }
 
@@ -1543,7 +1555,7 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
                 WeaponType::BloodEmperorShroud => {
                     if world.bosses[actor].boss_inventory.astral_cloak_charges < 4 {
                         world.bosses[actor].boss_inventory.astral_cloak_charges += 1;
-                        world.spawn_particles(boss_pos, 35, MAROON, 80.0);
+                        presentation.spawn_particles(boss_pos, 35, Tint::Maroon, 80.0);
                     }
                 }
             }
@@ -1560,7 +1572,7 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
 
     // Применение Луча Смерти по тактической цели
     if death_ray_fire {
-        world.push_audio(crate::audio::AudioEvent::LaserBeam);
+        presentation.push_audio(AudioEvent::LaserBeam);
         let target_dir = if let Some(target_pos) = tactical_target_pos {
             (target_pos - boss_pos).normalize_or_zero()
         } else {
@@ -1712,7 +1724,11 @@ pub fn update_enemy_mob_attacks(world: &mut World, _dt: f32) {
     let bosses = &world.bosses;
     let mut enemy_shots = std::mem::take(&mut world.scratch.skills.enemy_shots);
 
-    for mob in &mut world.mobs {
+    for slot in 0..world.mobs.len() {
+        if !crate::content::mobs::is_ranged_tier(world.mobs.visible().tiers()[slot]) {
+            continue;
+        }
+        let mob = world.mobs.row_mut(slot);
         if !mob.health.is_alive() { continue; }
         let assigned_target = mob.target_boss_id.and_then(|id| bosses.index_of(id))
             .map(|index| &bosses[index]).filter(|player| player.boss_health.is_alive())
@@ -1730,8 +1746,8 @@ pub fn update_enemy_mob_attacks(world: &mut World, _dt: f32) {
         let dist_sq = mob.pos.distance_squared(target_pos);
         let shot = if mob.tier == 3 || mob.tier == 11 {
             let range = if mob.tier == 11 { 380.0 } else { 310.0 };
-            if dist_sq < range * range && mob.attack_timer <= 0.0 {
-                mob.attack_timer = if mob.tier == 11 { 1.6 } else { 2.0 };
+            if dist_sq < range * range && *mob.attack_timer <= 0.0 {
+                *mob.attack_timer = if mob.tier == 11 { 1.6 } else { 2.0 };
                 let (damage, damage_type, speed) = if mob.tier == 11 {
                     (48.0, DamageType::True, 260.0)
                 } else {
@@ -1741,15 +1757,15 @@ pub fn update_enemy_mob_attacks(world: &mut World, _dt: f32) {
             } else { None }
         } else if mob.tier == 7 || mob.tier == 15 {
             let range = if mob.tier == 15 { 440.0 } else { 360.0 };
-            if dist_sq < range * range && mob.attack_timer <= 0.0 {
-                mob.attack_timer = if mob.tier == 15 { 1.8 } else { 2.2 };
+            if dist_sq < range * range && *mob.attack_timer <= 0.0 {
+                *mob.attack_timer = if mob.tier == 15 { 1.8 } else { 2.2 };
                 let (damage, speed) = if mob.tier == 15 { (110.0, 300.0) } else { (35.0, 260.0) };
                 Some((mob.pos, target_pos, target_vel, damage, DamageType::Fire, speed, 14.0, None))
             } else { None }
         } else if mob.tier == 8 || mob.tier == 16 {
             let range = if mob.tier == 16 { 500.0 } else { 420.0 };
-            if dist_sq < range * range && mob.attack_timer <= 0.0 {
-                mob.attack_timer = if mob.tier == 16 { 2.4 } else { 2.8 };
+            if dist_sq < range * range && *mob.attack_timer <= 0.0 {
+                *mob.attack_timer = if mob.tier == 16 { 2.4 } else { 2.8 };
                 let (damage, speed) = if mob.tier == 16 { (160.0, 320.0) } else { (70.0, 280.0) };
                 Some((mob.pos, target_pos, target_vel, damage, DamageType::True, speed, 20.0, Some(WeaponType::ExecutionerAxe)))
             } else { None }
@@ -1783,6 +1799,10 @@ pub fn update_enemy_mob_attacks(world: &mut World, _dt: f32) {
 }
 
 pub fn update_world_structures(world: &mut World, dt: f32) {
+    update_world_structures_with_presentation(&mut NoPresentation, world, dt)
+}
+
+pub fn update_world_structures_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, dt: f32) {
     // Shared world timers run once per frame, while each player gets their own weapon timers.
     // 3. Импульсы, стены и спавн бойцов алтарей
     let mut altar_heal_pulses = std::mem::take(&mut world.scratch.skills.altar_heal_pulses);
@@ -1814,7 +1834,7 @@ pub fn update_world_structures(world: &mut World, dt: f32) {
     let any_obelisk_active = world.structures.iter().any(|s| {
         s.structure_type == crate::content::structures::STRUCTURE_OBELISK && s.is_active
     });
-    let hero_alive = world.mobs.iter().any(|m| m.is_hero && m.health.is_alive());
+    let hero_alive = world.mobs.visible().any_live_hero();
 
     if !any_obelisk_active && !hero_alive {
         world.obelisk_cycle_timer -= dt;
@@ -1850,15 +1870,15 @@ pub fn update_world_structures(world: &mut World, dt: f32) {
                         "Юго-Восток"
                     };
 
-                    world.shake_screen(22.0);
-                    world.push_audio(crate::audio::AudioEvent::ObeliskActivate);
+                    presentation.shake_screen(22.0);
+                    presentation.push_audio(AudioEvent::ObeliskActivate);
 
-                    if world.presentation_enabled() {
+                    if presentation.enabled() {
                         // Плавающий текст на самом обелиске
-                        world.add_floating_text(
+                        presentation.add_floating_text(
                             pos,
-                            format!("ИНФЕРНАЛЬНЫЙ РАЗЛОМ [{}]! 3 МИНУТЫ ДО ПРОРЫВА!", corner_name),
-                            GOLD,
+                            format_args!("ИНФЕРНАЛЬНЫЙ РАЗЛОМ [{}]! 3 МИНУТЫ ДО ПРОРЫВА!", corner_name),
+                            Tint::Gold,
                             4.0,
                         );
 
@@ -1869,10 +1889,10 @@ pub fn update_world_structures(world: &mut World, dt: f32) {
                             .map(|p| p.boss_pos)
                             .collect();
                         for player_pos in notify_positions {
-                            world.add_floating_text(
+                            presentation.add_floating_text(
                                 player_pos,
-                                format!("⚠️ ТРЕЩИТ ЗЕМЛЯ! АКТИВИРОВАН РАЗЛОМ: [{}]!", corner_name),
-                                GOLD,
+                                format_args!("⚠️ ТРЕЩИТ ЗЕМЛЯ! АКТИВИРОВАН РАЗЛОМ: [{}]!", corner_name),
+                                Tint::Gold,
                                 4.5,
                             );
                         }
@@ -1914,10 +1934,10 @@ pub fn update_world_structures(world: &mut World, dt: f32) {
     if let Some((st_id, pos)) = breach_event {
         world.structure_contributors.remove(&st_id);
         world.obelisk_contributors.remove(&st_id);
-        world.shake_screen(22.0);
-        world.spawn_particles(pos, 50, PURPLE, 240.0);
-        world.spawn_particles(pos, 35, RED, 180.0);
-        world.add_floating_text(pos, "ИНФЕРНАЛЬНЫЙ ПРОРЫВ! ОРДА ВЫРВАЛАСЬ!".to_string(), RED, 2.5);
+        presentation.shake_screen(22.0);
+        presentation.spawn_particles(pos, 50, Tint::Purple, 240.0);
+        presentation.spawn_particles(pos, 35, Tint::Red, 180.0);
+        presentation.add_floating_text(pos, format_args!("ИНФЕРНАЛЬНЫЙ ПРОРЫВ! ОРДА ВЫРВАЛАСЬ!"), Tint::Red, 2.5);
 
         let income = if let Some(d) = world.directors.first() {
             d.income_rate + (world.structures.iter().filter(|s| crate::content::structures::is_altar_structure_type(s.structure_type) && s.health.is_alive()).count() as f32 * 3.0)
@@ -1949,8 +1969,8 @@ pub fn update_world_structures(world: &mut World, dt: f32) {
             let offset = Vec2::new(rand::gen_range(-25.0, 25.0), rand::gen_range(-25.0, 25.0));
             crate::content::mobs::spawn_single_mob_at_pos(world, altar_tier, altar_pos + offset);
         }
-        if world.presentation_enabled() {
-            world.spawn_particles(altar_pos, 5, Color::new(0.6, 0.1, 0.8, 0.7), 40.0);
+        if presentation.enabled() {
+            presentation.spawn_particles(altar_pos, 5, Tint::AltarSpawn, 40.0);
         }
     }
 
@@ -1964,7 +1984,7 @@ pub fn update_world_structures(world: &mut World, dt: f32) {
                 }
             }
         }
-        world.spawn_particles(altar_pos, 20, PURPLE, 120.0);
+        presentation.spawn_particles(altar_pos, 20, Tint::Purple, 120.0);
     }
     world.scratch.skills.altar_spawns = altar_spawns;
     world.scratch.skills.altar_heal_pulses = altar_heal_pulses;
@@ -2063,7 +2083,11 @@ pub fn update_heroes_and_clones(world: &mut World, dt: f32) {
         hole_requests, clone_requests, proj_requests, cage_requests, absorb_gem_requests, hero_heals,
     } = &mut scratch;
 
-    for (i, mob) in world.mobs.iter_mut().enumerate() {
+    for i in 0..world.mobs.len() {
+        if !world.mobs.has_hero_skills(i) {
+            continue;
+        }
+        let mob = world.mobs.row_mut(i);
         if !mob.health.is_alive() {
             continue;
         }
@@ -2071,11 +2095,11 @@ pub fn update_heroes_and_clones(world: &mut World, dt: f32) {
         // 2. Логика Героев (is_hero)
         if mob.is_hero {
             // Обратный отсчёт до ярости (60с)
-            mob.hero_enrage_timer -= dt;
-            if mob.hero_enrage_timer <= 0.0 {
+            *mob.hero_enrage_timer -= dt;
+            if *mob.hero_enrage_timer <= 0.0 {
                 // Режим ярости: +1% к скорости и +1% к размеру модельки и хитбокса каждую секунду
-                mob.speed *= 1.0 + 0.01 * dt;
-                mob.radius = (mob.radius * (1.0 + 0.01 * dt)).min(160.0);
+                *mob.speed *= 1.0 + 0.01 * dt;
+                *mob.radius = (*mob.radius * (1.0 + 0.01 * dt)).min(160.0);
             }
 
             // Откат 4 способностей
@@ -2197,7 +2221,7 @@ pub fn update_heroes_and_clones(world: &mut World, dt: f32) {
             mob.hero_skill_timers[0] -= dt;
             if mob.hero_skill_timers[0] <= 0.0 {
                 mob.hero_skill_timers[0] = 2.4;
-                mob.attack_count += 1;
+                *mob.attack_count += 1;
 
                 let target = find_nearest_boss(mob.pos);
                 let dir = (target - mob.pos).normalize_or_zero();
@@ -2218,8 +2242,8 @@ pub fn update_heroes_and_clones(world: &mut World, dt: f32) {
                 }
 
                 // Сделав 6 атак, они дублируются один раз и полностью исцеляются
-                if mob.attack_count >= 6 && !mob.has_duplicated {
-                    mob.has_duplicated = true;
+                if *mob.attack_count >= 6 && !*mob.has_duplicated {
+                    *mob.has_duplicated = true;
                     mob.health.current = mob.health.max;
                     clone_requests.push((mob.pos + Vec2::new(rand::gen_range(-18.0, 18.0), rand::gen_range(-18.0, 18.0)), mob.owner_hero_id.unwrap_or(0)));
                 }
@@ -2345,8 +2369,11 @@ pub fn update_heroes_and_clones(world: &mut World, dt: f32) {
 
     // Применение исцеления героям
     for (hero_id, amount) in hero_heals.drain(..) {
-        if let Some(hero) = world.mobs.iter_mut().find(|m| m.id == hero_id && m.health.is_alive()) {
-            hero.health.heal(amount);
+        if let Some(slot) = world.mobs.visible().ids().iter().position(|&id| id == hero_id) {
+            let hero = world.mobs.row_mut(slot);
+            if hero.health.is_alive() {
+                hero.health.heal(amount);
+            }
         }
     }
     world.scratch.skills.hero = scratch;
@@ -2369,8 +2396,8 @@ mod stasis_tests {
             let origin = world.bosses[0].boss_pos;
             world.bosses[0].boss_inventory.weapons = vec![get_weapon_def(weapon).initial_slot()];
             world.bosses[0].boss_inventory.weapons[0].damage = 25.0;
-            world.mobs.push(crate::ecs::world::MobEntity::new_test(40, origin + vec2(radius - 1.0, 0.0), 1));
-            world.mobs.push(crate::ecs::world::MobEntity::new_test(41, origin + vec2(radius, 0.0), 1));
+            world.mobs.push(crate::ecs::world::MobEntity::new_test(40, origin + glam::vec2(radius - 1.0, 0.0), 1));
+            world.mobs.push(crate::ecs::world::MobEntity::new_test(41, origin + glam::vec2(radius, 0.0), 1));
             world.rebuild_spatial_grid();
             let mut rng = Pcg32::new(27);
             let (_, mut after) = with_game_rng(rng, || update_skills(&mut world, 0, 0.05));
@@ -2378,8 +2405,8 @@ mod stasis_tests {
             assert_eq!(world.damage_queue.len(), 1);
             assert_eq!(world.damage_queue[0].amount, damage);
             assert_eq!(world.damage_queue[0].damage_type, kind);
-            assert_eq!(world.mobs[0].status.freeze_timer, time);
-            assert_eq!(world.mobs[1].status.freeze_timer, 0.0);
+            assert_eq!(world.mobs.row(0).status.freeze_timer, time);
+            assert_eq!(world.mobs.row(1).status.freeze_timer, 0.0);
         }
     }
 }

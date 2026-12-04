@@ -1,7 +1,7 @@
 mod checkpoint;
-pub(crate) use checkpoint::content_hash_hex;
-pub(crate) use checkpoint::{stage_release as stage_release_models, verify_release as verify_release_models};
-pub(crate) mod fitness_audit;
+pub use checkpoint::content_hash_hex;
+pub use checkpoint::{stage_release as stage_release_models, verify_release as verify_release_models};
+pub mod fitness_audit;
 mod fitness_audit_pairs;
 mod fitness_audit_panel;
 pub mod flow_field;
@@ -10,14 +10,14 @@ pub mod models;
 pub mod neural_net;
 pub mod pathing;
 #[cfg(feature = "sensor-ablation")]
-pub(crate) mod sensor_ablation;
+pub mod sensor_ablation;
 #[cfg(feature = "sensor-ablation")]
-pub(crate) mod sensor_ablation_features;
-pub(crate) mod sensor_audit;
+pub mod sensor_ablation_features;
+pub mod sensor_audit;
 pub mod sensors;
 pub mod simulation;
 pub mod trainer;
-pub(crate) mod training_journal;
+pub mod training_journal;
 
 use std::path::Path;
 use crate::ai::models::{BossModel, DirectorModel, invalidate_stale_fitness};
@@ -32,7 +32,7 @@ pub fn load_trained_models() -> (Option<BossModel>, Option<DirectorModel>) {
     }
 }
 
-pub(super) fn load_models_for_training(root: &Path) -> std::io::Result<(Option<BossModel>, Option<DirectorModel>)> {
+pub(crate) fn load_models_for_training(root: &Path) -> std::io::Result<(Option<BossModel>, Option<DirectorModel>)> {
     match checkpoint::load(root) {
         Ok(mut models) => {
             if (models.boss.is_none() || models.director.is_none())

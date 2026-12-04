@@ -3,7 +3,8 @@ use crate::content::passives::get_passive_def;
 use crate::content::weapons::get_weapon_def;
 use crate::core::time::GameClock;
 use crate::ecs::components::inventory::{PassiveSlot, PassiveType, WeaponSlot, WeaponType};
-use crate::ecs::world::{MatchView, RenderFrame};
+use crate::ecs::world::{MatchView};
+use crate::window_presentation::{RenderFrame};
 use crate::render::font::GameFonts;
 use crate::render::textures::GameTextures;
 

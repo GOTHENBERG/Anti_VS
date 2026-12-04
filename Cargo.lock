@@ -6,6 +6,7 @@ version = 4
 name = "Anti_VS"
 version = "0.1.0"
 dependencies = [
+ "anti_vs_sim",
  "bytes",
  "fastrand",
  "flate2",
@@ -82,6 +83,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ae221649c9976a6f6c56ae1facf410f3ddb33cc661c4b7b61020a912d4237fbc"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "anti_vs_sim"
+version = "0.1.0"
+dependencies = [
+ "fastrand",
+ "flate2",
+ "getrandom 0.4.3",
+ "glam",
+ "postcard",
+ "rayon",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

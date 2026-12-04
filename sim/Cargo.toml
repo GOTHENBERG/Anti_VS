@@ -1,0 +1,26 @@
+[package]
+name = "anti_vs_sim"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[lib]
+path = "../src/simulation_lib.rs"
+
+[[bin]]
+name = "anti_vs_headless"
+path = "headless.rs"
+
+[features]
+allocation-profile = []
+sensor-ablation = []
+
+[dependencies]
+glam = { version = "0.27", features = ["scalar-math"] }
+rayon = "1.12.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0"
+flate2 = "1.1.11"
+postcard = { version = "1.2", default-features = false, features = ["use-std"] }
+fastrand = "2.3"
+getrandom = "0.4"

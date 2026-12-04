@@ -83,7 +83,7 @@ const BOSS_TITAN_CODE: usize = 87;
 
 fn titan_presence(world: &World) -> [bool; 2] {
     let mut present = [false; 2];
-    for mob in &world.mobs {
+    for mob in world.mobs.iter() {
         if mob.is_hero && mob.health.is_alive() {
             match mob.tier {
                 17 => present[0] = true,
@@ -186,7 +186,7 @@ mod tests {
     use crate::ai::sensors::{extract_boss_observations, extract_director_observations};
     use crate::content::structures::spawn_tier_altar;
     use crate::ecs::world::MobEntity;
-    use macroquad::prelude::vec2;
+    use glam::vec2;
 
     fn base_world() -> World {
         let mut world = World::seeded(4, true);
@@ -194,10 +194,15 @@ mod tests {
         world
     }
 
-    fn push_mob(world: &mut World, x: f32, y: f32, tier: u8) -> &mut MobEntity {
+    fn push_mob_with(world: &mut World, x: f32, y: f32, tier: u8, init: impl FnOnce(&mut MobEntity)) {
         let id = world.alloc_id();
-        world.mobs.push(MobEntity::new_test(id, vec2(1000.0 + x, 1000.0 + y), tier));
-        world.mobs.last_mut().unwrap()
+        let mut mob = MobEntity::new_test(id, vec2(1000.0 + x, 1000.0 + y), tier);
+        init(&mut mob);
+        world.mobs.push(mob);
+    }
+
+    fn push_mob(world: &mut World, x: f32, y: f32, tier: u8) {
+        push_mob_with(world, x, y, tier, |_| {});
     }
 
     fn boss(world: &World, arm: Ablation) -> [f32; BOSS_OBS_SIZE] {
@@ -223,7 +228,7 @@ mod tests {
         push_mob(&mut world, 0.0, 0.0, 1);
         push_mob(&mut world, 0.0, 0.0, 1);
         push_mob(&mut world, 100.0, 0.0, 16);
-        push_mob(&mut world, 100.0, 0.0, 18).health.current = 0.0;
+        push_mob_with(&mut world, 100.0, 0.0, 18, |mob| mob.health.current = 0.0);
         push_mob(&mut world, 250.0, 0.0, 18);
         world.rebuild_spatial_grid();
 
@@ -237,11 +242,12 @@ mod tests {
         assert_other_slots_equal(&baseline, &tier, |index| index < BOSS_CELL_COUNT);
 
         // Count changes leave tier fixed. Tier changes leave count fixed.
-        world.mobs.remove(0);
+        let first_id = world.mobs.row(0).id;
+        world.mobs.retain(|mob| mob.id != first_id);
         world.rebuild_spatial_grid();
         assert_eq!(boss(&world, Ablation::BossDensity)[12], 1.0 / 5.0);
         assert_eq!(boss(&world, Ablation::BossTier)[12], tier[12]);
-        world.mobs[0].tier = 8;
+        world.mobs.tiers_mut()[0] = 8;
         assert_eq!(boss(&world, Ablation::BossDensity)[12], 1.0 / 5.0);
         assert_eq!(boss(&world, Ablation::BossTier)[12], 8.0 / 18.0);
     }
@@ -249,15 +255,15 @@ mod tests {
     #[test]
     fn sensor_ablation_titan_signals_exclude_clones_and_downed_titans() {
         let mut world = base_world();
-        push_mob(&mut world, 10.0, 0.0, 17).owner_hero_id = Some(42);
-        let dead = push_mob(&mut world, 20.0, 0.0, 18);
-        dead.is_hero = true;
-        dead.health.current = 0.0;
+        push_mob_with(&mut world, 10.0, 0.0, 17, |mob| mob.owner_hero_id = Some(42));
+        push_mob_with(&mut world, 20.0, 0.0, 18, |mob| {
+            mob.is_hero = true;
+            mob.health.current = 0.0;
+        });
         assert_eq!(boss(&world, Ablation::BossTitans)[BOSS_TITAN_CODE], 0.0);
         assert_eq!(&director(&world, Ablation::DirectorTitans)[10..12], &[0.0, 0.0]);
 
-        let living = push_mob(&mut world, 30.0, 0.0, 17);
-        living.is_hero = true;
+        push_mob_with(&mut world, 30.0, 0.0, 17, |mob| mob.is_hero = true);
         world.rebuild_spatial_grid();
         let boss_zero = boss(&world, Ablation::BossTitanSlotsZero);
         let boss_live = boss(&world, Ablation::BossTitans);
@@ -276,10 +282,10 @@ mod tests {
         assert_eq!(&director_baseline[10..12], &director_baseline[7..9]);
         assert_other_slots_equal(&director_baseline, &director_zero, |index| (10..12).contains(&index));
 
-        world.mobs[2].tier = 18;
+        world.mobs.tiers_mut()[2] = 18;
         assert_eq!(boss(&world, Ablation::BossTitans)[BOSS_TITAN_CODE], 2.0 / 3.0);
         assert_eq!(&director(&world, Ablation::DirectorTitans)[10..12], &[0.0, 1.0]);
-        push_mob(&mut world, 40.0, 0.0, 17).is_hero = true;
+        push_mob_with(&mut world, 40.0, 0.0, 17, |mob| mob.is_hero = true);
         assert_eq!(boss(&world, Ablation::BossTitans)[BOSS_TITAN_CODE], 1.0);
         assert_eq!(&director(&world, Ablation::DirectorTitans)[10..12], &[1.0, 1.0]);
         for x in [0.0, MAP_WIDTH] {

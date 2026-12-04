@@ -2,10 +2,9 @@
 use super::snapshot_v1 as wire;
 use crate::ecs::components::{combat, inventory};
 use crate::ecs::world::{
-    AcidPoolEntity, BlackHoleEntity, DirectorState, MobEntity, ProjectileEntity, SoulGemEntity,
+    AcidPoolEntity, BlackHoleEntity, DirectorState, ProjectileEntity, SoulGemEntity,
     StructureEntity,
 };
-use macroquad::prelude::Vec2;
 
 macro_rules! map_enum {
     ($runtime:path, $wire:path; $($variant:ident),+ $(,)?) => {
@@ -405,32 +404,21 @@ impl From<wire::PerkChoice> for inventory::PerkChoice {
     }
 }
 
-impl From<wire::Mob> for MobEntity {
+impl From<wire::Mob> for crate::ecs::mobs::VisibleMob {
     fn from(mob: wire::Mob) -> Self {
         Self {
             id: mob.id as usize,
             target_boss_id: mob.target_boss_id,
             pos: mob.pos.into(),
             vel: mob.vel.into(),
-            speed: 0.0,
             health: mob.health.into(),
-            resistances: combat::Resistances::default(),
             status: mob.status.into(),
-            damage: 0.0,
             tier: mob.tier,
             radius: mob.radius,
             is_undead: mob.is_undead,
             is_elite: mob.is_elite,
-            knockback_immune: false,
-            knockback_vel: Vec2::ZERO,
-            attack_timer: 0.0,
             is_hero: mob.is_hero,
             hero_enrage_timer: mob.hero_enrage_timer,
-            hero_skill_timers: [0.0; 4],
-            attack_count: 0,
-            has_duplicated: false,
-            owner_hero_id: None,
-            last_hit_boss_id: None,
         }
     }
 }

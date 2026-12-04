@@ -11,9 +11,8 @@ use crate::content::mobs::spawn_single_mob_at_pos;
 use crate::core::spatial_grid::DEFAULT_SPATIAL_BACKEND;
 use crate::core::time::GameClock;
 use crate::core::{MAP_HEIGHT, MAP_WIDTH};
-use crate::ecs::world::{
-    FloatingTextEntity, MoveClickEffect, ParticleEntity, RenderFrame, VisualEffects, World,
-};
+use crate::ecs::world::{MoveClickEffect, World};
+use crate::window_presentation::{FloatingTextEntity, ParticleEntity, RenderFrame, VisualEffects};
 use crate::render::font::GameFonts;
 use crate::render::gl_metrics::{GlMetrics, Recorder};
 use crate::render::main_menu::BossControlScheme;
@@ -708,11 +707,12 @@ pub(crate) async fn run(output: &Path, recorder: Option<&Recorder>) -> io::Resul
                     ));
                 }
                 let mut mob_tier_counts = [0; 18];
-                for mob in &world.mobs {
+                for mob in world.mobs.iter() {
                     mob_tier_counts[usize::from(mob.tier - 1)] += 1;
                 }
                 let clock = GameClock::from_world(&world);
-                let state = world.render_frame().state;
+                let presentation = crate::window_presentation::PresentationState::default();
+                let state = world.match_view();
                 let oracle = audit_mob_culling(
                     &state,
                     center,
@@ -737,7 +737,7 @@ pub(crate) async fn run(output: &Path, recorder: Option<&Recorder>) -> io::Resul
                         } else {
                             "boss"
                         };
-                        let mut frame = world.render_frame();
+                        let mut frame = presentation.authority_frame(&world);
                         frame.effects = effects.view();
                         let scene = Scene {
                             frame,

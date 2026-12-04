@@ -1,4 +1,4 @@
-use macroquad::prelude::Vec2;
+use glam::Vec2;
 use crate::ecs::world::StructureEntity;
 
 pub const FLOW_GRID_N: usize = 100;

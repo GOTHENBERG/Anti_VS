@@ -114,6 +114,14 @@ pub(crate) fn run() {
         }
         let (batch, heap) = allocation_profile::measure(|| run_batch(&pool, &boss, &director));
         assert_eq!(baseline.as_ref().unwrap(), &batch, "profiled training result drift");
+        if std::env::var_os("ANTI_VS_ECS_PROFILE_RAW").is_some() {
+            for (index, elapsed) in times.iter().enumerate() {
+                println!("TRAIN_TIME_RAW,{workers},{index},{}", elapsed.as_nanos());
+            }
+            for (index, digest) in batch.1.iter().enumerate() {
+                println!("TRAIN_MATCH_RAW,{workers},{index},{},{digest:016x}", SEED + index as u64);
+            }
+        }
         let seconds = (times[0].as_secs_f64() + times[1].as_secs_f64()) * 0.5;
         let ticks = batch.0;
         let digest = batch.1.iter().fold(0xcbf29ce484222325_u64, |hash, digest| {

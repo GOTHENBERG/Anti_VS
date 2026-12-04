@@ -1,6 +1,6 @@
-use macroquad::prelude::*;
+use glam::Vec2;
 #[cfg(feature = "allocation-profile")]
-use crate::bench::audit_timing::{Section, scope};
+use crate::audit_timing::{Section, scope};
 use crate::core::rand;
 use crate::ecs::components::combat::{Health, Resistances, StatusEffects};
 use crate::ecs::world::{MAX_BOSSES, MobEntity, PRIMARY_BOSS_ID, World};
@@ -508,6 +508,7 @@ pub fn spawn_elite_guard_at_pos(world: &mut World, tier: u8, pos: Vec2) {
 
 #[cfg(test)]
 mod tests {
+    use glam::vec2;
     use super::*;
 
     #[test]
@@ -538,7 +539,7 @@ mod tests {
                 assert_eq!(single_rng.next_u32(), next);
                 assert_eq!(squad_rng.next_u32(), if tier >= 17 { Pcg32::new(seed).next_u32() } else { next });
                 assert_eq!(squad.mobs.len(), count);
-                for ((grouped, alone), rolled_elite) in squad.mobs.iter().zip(&single.mobs).zip(rolls) {
+                for ((grouped, alone), rolled_elite) in squad.mobs.iter().zip(single.mobs.iter()).zip(rolls) {
                     assert_eq!(grouped.is_elite, rolled_elite && tier < 17);
                     assert_eq!(grouped.is_elite, alone.is_elite);
                     assert_eq!((grouped.health.max, grouped.damage, grouped.speed, grouped.radius),

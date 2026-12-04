@@ -55,7 +55,7 @@ fn lan_v5_two_finished_matches_isolate_actions_and_projection() {
         guest.authoritative_match_outcome(),
         Some(MatchOutcome::BossTeamWon)
     );
-    assert_eq!(view.mobs[0].pos, Vec2::splat(1000.0));
+    assert_eq!(view.mobs.row(0).pos, Vec2::splat(1000.0));
 
     host.begin_match();
     let mut second_world = World::seeded(10502, true);
@@ -74,7 +74,7 @@ fn lan_v5_two_finished_matches_isolate_actions_and_projection() {
     assert_eq!(guest.assigned_player_id(), Some(slot));
     assert_eq!(guest.authoritative_match_outcome(), None);
     assert_eq!(view.simulation_tick, 0);
-    assert_eq!((view.mobs[0].id, view.mobs[0].pos), (77, new_position));
+    assert_eq!((view.mobs.row(0).id, view.mobs.row(0).pos), (77, new_position));
     assert_eq!(view.window_ms(), 0);
 
     let SessionMode::Client(client) = &mut guest.mode else {
@@ -258,7 +258,7 @@ fn lan_v5_guest_recovers_after_host_process_restart() {
     wait_for_guest(&mut guest, &mut view, Duration::ZERO, |client, view| {
         view.ready() && view.simulation_tick == 40 && client.confirmed_at.is_some()
     });
-    assert_eq!(view.mobs[0].pos, Vec2::splat(1040.0));
+    assert_eq!(view.mobs.row(0).pos, Vec2::splat(1040.0));
     let SessionMode::Client(client) = &mut guest.mode else {
         unreachable!()
     };
@@ -286,7 +286,7 @@ fn lan_v5_guest_recovers_after_host_process_restart() {
     assert_eq!(client.player_id, Some(PRIMARY_BOSS_ID));
     assert_eq!(view.window_ms(), 0);
     assert_eq!(
-        (view.mobs[0].id, view.mobs[0].pos),
+        (view.mobs.row(0).id, view.mobs.row(0).pos),
         (77, Vec2::splat(1002.0))
     );
     assert_eq!(client.next_action, 1);
@@ -451,7 +451,7 @@ fn lan_v5_lost_interest_change_resumes_from_current_positions() {
         .push(projectile(tracked_id, start, Vec2::ZERO, Faction::Boss));
     world.mobs.push(MobEntity::new_test(tracked_id, start, 1));
     world.projectiles[0].pos = origin + Vec2::X * 200.0;
-    world.mobs[0].pos = world.projectiles[0].pos;
+    world.mobs.positions_mut()[0] = world.projectiles[0].pos;
     let SessionMode::Host(server) = &mut host.mode else {
         unreachable!()
     };
@@ -474,7 +474,7 @@ fn lan_v5_lost_interest_change_resumes_from_current_positions() {
     now += SNAPSHOT_INTERVAL;
     world.simulation_tick += 2;
     world.projectiles[0].pos = origin;
-    world.mobs[0].pos = origin;
+    world.mobs.positions_mut()[0] = origin;
     let SessionMode::Host(server) = &mut host.mode else {
         unreachable!()
     };
@@ -498,9 +498,9 @@ fn lan_v5_lost_interest_change_resumes_from_current_positions() {
     // Four ticks and a short displacement would otherwise interpolate from the old position.
     let returned = origin + Vec2::X * 60.0;
     world.projectiles[0].pos = origin + Vec2::X * 200.0;
-    world.mobs[0].pos = world.projectiles[0].pos;
+    world.mobs.positions_mut()[0] = world.projectiles[0].pos;
     world.projectiles.last_mut().unwrap().pos = returned;
-    world.mobs.last_mut().unwrap().pos = returned;
+    *world.mobs.positions_mut().last_mut().unwrap() = returned;
     let boss_destination = origin + Vec2::Y * 10.0;
     world.boss_by_id_mut(slot).unwrap().boss_pos = boss_destination;
     now += SNAPSHOT_INTERVAL;
@@ -514,7 +514,7 @@ fn lan_v5_lost_interest_change_resumes_from_current_positions() {
 
     let next = returned + Vec2::X * 20.0;
     world.projectiles.last_mut().unwrap().pos = next;
-    world.mobs.last_mut().unwrap().pos = next;
+    *world.mobs.positions_mut().last_mut().unwrap() = next;
     now += SNAPSHOT_INTERVAL;
     world.simulation_tick += 2;
     assert_eq!(

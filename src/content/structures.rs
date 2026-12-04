@@ -1,6 +1,7 @@
-use macroquad::prelude::*;
+use glam::Vec2;
+use crate::presentation::*;
 #[cfg(feature = "allocation-profile")]
-use crate::bench::audit_timing::{Section, scope};
+use crate::audit_timing::{Section, scope};
 use crate::ecs::components::combat::{Faction, Health, Resistances};
 use crate::ecs::world::{StructureEntity, World};
 
@@ -102,8 +103,9 @@ pub fn upgrade_structure_carapace(world: &mut World, levels: u32) {
         }
     }
     // 2. Все живые мобы и герои Директора
-    for mob in &mut world.mobs {
-        apply_carapace(&mut mob.resistances, levels);
+    for slot in 0..world.mobs.len() {
+        let mob = world.mobs.row_mut(slot);
+        apply_carapace(mob.resistances, levels);
     }
 }
 
@@ -237,29 +239,45 @@ pub fn find_furthest_altar_spawn(world: &World) -> Option<Vec2> {
 
 /// Пытается построить алтарь в запрошенной точке.
 pub fn try_spawn_blood_altar(world: &mut World, requested: Vec2) -> bool {
+    try_spawn_blood_altar_with_presentation(&mut NoPresentation, world, requested)
+}
+
+pub fn try_spawn_blood_altar_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, requested: Vec2) -> bool {
     let requested = snap_altar_to_grid(requested);
     if !can_place_blood_altar(world, requested) {
         return false;
     }
 
-    spawn_blood_altar(world, requested);
+    spawn_blood_altar_with_presentation(presentation, world, requested);
     true
 }
 
 pub fn spawn_blood_altar(world: &mut World, pos: Vec2) {
-    spawn_tier_altar(world, pos, 1);
+    spawn_blood_altar_with_presentation(&mut NoPresentation, world, pos)
+}
+
+pub fn spawn_blood_altar_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, pos: Vec2) {
+    spawn_tier_altar_with_presentation(presentation, world, pos, 1);
 }
 
 pub fn try_spawn_tier_altar(world: &mut World, requested: Vec2, tier: u8) -> bool {
+    try_spawn_tier_altar_with_presentation(&mut NoPresentation, world, requested, tier)
+}
+
+pub fn try_spawn_tier_altar_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, requested: Vec2, tier: u8) -> bool {
     let requested = snap_altar_to_grid(requested);
     if !can_place_blood_altar(world, requested) {
         return false;
     }
-    spawn_tier_altar(world, requested, tier);
+    spawn_tier_altar_with_presentation(presentation, world, requested, tier);
     true
 }
 
 pub fn spawn_tier_altar(world: &mut World, pos: Vec2, tier: u8) {
+    spawn_tier_altar_with_presentation(&mut NoPresentation, world, pos, tier)
+}
+
+pub fn spawn_tier_altar_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, pos: Vec2, tier: u8) {
     let pos = snap_altar_to_grid(pos);
     let tier = tier.clamp(1, MAX_ALTAR_TIER);
     let id = world.alloc_id();
@@ -289,9 +307,9 @@ pub fn spawn_tier_altar(world: &mut World, pos: Vec2, tier: u8) {
         state_timer: 0.0,
     });
 
-    if world.presentation_enabled() {
-        world.spawn_particles(pos, 35, Color::new(0.6, 0.0, 0.8, 1.0), 120.0);
-        world.add_floating_text(pos, format!("АЛТАРЬ ТИРА {}", tier), PURPLE, 1.2);
+    if presentation.enabled() {
+        presentation.spawn_particles(pos, 35, Tint::AltarBuilt, 120.0);
+        presentation.add_floating_text(pos, format_args!("АЛТАРЬ ТИРА {}", tier), Tint::Purple, 1.2);
     }
 }
 
@@ -331,14 +349,22 @@ pub fn can_place_wall(world: &World, requested: Vec2) -> bool {
 }
 
 pub fn try_spawn_wall(world: &mut World, requested: Vec2) -> bool {
+    try_spawn_wall_with_presentation(&mut NoPresentation, world, requested)
+}
+
+pub fn try_spawn_wall_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, requested: Vec2) -> bool {
     if !can_place_wall(world, requested) {
         return false;
     }
-    spawn_wall(world, requested);
+    spawn_wall_with_presentation(presentation, world, requested);
     true
 }
 
 pub fn spawn_wall(world: &mut World, pos: Vec2) {
+    spawn_wall_with_presentation(&mut NoPresentation, world, pos)
+}
+
+pub fn spawn_wall_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, pos: Vec2) {
     let pos = snap_to_build_grid(pos);
     let id = world.alloc_id();
     let carapace_level = world.directors.first().map_or(0, |director| director.grade_carapace);
@@ -367,8 +393,8 @@ pub fn spawn_wall(world: &mut World, pos: Vec2) {
         state_timer: 0.0,
     });
 
-    world.spawn_particles(pos, 15, DARKGRAY, 60.0);
-    world.add_floating_text(pos, "БАРРИКАДА".to_string(), LIGHTGRAY, 1.1);
+    presentation.spawn_particles(pos, 15, Tint::DarkGray, 60.0);
+    presentation.add_floating_text(pos, format_args!("БАРРИКАДА"), Tint::LightGray, 1.1);
 }
 
 /// Спавнит 4 Древних Угловых Обелиска (300x300 px) по углам карты
@@ -498,7 +524,7 @@ mod tests {
         }
 
         // Kill the hero
-        world.mobs[0].health.current = 0.0;
+        world.mobs.row_mut(0).health.current = 0.0;
 
         // Now run update_world_structures
         crate::ecs::systems::skills::update_world_structures(&mut world, 1.0);
@@ -577,8 +603,23 @@ mod tests {
         spawn_corner_obelisks(&mut world);
 
         world.obelisk_cycle_timer = 0.0;
-        // Запускаем обновление структур
-        crate::ecs::systems::skills::update_world_structures(&mut world, 0.1);
+        #[derive(Default)]
+        struct Capture {
+            audio: Vec<AudioEvent>,
+            texts: Vec<String>,
+        }
+        impl PresentationSink for Capture {
+            fn enabled(&self) -> bool { true }
+            fn emit(&mut self, event: PresentationEvent<'_>) {
+                match event {
+                    PresentationEvent::Audio(audio) => self.audio.push(audio),
+                    PresentationEvent::Text { text, .. } => self.texts.push(text.to_string()),
+                    _ => {}
+                }
+            }
+        }
+        let mut capture = Capture::default();
+        crate::ecs::systems::skills::update_world_structures_with_presentation(&mut capture, &mut world, 0.1);
 
         // Обелиск должен стать активным
         let active_obelisk = world.structures.iter().find(|s| s.is_active);
@@ -586,13 +627,13 @@ mod tests {
 
         // Должен быть воспроизведен звук активации разлома
         assert!(
-            world.pending_audio_events().contains(&crate::audio::AudioEvent::ObeliskActivate),
+            capture.audio.contains(&AudioEvent::ObeliskActivate),
             "AudioEvent::ObeliskActivate must be triggered on rift activation"
         );
 
         // Должно быть отправлено уведомление игроку-боссу
         assert!(
-            world.visual_effects().floating_texts.iter().any(|ft| ft.text.contains("ТРЕЩИТ ЗЕМЛЯ") || ft.text.contains("ИНФЕРНАЛЬНЫЙ РАЗЛОМ")),
+            capture.texts.iter().any(|text| text.contains("ТРЕЩИТ ЗЕМЛЯ") || text.contains("ИНФЕРНАЛЬНЫЙ РАЗЛОМ")),
             "Notification floating text must be dispatched to player"
         );
     }
@@ -651,12 +692,12 @@ mod tests {
         assert_eq!(obelisk.resistances.physical_res, 0.45, "Обелиск должен получить +10% физ. реза");
 
         // Проверяем обычного моба:
-        let m = &world.mobs[0];
+        let m = world.mobs.row(0);
         assert_eq!(m.resistances.flat_armor, 5.0, "Моб должен получить +5 брони");
         assert_eq!(m.resistances.physical_res, 0.15, "Моб должен получить +10% физ. реза");
 
         // Проверяем героя:
-        let h = &world.mobs[1];
+        let h = world.mobs.row(1);
         assert_eq!(h.resistances.flat_armor, 40.0, "Герой должен получить +5 брони");
         assert_eq!(h.resistances.physical_res, 0.60, "Герой должен получить +10% физ. реза");
     }

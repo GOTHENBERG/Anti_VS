@@ -1,4 +1,4 @@
-use macroquad::prelude::*;
+use glam::Vec2;
 use crate::core::{MAP_WIDTH, MAP_HEIGHT};
 use crate::ecs::world::World;
 

@@ -333,7 +333,7 @@ pub struct DirectorActionContext {
 pub struct DirectorDecision {
     pub target_action: usize, // 0: Пас, 1..16: Отряд, 17: Ярость, 18: Панцирь, 19: Чумные споры
     pub should_build_altar: bool,
-    pub altar_target_pos: macroquad::prelude::Vec2,
+    pub altar_target_pos: glam::Vec2,
     pub altar_tier: u8,
     pub spawn_sector: usize, // 0..7 — сектор появления отряда вокруг Босса
 }
@@ -474,7 +474,7 @@ impl DirectorBrainNet {
     }
 
     /// Позиция одного из 25 слотов сетки размещения алтарей.
-    pub fn altar_slot_position(slot: usize) -> macroquad::prelude::Vec2 {
+    pub fn altar_slot_position(slot: usize) -> glam::Vec2 {
         const ALTAR_SLOTS: f32 = 5.0;
         const ALTAR_MARGIN: f32 = 60.0;
         let slot = slot.min(24);
@@ -482,7 +482,7 @@ impl DirectorBrainNet {
         let slot_h = (crate::core::MAP_HEIGHT - ALTAR_MARGIN * 2.0) / ALTAR_SLOTS;
         let sx = (slot % 5) as f32;
         let sy = (slot / 5) as f32;
-        crate::content::structures::snap_altar_to_grid(macroquad::prelude::Vec2::new(
+        crate::content::structures::snap_altar_to_grid(glam::Vec2::new(
             ALTAR_MARGIN + (sx + 0.5) * slot_w,
             ALTAR_MARGIN + (sy + 0.5) * slot_h,
         ))
@@ -670,7 +670,7 @@ mod tests {
     use serde_json::Value;
 
     fn stored_network(path: &str) -> Value {
-        let bytes = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap();
+        let bytes = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(path)).unwrap();
         let mut model: Value = serde_json::from_slice(&bytes).unwrap();
         model["neural_net"].take()
     }

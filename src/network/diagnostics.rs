@@ -341,7 +341,7 @@ mod tests {
         assert_eq!(c.stage(now), "В игре");
         assert!(c.stage(now + SNAPSHOT_STALE).contains("восстановление"));
         assert!(c.stage(now + CLIENT_TIMEOUT).contains("потеряна"));
-        c.enqueue_action(PlayerAction::Dash);
+        c.enqueue_action(PlayerAction::Dash { move_dir: ZERO, aim_dir: ZERO });
         c.receive_control(
             ControlPacket::Result {
                 generation: credentials.generation,

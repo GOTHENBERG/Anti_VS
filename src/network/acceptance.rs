@@ -1,3 +1,7 @@
+#[cfg(feature = "audit12")]
+#[path = "prediction_audit.rs"]
+mod prediction_audit;
+
 use super::*;
 use crate::ecs::world::{MobEntity, ProjectileEntity, SoulGemEntity};
 use crate::ecs::components::combat::{DamageType, Faction};
@@ -71,6 +75,17 @@ impl Impairments {
     }
 }
 
+#[cfg(feature = "audit12")]
+#[derive(Default)]
+struct AuditWire {
+    upstream: usize,
+    fragments: usize,
+    key_bytes: usize,
+    key_ack_bytes: usize,
+    block_inputs: bool,
+    blocked_inputs: usize,
+}
+
 struct TestRoute {
     socket: UdpSocket,
     server: SocketAddr,
@@ -85,6 +100,8 @@ struct TestRoute {
     parity_sent: u32,
     lost: u32,
     server_bytes: usize,
+    #[cfg(feature = "audit12")]
+    wire: AuditWire,
     peak_pending: usize,
     impairments: Option<Impairments>,
 }
@@ -93,7 +110,7 @@ impl TestRoute {
     fn new(socket: UdpSocket, server: SocketAddr, guest: SocketAddr, loss: u32, seed: u64) -> Self {
         Self { socket, server, guest, incoming: Vec::new(), rng: fastrand::Rng::with_seed(seed),
             parity_rng: fastrand::Rng::with_seed(seed ^ 0x6A9512F3), loss, outage: false,
-            sent: 0, regular_sent: 0, parity_sent: 0, lost: 0, server_bytes: 0, peak_pending: 0,
+            sent: 0, regular_sent: 0, parity_sent: 0, lost: 0, server_bytes: 0, #[cfg(feature = "audit12")] wire: Default::default(), peak_pending: 0,
             impairments: None }
     }
 
@@ -130,8 +147,36 @@ impl TestRoute {
                 assert_eq!(sender, self.guest);
                 self.server
             };
+            let is_snapshot = buffer[..len].starts_with(&SNAPSHOT_MAGIC);
+            #[cfg(feature = "audit12")]
+            let is_key = buffer[..len].starts_with(&replication_audit::KEY);
+            #[cfg(feature = "audit12")]
+            let is_snapshot = is_snapshot || is_key;
+            #[cfg(feature = "audit12")]
+            {
+                let bytes = &buffer[..len];
+                if from_host {
+                    self.wire.fragments += usize::from(is_snapshot);
+                    if is_key {
+                        self.wire.key_bytes += len;
+                    }
+                } else {
+                    self.wire.upstream += len;
+                    if bytes.starts_with(b"{\"KeyAck\"") {
+                        self.wire.key_ack_bytes += len;
+                    }
+                }
+            }
             self.sent += 1;
-            let is_parity = len >= HEADER_LEN && buffer.starts_with(&SNAPSHOT_MAGIC)
+            #[cfg(feature = "audit12")]
+            if self.wire.block_inputs && !from_host && matches!(
+                serde_json::from_slice::<ControlPacket>(&buffer[..len]), Ok(ControlPacket::Input { .. })
+            ) {
+                self.wire.blocked_inputs += 1;
+                self.lost += 1;
+                continue;
+            }
+            let is_parity = len >= HEADER_LEN && is_snapshot
                 && buffer[36..38] >= buffer[38..40];
             // Optional parity has its own random stream and leaves the regular packet schedule intact.
             let (rng, position) = if is_parity {
@@ -151,7 +196,7 @@ impl TestRoute {
             // A deliberately broad delay distribution permutes a snapshot's fragments.
             let delay = 15 + rng.u32(0..31) + if position % 7 == 0 { 25 } else { 0 };
             if self.impairments.is_some() {
-                let duplicate = if buffer[..len].starts_with(&SNAPSHOT_MAGIC) {
+                let duplicate = if is_snapshot {
                     (position % 7 == 0).then_some(Duplicate::Snapshot)
                 } else {
                     match serde_json::from_slice::<ControlPacket>(&buffer[..len]) {
@@ -257,11 +302,15 @@ fn benchmark_scenario(guest_count: usize, loss: u32, adaptive: bool, parity: boo
         Guest { driver, route, view: Default::default(), last_sequence: None, last_tick: None,
             snapshots: 0, min_visible: usize::MAX, peak_partial: 0, ages: Vec::new(), stream_ages: Vec::new() }
     }).collect();
+    #[cfg(feature = "audit12")]
+    let mut deliveries = vec![Vec::new(); guest_count];
     let mut start_actions = HashMap::<(u8, u64), u32>::new();
     let mut awaiting_results = HashMap::<(u8, u64), u32>::new();
     let mut durations = Vec::new();
     let mut confirmations = Vec::new();
     let mut applied_first = HashMap::<u8, u32>::new();
+    let mut initial_bases = HashMap::<u8, u32>::new();
+    let mut initial_ready = HashMap::<u8, u32>::new();
     let mut disconnected = false;
     let mut recovery_ms = None;
     let mut ready_ms = None;
@@ -288,6 +337,9 @@ fn benchmark_scenario(guest_count: usize, loss: u32, adaptive: bool, parity: boo
         let SessionMode::Host(server) = &mut host.mode else { unreachable!() };
         let commands = server.poll(now);
         for command in commands {
+            if let Command::JoinBoss { player_id, ready: true, .. } = &command {
+                initial_ready.entry(*player_id).or_insert(elapsed);
+            }
             match command {
                 Command::RemoteAction { player_id, action_id, action } => {
                     let Some(issued) = start_actions.remove(&(player_id, action_id)) else {
@@ -339,14 +391,20 @@ fn benchmark_scenario(guest_count: usize, loss: u32, adaptive: bool, parity: boo
                 }
             }
             let has_fresh_connection = client.connected(now);
-            guest.peak_partial = guest.peak_partial.max(client.pending_snapshots.len());
+            let partial = client.pending_snapshots.len();
+            #[cfg(feature = "audit12")]
+            let partial = partial + client.audit.pending.len();
+            guest.peak_partial = guest.peak_partial.max(partial);
             if guest.driver.present_guest(&mut guest.view, now) != GuestUpdate::Unchanged {
                 let SessionMode::Client(client) = &guest.driver.mode else { unreachable!() };
                 let sequence = client.applied_sequence.expect("projected snapshot");
                 let slot = guest.driver.assigned_player_id().unwrap();
+                initial_bases.entry(slot).or_insert(elapsed);
                 assert!(guest.last_sequence.is_none_or(|previous| newer_sequence(sequence, previous)));
                 assert!(guest.last_tick.is_none_or(|previous| guest.view.simulation_tick >= previous));
                 guest.last_sequence = Some(sequence);
+                #[cfg(feature = "audit12")]
+                deliveries[index].push((elapsed,guest.view.simulation_tick,sequence));
                 guest.last_tick = Some(guest.view.simulation_tick);
                 if elapsed >= 1_500 {
                     guest.snapshots += 1;
@@ -397,6 +455,30 @@ fn benchmark_scenario(guest_count: usize, loss: u32, adaptive: bool, parity: boo
     let pending = guests.iter().map(|guest| guest.route.peak_pending).max().unwrap();
     let min_visible = guests.iter().map(|guest| guest.min_visible).min().unwrap();
     assert!(partials <= MAX_PENDING_SNAPSHOTS);
+    assert_eq!(initial_bases.len(), guest_count);
+    assert_eq!(initial_ready.len(), guest_count);
+    let mut join_base_ms: Vec<_> = initial_bases.values().copied().collect();
+    let mut join_ready_ms: Vec<_> = initial_ready.values().copied().collect();
+    join_base_ms.sort_unstable();
+    join_ready_ms.sort_unstable();
+    #[cfg(feature = "audit12")]
+    println!("audit12_trace={}", serde_json::json!({"deliveries":deliveries,"counts":host.audit12_counts(),"min_visible":min_visible,
+        "upstream":guests.iter().map(|g|g.route.wire.upstream).sum::<usize>(),
+        "fragments":guests.iter().map(|g|g.route.wire.fragments).sum::<usize>(),
+        "key_bytes":guests.iter().map(|g|g.route.wire.key_bytes).sum::<usize>(),
+        "key_ack_bytes":guests.iter().map(|g|g.route.wire.key_ack_bytes).sum::<usize>()}));
+    println!("audit_11_3_metrics={}", serde_json::json!({
+        "transport":"LAN/local simulated impairment", "clock":"controlled 10ms",
+        "guests":guest_count,"loss_percent":loss,"adaptive":adaptive,"parity":parity,
+        "seed":impairment_seed,"join_attempts":guest_count,"join_successes":initial_ready.len(),
+        "join_base_ms":join_base_ms,"join_ready_ms":join_ready_ms,
+        "recovery_base_ms":recovery_count,"recovery_ready_ms":ready_count,
+        "action_apply_ms":durations,"action_confirm_ms":confirmations,
+        "decoded_age_ms":ages,"view_age_ms":stream_ages,
+        "host_offered_bytes":total_bytes,"duration_ms":END_MS,
+        "partial_snapshot_peak":partials,"router_pending_peak":pending,
+        "sent_packets":total_sent,"lost_packets":total_lost
+    }));
     println!(
         "adaptive={adaptive} parity={parity} guests={guest_count} loss={loss}% applied={} action_ms={}/{} result_ms={}/{} decoded_age_ms={}/{} view_age_ms={}/{} snapshots={} min_mobs={} recovery_ms={recovery_count}/{ready_count} host_mbps={:.2} loss_pkts={total_lost}/{total_sent} pending={partials}/{pending} wall_s={:.2}",
         durations.len(), percentile(&mut durations, 0.50), percentile(&mut durations, 0.95),
@@ -436,4 +518,16 @@ fn production_lan_v5_bursts_and_duplicates_recover_across_seeds() {
     for seed in [0x1050_0011, 0x1050_00B2, 0x1050_0C03] {
         benchmark_scenario(1, 3, true, true, Some(seed));
     }
+}
+
+#[cfg(feature = "audit12")]
+#[test]
+#[ignore = "paired release replication and smoothing measurements"]
+fn sol12_matrix() {
+    for guests in [1, 4, 8] {
+        for loss in [1, 3, 5] {
+            benchmark_scenario(guests, loss, true, true, None);
+        }
+    }
+    production_lan_v5_bursts_and_duplicates_recover_across_seeds();
 }
