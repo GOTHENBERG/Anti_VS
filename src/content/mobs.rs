@@ -15,9 +15,43 @@ pub struct SquadConfig {
     pub description: &'static str,
 }
 
+/// World-space distance, shared by the approach and actual cast checks.
+/// The spell is ready only *inside* the radius; cooldown does not affect walking.
+#[inline]
+pub fn cast_range(tier: u8) -> Option<f32> {
+    match tier {
+        3 => Some(310.), 7 => Some(360.), 8 => Some(420.),
+        11 => Some(380.), 15 => Some(440.), 16 => Some(500.),
+        _ => None,
+    }
+}
+
 #[inline]
 pub fn is_ranged_tier(tier: u8) -> bool {
-    matches!(tier, 3 | 7 | 8 | 11 | 15 | 16)
+    cast_range(tier).is_some()
+}
+
+pub(crate) const BOSS_BODY_RADIUS: f32 = 24.0;
+pub(crate) const ECHO_SPEED: f32 = 190.;
+pub(crate) const ECHO_LIFETIME: f32 = 3.;
+
+/// Extra reach affects only ordinary melee. It does not enlarge collision,
+/// projectiles, collection, orbitals, or a kamikaze's fuse/blast.
+#[inline]
+pub(crate) fn contact_reach(tier: u8, radius: f32) -> f32 {
+    let physical = BOSS_BODY_RADIUS + radius;
+    // A ten-unit disk gap is not enough for a tall helmet or wide sprites.
+    // Lower bounds use the envelope of both idle/walk mirrors, 16 bearings,
+    // and the extremes of the swing. These are gameplay constants, independent
+    // of the client-selected pack, camera zoom, or loaded image dimensions.
+    let floor = match tier {
+        1 => 55., 2 => 62., 4 => 64., 6 => 60., 9 => 58.,
+        10 => 62., 12 => 71., 14 => 57.,
+        17 if radius >= 50. => 117., // The small ranged echo isn't a full hero.
+        18 => 133.,
+        _ => return physical,
+    };
+    (physical + 11.).max(floor)
 }
 
 impl SquadConfig {
@@ -270,14 +304,14 @@ fn spawn_squad_around_bosses(world: &mut World, tier: u8, ring_radius: f32, cent
     let mut target_storage = [(PRIMARY_BOSS_ID, Vec2::ZERO); MAX_BOSSES];
     let living = boss_target_positions(world, &mut target_storage);
     // Heroes spawn once and keep slot 1 for the existing target fallback logic.
-    let hero_spawn = [(PRIMARY_BOSS_ID, living.first().map_or(world.bosses[0].boss_pos, |&(_, pos)| pos))];
+    let hero_spawn = [(PRIMARY_BOSS_ID, living.first().map_or(world.bosses.boss_pos[0], |&(_, pos)| pos))];
     let targets = if tier >= 17 { &hero_spawn[..] } else { living };
     let count = get_squad_config(tier).count * targets.len();
     for &target in targets {
         spawn_squad_arc_at(world, tier, target, ring_radius, center_angle, arc_width, living);
     }
     if let Some(director) = world.directors.first_mut() {
-        director.total_mobs_spawned += count;
+        *director.total_mobs_spawned += count;
     }
 }
 
@@ -492,7 +526,7 @@ pub fn spawn_single_mob_at_pos_with_elite(world: &mut World, tier: u8, pos: Vec2
     world.mobs.push(spawn.create(id, None, clamped_pos, is_elite));
 
     if let Some(director) = world.directors.first_mut() {
-        director.total_mobs_spawned += 1;
+        *director.total_mobs_spawned += 1;
     }
 }
 
@@ -519,8 +553,8 @@ mod tests {
             let mut squad = World::seeded(50, true);
             let mut single = World::seeded(50, true);
             for world in [&mut squad, &mut single] {
-                world.directors[0].grade_fury = 7;
-                world.directors[0].grade_carapace = 4;
+                world.directors.grade_fury[0] = 7;
+                world.directors.grade_carapace[0] = 4;
                 world.add_coop_boss(2, pos + vec2(100.0, 0.0), "ally", 0);
             }
             let count = get_squad_config(tier).count;
@@ -557,22 +591,22 @@ mod tests {
     fn test_spawn_avoids_nearby_bosses() {
         let mut world = World::new();
         // Босс 1 в точке (1000, 1000)
-        world.bosses[0].boss_pos = Vec2::new(1000.0, 1000.0);
-        world.bosses[0].boss_health.current = 1000.0;
+        world.bosses.boss_pos[0] = Vec2::new(1000.0, 1000.0);
+        world.bosses.boss_health[0].current = 1000.0;
 
         // Босс 2 в точке (1820, 1000) - ровно на расстоянии радиуса кольца спавна (820 px)!
         world.add_coop_boss(2, Vec2::new(1820.0, 1000.0), "Boss2".to_string(), 0);
 
         // Сырая точка спавна от Босса 1 строго по оси X в сторону Босса 2: (1000 + 820, 1000) = (1820, 1000)
         let raw_point = Vec2::new(1820.0, 1000.0);
-        assert_eq!(raw_point.distance(world.bosses[1].boss_pos), 0.0);
+        assert_eq!(raw_point.distance(world.bosses.boss_pos[1]), 0.0);
 
         // Безопасный спавн должен вытолкнуть моба минимум на 420 px от Босса 2
         let mut targets = [(PRIMARY_BOSS_ID, Vec2::ZERO); MAX_BOSSES];
         let living = boss_target_positions(&world, &mut targets);
-        let safe_pos = find_safe_mob_spawn_pos(living, raw_point, world.bosses[0].boss_pos, MIN_BOSS_MOB_SPAWN_DIST);
-        let dist_to_boss2 = safe_pos.distance(world.bosses[1].boss_pos);
-        let dist_to_boss1 = safe_pos.distance(world.bosses[0].boss_pos);
+        let safe_pos = find_safe_mob_spawn_pos(living, raw_point, world.bosses.boss_pos[0], MIN_BOSS_MOB_SPAWN_DIST);
+        let dist_to_boss2 = safe_pos.distance(world.bosses.boss_pos[1]);
+        let dist_to_boss1 = safe_pos.distance(world.bosses.boss_pos[0]);
 
         assert!(dist_to_boss2 >= MIN_BOSS_MOB_SPAWN_DIST - 1.0, "Моб слишком близко к Боссу 2: dist={}", dist_to_boss2);
         assert!(dist_to_boss1 >= MIN_BOSS_MOB_SPAWN_DIST - 1.0, "Моб слишком близко к Боссу 1: dist={}", dist_to_boss1);

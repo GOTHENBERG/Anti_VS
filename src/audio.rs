@@ -1,6 +1,9 @@
 use macroquad::audio::{load_sound, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
 
 pub use anti_vs_sim::presentation::AudioEvent;
+mod foley;
+pub(crate) use foley::HitStamp;
+use std::cell::RefCell;
 
 pub struct MusicTrack {
     pub title: &'static str,
@@ -17,6 +20,10 @@ pub struct AudioManager {
     pub sfx_volume: f32,    // По умолчанию 10% (0.10)
     pub music_volume: f32,  // По умолчанию 3% (0.03)
 
+    foley: RefCell<foley::Foley>,
+    atelier: Vec<[Option<Sound>; 2]>,
+    hit_alternate: Option<Sound>,
+    pub(crate) dash_alternate: Option<Sound>,
     pub boss_hit: Option<Sound>,
     pub boss_dash: Option<Sound>,
     pub boss_level_up: Option<Sound>,
@@ -82,6 +89,8 @@ impl AudioManager {
     }
 
     pub(crate) async fn load_sfx(playlist: Vec<MusicTrack>) -> Self {
+        let hit_alternate = load_sound("assets/audio/boss_hit_metal.ogg").await.ok();
+        let dash_alternate = load_sound("assets/audio/boss_dash.ogg").await.ok();
         let boss_hit = load_sound("assets/audio/boss_hit.ogg").await.ok();
         let boss_dash = load_sound("assets/audio/boss_dash.wav").await.ok();
         let boss_level_up = load_sound("assets/audio/boss_level_up.ogg").await.ok();
@@ -101,7 +110,15 @@ impl AudioManager {
         let book_close = load_sound("assets/audio/book_close.ogg").await.ok();
         let obelisk_activate = load_sound("assets/audio/obelisk_activate.wav").await.ok();
 
+        let mut atelier = Vec::with_capacity(SCORE.len());
+        for row in SCORE {
+            let a = load_sound(row.primary).await.ok();
+            let b = if let Some(path) = row.alternate { load_sound(path).await.ok() } else { None };
+            atelier.push([a, b]);
+        }
+
         Self {
+            atelier,
             playlist,
             current_track_idx: 0,
             track_elapsed: 0.0,
@@ -109,6 +126,9 @@ impl AudioManager {
             is_muted: false,
             sfx_volume: 0.10,   // Звуки по умолчанию на 10%
             music_volume: 0.03, // Музыка по умолчанию на 3%
+            foley: RefCell::default(),
+            hit_alternate,
+            dash_alternate,
             boss_hit,
             boss_dash,
             boss_level_up,
@@ -278,54 +298,391 @@ impl AudioManager {
     }
 
     pub fn handle_event(&self, event: AudioEvent) {
-        if self.is_muted { return; }
-        match event {
-            AudioEvent::BossHit => {}, // Отключено: избыточный шум при столкновениях
-            AudioEvent::BossDash => self.play_sfx(self.boss_dash.as_ref(), 0.70),
-            AudioEvent::BossLevelUp => self.play_sfx(self.boss_level_up.as_ref(), 0.90),
-            AudioEvent::BossDeath => self.play_sfx(self.boss_death.as_ref(), 0.85),
-            AudioEvent::BladeSlash => self.play_sfx(self.blade_slash.as_ref(), 0.55),
-            AudioEvent::FireBlast => self.play_sfx(self.fire_blast.as_ref(), 0.65),
-            AudioEvent::LaserBeam => self.play_sfx(self.laser_beam.as_ref(), 0.60),
-            AudioEvent::ArcaneScepter => self.play_sfx(self.arcane_scepter.as_ref(), 0.55),
-            AudioEvent::LightningStrike => self.play_sfx(self.lightning_strike.as_ref(), 0.65),
-            AudioEvent::IceFreeze => self.play_sfx(self.ice_freeze.as_ref(), 0.65),
-            AudioEvent::RocketSwarm => self.play_sfx(self.rocket_swarm.as_ref(), 0.60),
-            AudioEvent::SummonMob => self.play_sfx(self.summon_mob.as_ref(), 0.70),
-            AudioEvent::AltarBuild => self.play_sfx(self.altar_build.as_ref(), 0.80),
-            AudioEvent::UpgradeGrade => self.play_sfx(self.upgrade_grade.as_ref(), 0.75),
-            AudioEvent::UiClick => self.play_sfx(self.ui_click.as_ref(), 0.50),
-            AudioEvent::BookOpen => self.play_sfx(self.book_open.as_ref(), 0.70),
-            AudioEvent::BookClose => self.play_sfx(self.book_close.as_ref(), 0.70),
-            AudioEvent::ObeliskActivate => self.play_sfx(self.obelisk_activate.as_ref(), 0.95),
-        }
+        let _ = self.trigger(event);
     }
 
-    pub fn process_events(&self, events: impl Iterator<Item = AudioEvent>) {
-        if self.is_muted {
-            return;
-        }
-        // Дедупликация звуков за один кадр: не допускает фазового искажения и клиппинга
-        let mut played_types = [false; AudioEvent::ObeliskActivate as usize + 1];
+    fn trigger(&self, event: AudioEvent) -> bool {
+        if self.is_muted || self.sfx_volume <= 0.0 { return false; }
+        let (first, second) = match event {
+            AudioEvent::BossHit => (self.boss_hit.as_ref(), self.hit_alternate.as_ref()),
+            AudioEvent::BossDash => (self.boss_dash.as_ref(), self.dash_alternate.as_ref()),
+            AudioEvent::BossLevelUp => (self.boss_level_up.as_ref(), None),
+            AudioEvent::BossDeath => (self.boss_death.as_ref(), None),
+            AudioEvent::BladeSlash => (self.blade_slash.as_ref(), None),
+            AudioEvent::FireBlast => (self.fire_blast.as_ref(), None),
+            AudioEvent::LaserBeam => (self.laser_beam.as_ref(), None),
+            AudioEvent::ArcaneScepter => (self.arcane_scepter.as_ref(), None),
+            AudioEvent::LightningStrike => (self.lightning_strike.as_ref(), None),
+            AudioEvent::IceFreeze => (self.ice_freeze.as_ref(), None),
+            AudioEvent::RocketSwarm => (self.rocket_swarm.as_ref(), None),
+            AudioEvent::SummonMob => (self.summon_mob.as_ref(), None),
+            AudioEvent::AltarBuild => (self.altar_build.as_ref(), None),
+            AudioEvent::UpgradeGrade => (self.upgrade_grade.as_ref(), None),
+            AudioEvent::UiClick => (self.ui_click.as_ref(), None),
+            AudioEvent::BookOpen => (self.book_open.as_ref(), None),
+            AudioEvent::BookClose => (self.book_close.as_ref(), None),
+            AudioEvent::ObeliskActivate => (self.obelisk_activate.as_ref(), None),
+            key => {
+                let index = key as usize - VELVET;
+                let [a, b] = &self.atelier[index];
+                if a.is_none() && b.is_none() {
+                    // Legacy material if present. Re-enter through its own lane:
+                    // two missing files must not stack one generic fallback.
+                    return SCORE[index].fallback.is_some_and(|cue| self.trigger(cue));
+                }
+                (a.as_ref(), b.as_ref())
+            }
+        };
+        // Missing optional take? Use its pair; do not reserve a silent voice.
+        let Some(primary) = first.or(second) else { return false };
+        let Some(take) = self.foley.borrow_mut().admit(
+            event, macroquad::time::get_time(), self.sfx_volume,
+        ) else { return false };
+        let sound = if take.alternate { second.unwrap_or(primary) } else { primary };
+        play_sound(sound, PlaySoundParams { looped: false, volume: take.gain });
+        true
+    }
+
+    pub fn process_events(&self, events: impl Iterator<Item = AudioEvent>) -> usize {
+        if self.is_muted { return 0; }
+        // At most one start per identity. Stable triage means a late
+        // warning cannot lose its slot to dozens of arrivals from one wave.
+        let mut seen = [false; AudioEvent::ALL.len()];
+        let mut pending = [AudioEvent::BossHit; AudioEvent::ALL.len()];
+        let mut length = 0;
         for event in events {
-            if !std::mem::replace(&mut played_types[event as usize], true) {
-                self.handle_event(event);
+            if !std::mem::replace(&mut seen[event as usize], true) {
+                pending[length] = event;
+                length += 1;
             }
         }
+        let mut started = 0;
+        for priority in 0..=3 {
+            for &event in &pending[..length] {
+                if rank(event) == priority && self.trigger(event) {
+                    started += 1;
+                }
+            }
+        }
+        started
     }
+}
 
-    fn play_sfx(&self, sound: Option<&Sound>, volume: f32) {
-        if let Some(s) = sound {
-            let final_vol = (volume * self.sfx_volume).clamp(0.0, 1.0);
-            if final_vol > 0.0005 {
-                play_sound(
-                    s,
-                    PlaySoundParams {
-                        looped: false,
-                        volume: final_vol,
-                    },
-                );
+// Kept here alongside the other loader literals so the resource validator
+// and Windows packager see every file. No runtime filename formatting.
+const VELVET: usize = AudioEvent::ObeliskActivate as usize + 1;
+struct Row {
+    event: AudioEvent,
+    primary: &'static str,
+    alternate: Option<&'static str>,
+    ms: u16,
+    priority: u8,
+    gain: f32,
+    fallback: Option<AudioEvent>,
+}
+
+fn row(event: AudioEvent) -> Option<&'static Row> {
+    let i = (event as usize).checked_sub(VELVET)?;
+    let item = &SCORE[i];
+    debug_assert_eq!(event, item.event);
+    Some(item)
+}
+
+fn rank(event: AudioEvent) -> u8 {
+    use AudioEvent::*;
+    match event {
+        BladeSlash | FireBlast | LaserBeam | ArcaneScepter | LightningStrike | IceFreeze | RocketSwarm => 2,
+        SummonMob | AltarBuild | UpgradeGrade => 1,
+        _ => row(event).map_or(0, |r| r.priority),
+    }
+}
+
+const SCORE: &[Row; AudioEvent::ALL.len() - VELVET] = {
+    use AudioEvent::*;
+    &[
+        Row { event: WindBlade, primary: "assets/audio/atelier_wind_blade.wav", alternate: Some("assets/audio/atelier_wind_blade_b.wav"),
+              ms: 206, priority: 2, gain: 0.440, fallback: Some(BladeSlash) },
+        Row { event: BladeSquall, primary: "assets/audio/atelier_blade_squall.wav", alternate: Some("assets/audio/atelier_blade_squall_b.wav"),
+              ms: 283, priority: 3, gain: 0.295, fallback: Some(BladeSlash) },
+        Row { event: FireAura, primary: "assets/audio/atelier_fire_aura.wav", alternate: Some("assets/audio/atelier_fire_aura_b.wav"),
+              ms: 186, priority: 2, gain: 0.440, fallback: Some(FireBlast) },
+        Row { event: NetherBlaze, primary: "assets/audio/atelier_nether_blaze.wav", alternate: Some("assets/audio/atelier_nether_blaze_b.wav"),
+              ms: 268, priority: 3, gain: 0.295, fallback: Some(FireBlast) },
+        Row { event: CastArcaneScepter, primary: "assets/audio/atelier_arcane_scepter.wav", alternate: Some("assets/audio/atelier_arcane_scepter_b.wav"),
+              ms: 158, priority: 2, gain: 0.400, fallback: Some(ArcaneScepter) },
+        Row { event: DeathRay, primary: "assets/audio/atelier_death_ray.wav", alternate: Some("assets/audio/atelier_death_ray_b.wav"),
+              ms: 296, priority: 1, gain: 0.500, fallback: Some(LaserBeam) },
+        Row { event: HolyHammer, primary: "assets/audio/atelier_holy_hammer.wav", alternate: Some("assets/audio/atelier_holy_hammer_b.wav"),
+              ms: 202, priority: 3, gain: 0.295, fallback: Some(ArcaneScepter) },
+        Row { event: LightBastion, primary: "assets/audio/atelier_light_bastion.wav", alternate: Some("assets/audio/atelier_light_bastion_b.wav"),
+              ms: 310, priority: 3, gain: 0.295, fallback: Some(ArcaneScepter) },
+        Row { event: IceShards, primary: "assets/audio/atelier_ice_shards.wav", alternate: Some("assets/audio/atelier_ice_shards_b.wav"),
+              ms: 183, priority: 2, gain: 0.400, fallback: Some(IceFreeze) },
+        Row { event: BlizzardStorm, primary: "assets/audio/atelier_blizzard_storm.wav", alternate: Some("assets/audio/atelier_blizzard_storm_b.wav"),
+              ms: 337, priority: 1, gain: 0.500, fallback: Some(IceFreeze) },
+        Row { event: PoisonOrbs, primary: "assets/audio/atelier_poison_orbs.wav", alternate: Some("assets/audio/atelier_poison_orbs_b.wav"),
+              ms: 241, priority: 2, gain: 0.440, fallback: Some(FireBlast) },
+        Row { event: ToxicPestilence, primary: "assets/audio/atelier_toxic_pestilence.wav", alternate: None,
+              ms: 313, priority: 1, gain: 0.500, fallback: Some(FireBlast) },
+        Row { event: ExecutionerAxe, primary: "assets/audio/atelier_executioner_axe.wav", alternate: Some("assets/audio/atelier_executioner_axe_b.wav"),
+              ms: 225, priority: 2, gain: 0.440, fallback: Some(BladeSlash) },
+        Row { event: WhirlwindCleaver, primary: "assets/audio/atelier_whirlwind_cleaver.wav", alternate: Some("assets/audio/atelier_whirlwind_cleaver_b.wav"),
+              ms: 278, priority: 1, gain: 0.500, fallback: Some(BladeSlash) },
+        Row { event: CelestialBow, primary: "assets/audio/atelier_celestial_bow.wav", alternate: Some("assets/audio/atelier_celestial_bow_b.wav"),
+              ms: 187, priority: 2, gain: 0.400, fallback: Some(ArcaneScepter) },
+        Row { event: StarfallBarrage, primary: "assets/audio/atelier_starfall_barrage.wav", alternate: Some("assets/audio/atelier_starfall_barrage_b.wav"),
+              ms: 277, priority: 1, gain: 0.500, fallback: Some(ArcaneScepter) },
+        Row { event: ThunderOrb, primary: "assets/audio/atelier_thunder_orb.wav", alternate: Some("assets/audio/atelier_thunder_orb_b.wav"),
+              ms: 221, priority: 2, gain: 0.440, fallback: Some(LightningStrike) },
+        Row { event: ThunderstormWrath, primary: "assets/audio/atelier_thunderstorm_wrath.wav", alternate: None,
+              ms: 347, priority: 1, gain: 0.500, fallback: Some(LightningStrike) },
+        Row { event: BloodDaggers, primary: "assets/audio/atelier_blood_daggers.wav", alternate: Some("assets/audio/atelier_blood_daggers_b.wav"),
+              ms: 160, priority: 2, gain: 0.440, fallback: Some(BladeSlash) },
+        Row { event: BloodHarvest, primary: "assets/audio/atelier_blood_harvest.wav", alternate: Some("assets/audio/atelier_blood_harvest_b.wav"),
+              ms: 249, priority: 1, gain: 0.500, fallback: Some(BladeSlash) },
+        Row { event: SingularityOrb, primary: "assets/audio/atelier_singularity_orb.wav", alternate: Some("assets/audio/atelier_singularity_orb_b.wav"),
+              ms: 276, priority: 2, gain: 0.440, fallback: Some(LightningStrike) },
+        Row { event: EventHorizon, primary: "assets/audio/atelier_event_horizon.wav", alternate: None,
+              ms: 376, priority: 1, gain: 0.500, fallback: Some(LightningStrike) },
+        Row { event: ChainFrost, primary: "assets/audio/atelier_chain_frost.wav", alternate: Some("assets/audio/atelier_chain_frost_b.wav"),
+              ms: 225, priority: 2, gain: 0.440, fallback: Some(IceFreeze) },
+        Row { event: AbsoluteZero, primary: "assets/audio/atelier_absolute_zero.wav", alternate: Some("assets/audio/atelier_absolute_zero_b.wav"),
+              ms: 295, priority: 1, gain: 0.500, fallback: Some(IceFreeze) },
+        Row { event: BrimstoneRay, primary: "assets/audio/atelier_brimstone_ray.wav", alternate: Some("assets/audio/atelier_brimstone_ray_b.wav"),
+              ms: 218, priority: 2, gain: 0.440, fallback: Some(LaserBeam) },
+        Row { event: InfernalCataclysm, primary: "assets/audio/atelier_infernal_cataclysm.wav", alternate: None,
+              ms: 297, priority: 1, gain: 0.500, fallback: Some(LaserBeam) },
+        Row { event: MissileSwarm, primary: "assets/audio/atelier_missile_swarm.wav", alternate: Some("assets/audio/atelier_missile_swarm_b.wav"),
+              ms: 249, priority: 2, gain: 0.440, fallback: Some(RocketSwarm) },
+        Row { event: DoomsdayBarrage, primary: "assets/audio/atelier_doomsday_barrage.wav", alternate: None,
+              ms: 318, priority: 1, gain: 0.500, fallback: Some(RocketSwarm) },
+        Row { event: ChainLightning, primary: "assets/audio/atelier_chain_lightning.wav", alternate: Some("assets/audio/atelier_chain_lightning_b.wav"),
+              ms: 161, priority: 2, gain: 0.440, fallback: Some(LightningStrike) },
+        Row { event: StormGodWrath, primary: "assets/audio/atelier_storm_god_wrath.wav", alternate: Some("assets/audio/atelier_storm_god_wrath_b.wav"),
+              ms: 245, priority: 1, gain: 0.500, fallback: Some(LightningStrike) },
+        Row { event: DivineBell, primary: "assets/audio/atelier_divine_bell.wav", alternate: Some("assets/audio/atelier_divine_bell_b.wav"),
+              ms: 365, priority: 2, gain: 0.400, fallback: Some(BladeSlash) },
+        Row { event: CathedralAura, primary: "assets/audio/atelier_cathedral_aura.wav", alternate: None,
+              ms: 475, priority: 1, gain: 0.460, fallback: Some(BladeSlash) },
+        Row { event: SoulPhantoms, primary: "assets/audio/atelier_soul_phantoms.wav", alternate: Some("assets/audio/atelier_soul_phantoms_b.wav"),
+              ms: 255, priority: 2, gain: 0.440, fallback: Some(ArcaneScepter) },
+        Row { event: BansheeWail, primary: "assets/audio/atelier_banshee_wail.wav", alternate: None,
+              ms: 304, priority: 1, gain: 0.500, fallback: Some(ArcaneScepter) },
+        Row { event: AegisOrbiters, primary: "assets/audio/atelier_aegis_orbiters.wav", alternate: Some("assets/audio/atelier_aegis_orbiters_b.wav"),
+              ms: 178, priority: 3, gain: 0.255, fallback: Some(BladeSlash) },
+        Row { event: InvincibleBastion, primary: "assets/audio/atelier_invincible_bastion.wav", alternate: Some("assets/audio/atelier_invincible_bastion_b.wav"),
+              ms: 307, priority: 3, gain: 0.295, fallback: Some(BladeSlash) },
+        Row { event: FallingLuminary, primary: "assets/audio/atelier_falling_luminary.wav", alternate: Some("assets/audio/atelier_falling_luminary_b.wav"),
+              ms: 257, priority: 2, gain: 0.440, fallback: Some(FireBlast) },
+        Row { event: ArmageddonStorm, primary: "assets/audio/atelier_armageddon_storm.wav", alternate: None,
+              ms: 355, priority: 1, gain: 0.500, fallback: Some(FireBlast) },
+        Row { event: VoidRift, primary: "assets/audio/atelier_void_rift.wav", alternate: Some("assets/audio/atelier_void_rift_b.wav"),
+              ms: 220, priority: 2, gain: 0.440, fallback: Some(LaserBeam) },
+        Row { event: SingularityCollapse, primary: "assets/audio/atelier_singularity_collapse.wav", alternate: None,
+              ms: 309, priority: 1, gain: 0.500, fallback: Some(LaserBeam) },
+        Row { event: SacredScriptures, primary: "assets/audio/atelier_sacred_scriptures.wav", alternate: Some("assets/audio/atelier_sacred_scriptures_b.wav"),
+              ms: 222, priority: 3, gain: 0.295, fallback: Some(ArcaneScepter) },
+        Row { event: InfernalLiturgy, primary: "assets/audio/atelier_infernal_liturgy.wav", alternate: Some("assets/audio/atelier_infernal_liturgy_b.wav"),
+              ms: 265, priority: 3, gain: 0.295, fallback: Some(ArcaneScepter) },
+        Row { event: FaithBoomerang, primary: "assets/audio/atelier_faith_boomerang.wav", alternate: Some("assets/audio/atelier_faith_boomerang_b.wav"),
+              ms: 214, priority: 2, gain: 0.440, fallback: Some(BladeSlash) },
+        Row { event: HeavenlyJudgment, primary: "assets/audio/atelier_heavenly_judgment.wav", alternate: None,
+              ms: 298, priority: 1, gain: 0.500, fallback: Some(BladeSlash) },
+        Row { event: CursedChalice, primary: "assets/audio/atelier_cursed_chalice.wav", alternate: Some("assets/audio/atelier_cursed_chalice_b.wav"),
+              ms: 271, priority: 2, gain: 0.440, fallback: Some(FireBlast) },
+        Row { event: BloodDeluge, primary: "assets/audio/atelier_blood_deluge.wav", alternate: None,
+              ms: 359, priority: 1, gain: 0.500, fallback: Some(FireBlast) },
+        Row { event: VampiricAura, primary: "assets/audio/atelier_vampiric_aura.wav", alternate: Some("assets/audio/atelier_vampiric_aura_b.wav"),
+              ms: 218, priority: 2, gain: 0.440, fallback: Some(ArcaneScepter) },
+        Row { event: SoulFeast, primary: "assets/audio/atelier_soul_feast.wav", alternate: Some("assets/audio/atelier_soul_feast_b.wav"),
+              ms: 342, priority: 1, gain: 0.500, fallback: Some(ArcaneScepter) },
+        Row { event: RunicPrism, primary: "assets/audio/atelier_runic_prism.wav", alternate: Some("assets/audio/atelier_runic_prism_b.wav"),
+              ms: 155, priority: 2, gain: 0.440, fallback: Some(LaserBeam) },
+        Row { event: SpatialShatter, primary: "assets/audio/atelier_spatial_shatter.wav", alternate: None,
+              ms: 267, priority: 1, gain: 0.500, fallback: Some(LaserBeam) },
+        Row { event: AbyssalBeam, primary: "assets/audio/atelier_abyssal_beam.wav", alternate: Some("assets/audio/atelier_abyssal_beam_b.wav"),
+              ms: 261, priority: 2, gain: 0.440, fallback: Some(LaserBeam) },
+        Row { event: ApocalypseCascade, primary: "assets/audio/atelier_apocalypse_cascade.wav", alternate: None,
+              ms: 356, priority: 1, gain: 0.500, fallback: Some(LaserBeam) },
+        Row { event: ChronoStasis, primary: "assets/audio/atelier_chrono_stasis.wav", alternate: Some("assets/audio/atelier_chrono_stasis_b.wav"),
+              ms: 224, priority: 2, gain: 0.440, fallback: Some(IceFreeze) },
+        Row { event: InfiniteDilation, primary: "assets/audio/atelier_infinite_dilation.wav", alternate: None,
+              ms: 341, priority: 1, gain: 0.500, fallback: Some(IceFreeze) },
+        Row { event: AstralCloak, primary: "assets/audio/atelier_astral_cloak.wav", alternate: None,
+              ms: 221, priority: 1, gain: 0.500, fallback: None },
+        Row { event: BloodEmperorShroud, primary: "assets/audio/atelier_blood_emperor_shroud.wav", alternate: None,
+              ms: 339, priority: 1, gain: 0.500, fallback: None },
+        Row { event: Meditation, primary: "assets/audio/atelier_meditation.wav", alternate: None,
+              ms: 390, priority: 1, gain: 0.500, fallback: None },
+        Row { event: MeditationEnd, primary: "assets/audio/atelier_meditation_end.wav", alternate: Some("assets/audio/atelier_meditation_end_b.wav"),
+              ms: 150, priority: 3, gain: 0.212, fallback: None },
+        Row { event: LinkContact, primary: "assets/audio/atelier_link_contact.wav", alternate: Some("assets/audio/atelier_link_contact_b.wav"),
+              ms: 182, priority: 3, gain: 0.295, fallback: None },
+        Row { event: ReviveStart, primary: "assets/audio/atelier_revive_start.wav", alternate: None,
+              ms: 330, priority: 0, gain: 0.610, fallback: None },
+        Row { event: ReviveBreak, primary: "assets/audio/atelier_revive_break.wav", alternate: None,
+              ms: 205, priority: 0, gain: 0.610, fallback: None },
+        Row { event: ReviveDone, primary: "assets/audio/atelier_revive_done.wav", alternate: None,
+              ms: 488, priority: 0, gain: 0.610, fallback: None },
+        Row { event: Barrier, primary: "assets/audio/atelier_barrier.wav", alternate: None,
+              ms: 211, priority: 0, gain: 0.610, fallback: None },
+        Row { event: Parry, primary: "assets/audio/atelier_parry.wav", alternate: Some("assets/audio/atelier_parry_b.wav"),
+              ms: 187, priority: 3, gain: 0.295, fallback: None },
+        Row { event: ChainJump, primary: "assets/audio/atelier_chain_jump.wav", alternate: Some("assets/audio/atelier_chain_jump_b.wav"),
+              ms: 178, priority: 3, gain: 0.295, fallback: Some(LightningStrike) },
+        Row { event: Mortar, primary: "assets/audio/atelier_mortar.wav", alternate: Some("assets/audio/atelier_mortar_b.wav"),
+              ms: 243, priority: 3, gain: 0.295, fallback: Some(FireBlast) },
+        Row { event: Ember, primary: "assets/audio/atelier_ember.wav", alternate: Some("assets/audio/atelier_ember_b.wav"),
+              ms: 179, priority: 3, gain: 0.295, fallback: None },
+        Row { event: HarvestSoul, primary: "assets/audio/atelier_harvest_soul.wav", alternate: Some("assets/audio/atelier_harvest_soul_b.wav"),
+              ms: 258, priority: 3, gain: 0.295, fallback: None },
+        Row { event: Phylactery, primary: "assets/audio/atelier_phylactery.wav", alternate: None,
+              ms: 425, priority: 0, gain: 0.610, fallback: None },
+        Row { event: Spores, primary: "assets/audio/atelier_spores.wav", alternate: Some("assets/audio/atelier_spores_b.wav"),
+              ms: 221, priority: 3, gain: 0.295, fallback: None },
+        Row { event: Evolve, primary: "assets/audio/atelier_evolve.wav", alternate: None,
+              ms: 429, priority: 0, gain: 0.610, fallback: Some(BossLevelUp) },
+        Row { event: Wall, primary: "assets/audio/atelier_wall.wav", alternate: None,
+              ms: 269, priority: 1, gain: 0.500, fallback: Some(AltarBuild) },
+        Row { event: Fury, primary: "assets/audio/atelier_fury.wav", alternate: None,
+              ms: 271, priority: 1, gain: 0.500, fallback: Some(UpgradeGrade) },
+        Row { event: Carapace, primary: "assets/audio/atelier_carapace.wav", alternate: None,
+              ms: 303, priority: 1, gain: 0.500, fallback: Some(UpgradeGrade) },
+        Row { event: Plague, primary: "assets/audio/atelier_plague.wav", alternate: None,
+              ms: 251, priority: 1, gain: 0.500, fallback: Some(UpgradeGrade) },
+        Row { event: AltarWave, primary: "assets/audio/atelier_altar_wave.wav", alternate: Some("assets/audio/atelier_altar_wave_b.wav"),
+              ms: 127, priority: 3, gain: 0.212, fallback: None },
+        Row { event: AltarMend, primary: "assets/audio/atelier_altar_mend.wav", alternate: Some("assets/audio/atelier_altar_mend_b.wav"),
+              ms: 209, priority: 3, gain: 0.212, fallback: None },
+        Row { event: AltarBreak, primary: "assets/audio/atelier_altar_break.wav", alternate: None,
+              ms: 319, priority: 1, gain: 0.500, fallback: None },
+        Row { event: RiftBreach, primary: "assets/audio/atelier_rift_breach.wav", alternate: None,
+              ms: 471, priority: 0, gain: 0.610, fallback: None },
+        Row { event: RiftClose, primary: "assets/audio/atelier_rift_close.wav", alternate: None,
+              ms: 467, priority: 0, gain: 0.610, fallback: None },
+        Row { event: Volley03, primary: "assets/audio/atelier_volley03.wav", alternate: Some("assets/audio/atelier_volley03_b.wav"),
+              ms: 130, priority: 3, gain: 0.205, fallback: None },
+        Row { event: Volley07, primary: "assets/audio/atelier_volley07.wav", alternate: Some("assets/audio/atelier_volley07_b.wav"),
+              ms: 175, priority: 3, gain: 0.245, fallback: None },
+        Row { event: Volley08, primary: "assets/audio/atelier_volley08.wav", alternate: Some("assets/audio/atelier_volley08_b.wav"),
+              ms: 220, priority: 3, gain: 0.245, fallback: None },
+        Row { event: Volley11, primary: "assets/audio/atelier_volley11.wav", alternate: Some("assets/audio/atelier_volley11_b.wav"),
+              ms: 190, priority: 3, gain: 0.245, fallback: None },
+        Row { event: Volley15, primary: "assets/audio/atelier_volley15.wav", alternate: Some("assets/audio/atelier_volley15_b.wav"),
+              ms: 208, priority: 3, gain: 0.245, fallback: None },
+        Row { event: Volley16, primary: "assets/audio/atelier_volley16.wav", alternate: Some("assets/audio/atelier_volley16_b.wav"),
+              ms: 263, priority: 3, gain: 0.245, fallback: None },
+        Row { event: Kamikaze05, primary: "assets/audio/atelier_kamikaze05.wav", alternate: None,
+              ms: 302, priority: 1, gain: 0.500, fallback: Some(FireBlast) },
+        Row { event: HoleWarn, primary: "assets/audio/atelier_hole_warn.wav", alternate: None,
+              ms: 435, priority: 0, gain: 0.610, fallback: None },
+        Row { event: HoleLive, primary: "assets/audio/atelier_hole_live.wav", alternate: None,
+              ms: 367, priority: 0, gain: 0.610, fallback: None },
+        Row { event: Twins, primary: "assets/audio/atelier_twins.wav", alternate: None,
+              ms: 256, priority: 1, gain: 0.500, fallback: None },
+        Row { event: Absorb, primary: "assets/audio/atelier_absorb.wav", alternate: None,
+              ms: 295, priority: 1, gain: 0.500, fallback: None },
+        Row { event: Nova, primary: "assets/audio/atelier_nova.wav", alternate: None,
+              ms: 317, priority: 1, gain: 0.500, fallback: None },
+        Row { event: Echo, primary: "assets/audio/atelier_echo.wav", alternate: Some("assets/audio/atelier_echo_b.wav"),
+              ms: 142, priority: 3, gain: 0.205, fallback: None },
+        Row { event: Magma, primary: "assets/audio/atelier_magma.wav", alternate: None,
+              ms: 279, priority: 1, gain: 0.500, fallback: None },
+        Row { event: Cage, primary: "assets/audio/atelier_cage.wav", alternate: None,
+              ms: 325, priority: 0, gain: 0.610, fallback: None },
+        Row { event: BurningShell, primary: "assets/audio/atelier_burning_shell.wav", alternate: None,
+              ms: 272, priority: 1, gain: 0.500, fallback: None },
+        Row { event: Meteor, primary: "assets/audio/atelier_meteor.wav", alternate: None,
+              ms: 438, priority: 0, gain: 0.610, fallback: None },
+        Row { event: HeroRage, primary: "assets/audio/atelier_hero_rage.wav", alternate: None,
+              ms: 292, priority: 1, gain: 0.500, fallback: None },
+        Row { event: Call01, primary: "assets/audio/atelier_call01.wav", alternate: None,
+              ms: 296, priority: 1, gain: 0.545, fallback: Some(SummonMob) },
+        Row { event: Call02, primary: "assets/audio/atelier_call02.wav", alternate: None,
+              ms: 296, priority: 1, gain: 0.545, fallback: Some(SummonMob) },
+        Row { event: Call03, primary: "assets/audio/atelier_call03.wav", alternate: None,
+              ms: 296, priority: 1, gain: 0.545, fallback: Some(SummonMob) },
+        Row { event: Call04, primary: "assets/audio/atelier_call04.wav", alternate: None,
+              ms: 296, priority: 1, gain: 0.545, fallback: Some(SummonMob) },
+        Row { event: Call05, primary: "assets/audio/atelier_call05.wav", alternate: None,
+              ms: 296, priority: 1, gain: 0.545, fallback: Some(SummonMob) },
+        Row { event: Call06, primary: "assets/audio/atelier_call06.wav", alternate: None,
+              ms: 296, priority: 1, gain: 0.545, fallback: Some(SummonMob) },
+        Row { event: Call07, primary: "assets/audio/atelier_call07.wav", alternate: None,
+              ms: 296, priority: 1, gain: 0.545, fallback: Some(SummonMob) },
+        Row { event: Call08, primary: "assets/audio/atelier_call08.wav", alternate: None,
+              ms: 296, priority: 1, gain: 0.545, fallback: Some(SummonMob) },
+        Row { event: Call09, primary: "assets/audio/atelier_call09.wav", alternate: None,
+              ms: 296, priority: 1, gain: 0.545, fallback: Some(SummonMob) },
+        Row { event: Call10, primary: "assets/audio/atelier_call10.wav", alternate: None,
+              ms: 296, priority: 1, gain: 0.545, fallback: Some(SummonMob) },
+        Row { event: Call11, primary: "assets/audio/atelier_call11.wav", alternate: None,
+              ms: 296, priority: 1, gain: 0.545, fallback: Some(SummonMob) },
+        Row { event: Call12, primary: "assets/audio/atelier_call12.wav", alternate: None,
+              ms: 296, priority: 1, gain: 0.545, fallback: Some(SummonMob) },
+        Row { event: Call13, primary: "assets/audio/atelier_call13.wav", alternate: None,
+              ms: 296, priority: 1, gain: 0.545, fallback: Some(SummonMob) },
+        Row { event: Call14, primary: "assets/audio/atelier_call14.wav", alternate: None,
+              ms: 296, priority: 1, gain: 0.545, fallback: Some(SummonMob) },
+        Row { event: Call15, primary: "assets/audio/atelier_call15.wav", alternate: None,
+              ms: 296, priority: 1, gain: 0.545, fallback: Some(SummonMob) },
+        Row { event: Call16, primary: "assets/audio/atelier_call16.wav", alternate: None,
+              ms: 296, priority: 1, gain: 0.545, fallback: Some(SummonMob) },
+        Row { event: Call17, primary: "assets/audio/atelier_call17.wav", alternate: None,
+              ms: 422, priority: 0, gain: 0.655, fallback: Some(SummonMob) },
+        Row { event: Call18, primary: "assets/audio/atelier_call18.wav", alternate: None,
+              ms: 422, priority: 0, gain: 0.655, fallback: Some(SummonMob) },
+        Row { event: Build01, primary: "assets/audio/atelier_build01.wav", alternate: None,
+              ms: 373, priority: 1, gain: 0.595, fallback: Some(AltarBuild) },
+        Row { event: Build02, primary: "assets/audio/atelier_build02.wav", alternate: None,
+              ms: 373, priority: 1, gain: 0.595, fallback: Some(AltarBuild) },
+        Row { event: Build03, primary: "assets/audio/atelier_build03.wav", alternate: None,
+              ms: 373, priority: 1, gain: 0.595, fallback: Some(AltarBuild) },
+        Row { event: Build04, primary: "assets/audio/atelier_build04.wav", alternate: None,
+              ms: 373, priority: 1, gain: 0.595, fallback: Some(AltarBuild) },
+        Row { event: Build05, primary: "assets/audio/atelier_build05.wav", alternate: None,
+              ms: 373, priority: 1, gain: 0.595, fallback: Some(AltarBuild) },
+        Row { event: Build06, primary: "assets/audio/atelier_build06.wav", alternate: None,
+              ms: 373, priority: 1, gain: 0.595, fallback: Some(AltarBuild) },
+        Row { event: Build07, primary: "assets/audio/atelier_build07.wav", alternate: None,
+              ms: 373, priority: 1, gain: 0.595, fallback: Some(AltarBuild) },
+        Row { event: Build08, primary: "assets/audio/atelier_build08.wav", alternate: None,
+              ms: 373, priority: 1, gain: 0.595, fallback: Some(AltarBuild) },
+        Row { event: Build09, primary: "assets/audio/atelier_build09.wav", alternate: None,
+              ms: 373, priority: 1, gain: 0.595, fallback: Some(AltarBuild) },
+        Row { event: Build10, primary: "assets/audio/atelier_build10.wav", alternate: None,
+              ms: 373, priority: 1, gain: 0.595, fallback: Some(AltarBuild) },
+        Row { event: Build11, primary: "assets/audio/atelier_build11.wav", alternate: None,
+              ms: 373, priority: 1, gain: 0.595, fallback: Some(AltarBuild) },
+        Row { event: Build12, primary: "assets/audio/atelier_build12.wav", alternate: None,
+              ms: 373, priority: 1, gain: 0.595, fallback: Some(AltarBuild) },
+        Row { event: Build13, primary: "assets/audio/atelier_build13.wav", alternate: None,
+              ms: 373, priority: 1, gain: 0.595, fallback: Some(AltarBuild) },
+        Row { event: Build14, primary: "assets/audio/atelier_build14.wav", alternate: None,
+              ms: 373, priority: 1, gain: 0.595, fallback: Some(AltarBuild) },
+        Row { event: Build15, primary: "assets/audio/atelier_build15.wav", alternate: None,
+              ms: 373, priority: 1, gain: 0.595, fallback: Some(AltarBuild) },
+        Row { event: Build16, primary: "assets/audio/atelier_build16.wav", alternate: None,
+              ms: 373, priority: 1, gain: 0.595, fallback: Some(AltarBuild) },
+    ]
+};
+
+#[cfg(test)]
+mod atelier_tests {
+    use super::*;
+    #[test]
+    fn all_events_are_indexed_once_and_recover_only_to_velvet() {
+        let mut names = std::collections::HashSet::new();
+        for (i, &event) in AudioEvent::ALL.iter().enumerate() {
+            assert_eq!(event as usize, i);
+            if let Some(item) = row(event) {
+                assert_eq!(item.event, event);
+                assert!(item.fallback.is_none_or(|old| (old as usize) < VELVET));
+                assert!(item.priority <= 3);
+                assert!(names.insert(item.primary));
+                if let Some(alt) = item.alternate { assert!(names.insert(alt)); }
             }
         }
+        assert_eq!(names.len(), 189);
     }
 }

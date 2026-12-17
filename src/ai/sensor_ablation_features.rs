@@ -83,9 +83,10 @@ const BOSS_TITAN_CODE: usize = 87;
 
 fn titan_presence(world: &World) -> [bool; 2] {
     let mut present = [false; 2];
-    for mob in world.mobs.iter() {
-        if mob.is_hero && mob.health.is_alive() {
-            match mob.tier {
+    let mobs = world.mobs.visible();
+    for (slot, &is_hero) in mobs.hero_flags().iter().enumerate() {
+        if is_hero && mobs.health()[slot].is_alive() {
+            match mobs.tiers()[slot] {
                 17 => present[0] = true,
                 18 => present[1] = true,
                 _ => {}
@@ -106,7 +107,7 @@ pub(super) fn apply_boss_variant(
     match ACTIVE_ABLATION.get() {
         Ablation::BossDensity => {
             let mut counts = [0usize; BOSS_CELL_COUNT];
-            visit_boss_mob_cells(world, world.bosses[actor].boss_pos, |row, col, _| {
+            visit_boss_mob_cells(world, world.bosses.boss_pos[actor], |row, col, _| {
                 counts[row * BOSS_GRID + col] += 1;
             });
             for (slot, count) in obs.iter_mut().zip(counts) {
@@ -116,9 +117,10 @@ pub(super) fn apply_boss_variant(
         }
         Ablation::BossTier => {
             let mut tiers = [0u8; BOSS_CELL_COUNT];
-            visit_boss_mob_cells(world, world.bosses[actor].boss_pos, |row, col, mob| {
+            let mob_tiers = world.mobs.visible().tiers();
+            visit_boss_mob_cells(world, world.bosses.boss_pos[actor], |row, col, slot| {
                 let tier = &mut tiers[row * BOSS_GRID + col];
-                *tier = (*tier).max(mob.tier.min(18));
+                *tier = (*tier).max(mob_tiers[slot].min(18));
             });
             for (slot, tier) in obs.iter_mut().zip(tiers) {
                 *slot = f32::from(tier) / 18.0;
@@ -130,7 +132,7 @@ pub(super) fn apply_boss_variant(
             obs[BOSS_TITAN_CODE] = f32::from(void + 2 * inferno) / 3.0;
         }
         Ablation::BossFarAllies => {
-            let origin = world.bosses[actor].boss_pos;
+            let origin = world.bosses.boss_pos[actor];
             let farthest = world.bosses.others_in_context(actor)
                 .skip(4)
                 .filter(|ally| ally.boss_health.is_alive())
@@ -190,7 +192,7 @@ mod tests {
 
     fn base_world() -> World {
         let mut world = World::seeded(4, true);
-        world.bosses[0].boss_pos = vec2(1000.0, 1000.0);
+        world.bosses.boss_pos[0] = vec2(1000.0, 1000.0);
         world
     }
 
@@ -290,7 +292,7 @@ mod tests {
         assert_eq!(&director(&world, Ablation::DirectorTitans)[10..12], &[1.0, 1.0]);
         for x in [0.0, MAP_WIDTH] {
             for y in [0.0, MAP_HEIGHT] {
-                world.bosses[0].boss_pos = vec2(x, y);
+                world.bosses.boss_pos[0] = vec2(x, y);
                 assert_eq!(boss(&world, Ablation::Baseline)[BOSS_TITAN_CODE], 0.0);
             }
         }
@@ -314,7 +316,7 @@ mod tests {
         let variant = boss(&world, Ablation::BossFarAllies);
         assert_eq!(&variant[251..255], &[3000.0 / MAP_WIDTH, 4000.0 / MAP_HEIGHT, 0.5, 1.0]);
         assert_other_slots_equal(&baseline, &variant, |index| (251..255).contains(&index));
-        world.boss_by_id_mut(6).unwrap().boss_pos = vec2(5000.0, 4000.0);
+        *world.boss_by_id_mut(6).unwrap().boss_pos = vec2(5000.0, 4000.0);
         let tied = boss(&world, Ablation::BossFarAllies);
         assert_eq!(&tied[251..255], &[4000.0 / MAP_WIDTH, 3000.0 / MAP_HEIGHT, 1.0, 1.0]);
     }

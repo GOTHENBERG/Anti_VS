@@ -68,7 +68,7 @@ fn sol12_captures() {
         w.structures.clear();
         // Live guests select one of the five supported skins when they join.
         for b in w.bosses.iter_mut() {
-            b.boss_skin = (b.id - 1) % 5;
+            *b.boss_skin = (*b.id - 1) % 5;
         }
         if spread {
             network_live::spread_bosses(&mut w);
@@ -77,7 +77,7 @@ fn sol12_captures() {
         let mut dec = SnapshotDecoder::default();
         let mut guest = GuestBase::default();
         for tick in 0..=480 {
-            let b = &w.bosses[0];
+            let b = w.bosses.row(0);
             println!(
                 "motion12={}",
                 serde_json::json!([
@@ -134,7 +134,7 @@ fn sol12_captures() {
                 );
                 assert!(error <= 0.177);
                 let mut far = s.clone();
-                let focus = w.bosses[0].boss_pos;
+                let focus = w.bosses.boss_pos[0];
                 let mut removed_visible = 0;
                 far.mobs.retain(|m| {
                     let d = vec2(m.pos.x, m.pos.y) - focus;

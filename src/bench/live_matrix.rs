@@ -122,6 +122,8 @@ impl Effects {
                 .collect(),
             floating_texts: (0..64)
                 .map(|index| FloatingTextEntity {
+                    kind: crate::window_presentation::FloatKind::Label,
+                    lane: 0,
                     pos: pos(index + 801),
                     vel: Vec2::ZERO,
                     text: (24 + index * 3).to_string(),
@@ -147,6 +149,7 @@ impl Effects {
         VisualEffects {
             floating_texts: &self.floating_texts,
             particles: &self.particles,
+            lodge_lights: &[],
             lightning_arcs: &self.lightning_arcs,
             move_click_effects: &self.move_click_effects,
             screen_shake: 0.0,

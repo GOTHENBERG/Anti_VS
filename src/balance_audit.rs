@@ -109,42 +109,42 @@ mod tests {
         use crate::ecs::systems::director::update_director;
         for count in 1..=MAX_BOSSES {
             let mut world = World::seeded(93, true);
-            let pos = world.bosses[0].boss_pos;
+            let pos = world.bosses.boss_pos[0];
             for id in 2..=count as u8 {
                 assert!(world.add_coop_boss(id, pos, "ally", 0));
             }
             spawn_tier_altar(&mut world, pos + vec2(300.0, 0.0), 1);
             spawn_tier_altar(&mut world, pos + vec2(600.0, 0.0), 12);
             world.structures.last_mut().unwrap().health.current = 0.0;
-            assert!(world.directors[0].spend_points(25.0));
-            assert!(!world.directors[0].spend_points(6.0));
+            assert!(world.directors.row_mut(0).spend_points(25.0));
+            assert!(!world.directors.row_mut(0).spend_points(6.0));
             update_director(&mut world, 1.95);
-            assert_eq!(world.directors[0].points, 5.0);
+            assert_eq!(world.directors.points[0], 5.0);
             update_director(&mut world, 0.05);
-            assert_eq!(world.directors[0].points, 16.5);
-            assert_eq!(world.directors[0].total_points_spent, 25.0);
+            assert_eq!(world.directors.points[0], 16.5);
+            assert_eq!(world.directors.total_points_spent[0], 25.0);
         }
     }
 
     #[test]
     fn late_join_preserves_obelisk_fraction_and_shared_xp_across_repeated_revives() {
         let mut world = World::seeded(50, true);
-        let center = world.bosses[0].boss_pos;
+        let center = world.bosses.boss_pos[0];
         spawn_corner_obelisks(&mut world);
-        world.structures[0].health.current *= 0.375;
+        world.structures.health[0].current *= 0.375;
         world.simulation_tick = 1200;
         for id in 1..=MAX_BOSSES as u8 {
             if id > 1 {
                 assert!(world.add_coop_boss(id, center, format!("boss-{id}"), 0));
             }
-            let obelisk = &world.structures[0].health;
+            let obelisk = &world.structures.health[0];
             assert!((obelisk.max - OBELISK_BASE_HP_PER_BOSS * f32::from(id)).abs() < 0.01);
             assert!((obelisk.current / obelisk.max - 0.375).abs() < 1e-6);
         }
 
         for _ in 0..3 {
             let before: Vec<_> = world.bosses.iter().map(|p| p.boss_inventory.current_xp).collect();
-            world.bosses[1].boss_health.current = 0.0;
+            world.bosses.boss_health[1].current = 0.0;
             world.grant_shared_boss_xp(7.0);
             world.grant_boss_player_xp(2, 4.0);
             world.grant_boss_player_xp(3, 2.0);
@@ -153,14 +153,14 @@ mod tests {
                 assert_eq!(player.boss_inventory.current_xp, before[slot] + expected);
             }
             update_revives(&mut world, REVIVE_SECONDS - 1.0);
-            assert!(!world.bosses[1].boss_health.is_alive());
+            assert!(!world.bosses.boss_health[1].is_alive());
             update_revives(&mut world, 1.0);
-            let revived = &world.bosses[1];
+            let revived = world.bosses.row(1);
             assert_eq!(revived.boss_health.current, revived.boss_health.max * 0.35);
             assert_eq!(revived.boss_inventory.current_xp, before[1]);
         }
 
-        let player = &mut world.bosses[1];
+        let mut player = world.bosses.row_mut(1);
         player.boss_health.current = player.boss_health.max;
         let max = player.boss_health.max;
         assert_eq!(player.apply_damage(max * 2.0, DamageType::Physical, DamageSourceKind::Melee), max);

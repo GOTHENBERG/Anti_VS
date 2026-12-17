@@ -2,6 +2,47 @@
 use crate::core::time::{BossDecisionInterval, MatchRules};
 
 pub fn dispatch(args: &[String]) -> bool {
+    #[cfg(feature = "state-observer")]
+    if args.get(1).is_some_and(|arg| arg == "--audit-state-observer") {
+        let [_, _, trace, legacy] = args else {
+            eprintln!("--audit-state-observer TRACE.jsonl LEGACY.json");
+            std::process::exit(2);
+        };
+        if let Err(error) = crate::replay_fixture::run_headless_observed(
+            std::path::Path::new(trace), std::path::Path::new(legacy),
+        ) {
+            eprintln!("State observer: {error}");
+            std::process::exit(1);
+        }
+        return true;
+    }
+    #[cfg(feature = "state-observer")]
+    if args.get(1).is_some_and(|arg| arg == "--audit-compare-state-observer") {
+        let [_, _, before, after] = args else {
+            eprintln!("--audit-compare-state-observer BEFORE.jsonl AFTER.jsonl");
+            std::process::exit(2);
+        };
+        match crate::ecs::observer::compare_files(
+            std::path::Path::new(before), std::path::Path::new(after), std::io::stdout().lock(),
+        ) {
+            Ok(true) => {},
+            Ok(false) => std::process::exit(3),
+            Err(error) => { eprintln!("State observer compare: {error}"); std::process::exit(1); }
+        }
+        return true;
+    }
+    #[cfg(feature = "state-observer")]
+    if args.get(1).is_some_and(|arg| arg == "--audit-state-observer-effects") {
+        let [_, _, output] = args else {
+            eprintln!("--audit-state-observer-effects OUTPUT.json");
+            std::process::exit(2);
+        };
+        if let Err(error) = crate::ecs::observer::write_effect_probe(std::path::Path::new(output)) {
+            eprintln!("State observer effects: {error}");
+            std::process::exit(1);
+        }
+        return true;
+    }
     if let Some(index) = args.iter().position(|arg| arg == "--audit-replay")
         && args.get(index + 1).is_some_and(|mode| mode == "headless")
     {

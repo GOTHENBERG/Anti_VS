@@ -15,6 +15,9 @@ pub struct Pcg32 {
 }
 
 impl Pcg32 {
+    #[cfg(feature = "state-observer")]
+    pub(crate) fn observer_parts(self) -> (u64, u64) { (self.state, self.inc) }
+
     #[inline(always)]
     pub const fn new(seed: u64) -> Self {
         let mut rng = Self {

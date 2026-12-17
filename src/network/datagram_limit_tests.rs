@@ -97,7 +97,7 @@ impl Fixture {
         self.world.mobs.clear();
         if dense {
             let mut rng = fastrand::Rng::with_seed(1044);
-            let center = self.world.bosses[0].boss_pos;
+            let center = self.world.bosses.boss_pos[0];
             for id in 100..340 {
                 let position = center + Vec2::new(rng.f32() * 800.0, rng.f32() * 600.0);
                 self.world.mobs.push(MobEntity::new_test(id, position, 1));
@@ -181,7 +181,7 @@ impl Fixture {
     }
 
     fn ready(&self) -> bool {
-        self.world.bosses[0].human_controlled
+        self.world.bosses.human_controlled[0]
     }
 
     fn set_limit(&mut self, limit: usize) {

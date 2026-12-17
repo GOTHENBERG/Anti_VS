@@ -55,19 +55,19 @@ struct DamageProbe {
 
 fn damage_probe(first_hit: f32, heal: f32, second_hit: f32) -> DamageProbe {
     let mut world = World::seeded(88, true);
-    world.bosses[0].boss_health = Health::new(1000.0);
-    world.total_damage_dealt_to_boss += world.bosses[0].apply_damage(
+    world.bosses.boss_health[0] = Health::new(1000.0);
+    world.total_damage_dealt_to_boss += world.bosses.row_mut(0).apply_damage(
         first_hit, DamageType::True, DamageSourceKind::Ranged,
     );
-    let hp_before_heal = world.bosses[0].boss_health.current;
+    let hp_before_heal = world.bosses.boss_health[0].current;
     world.heal_boss_by_id(PRIMARY_BOSS_ID, heal);
-    let healed = world.bosses[0].boss_health.current - hp_before_heal;
-    world.total_damage_dealt_to_boss += world.bosses[0].apply_damage(
+    let healed = world.bosses.boss_health[0].current - hp_before_heal;
+    world.total_damage_dealt_to_boss += world.bosses.row_mut(0).apply_damage(
         second_hit, DamageType::True, DamageSourceKind::Ranged,
     );
     let removed = world.total_damage_dealt_to_boss;
-    debug_assert_eq!(removed, world.bosses[0].boss_inventory.damage_stats.ranged_total);
-    DamageProbe { final_hp: world.bosses[0].boss_health.current, healed, removed }
+    debug_assert_eq!(removed, world.bosses.boss_inventory[0].damage_stats.ranged_total);
+    DamageProbe { final_hp: world.bosses.boss_health[0].current, healed, removed }
 }
 
 fn with_altar_income_probe(live_altar: bool) -> f32 {
@@ -79,12 +79,12 @@ fn with_altar_income_probe(live_altar: bool) -> f32 {
         world.structures.last_mut().unwrap().health.current = 0.0;
     }
     // Start both ledgers after spending 500 from the same 1000-point budget.
-    world.directors[0].points = 1000.0;
-    assert!(world.directors[0].spend_points(500.0));
+    world.directors.points[0] = 1000.0;
+    assert!(world.directors.row_mut(0).spend_points(500.0));
     for _ in 0..20 {
         update_director(&mut world, 2.0);
     }
-    world.directors[0].points
+    world.directors.points[0]
 }
 
 fn reward_fixture(damage: DamageProbe) -> MatchResult {

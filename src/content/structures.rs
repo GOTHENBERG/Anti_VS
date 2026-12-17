@@ -97,9 +97,9 @@ pub fn upgrade_structure_carapace(world: &mut World, levels: u32) {
         return;
     }
     // 1. Все строения Директора (баррикады, алтари, обелиски, клетки)
-    for structure in &mut world.structures {
-        if structure.faction == Faction::Director {
-            apply_carapace(&mut structure.resistances, levels);
+    for structure in world.structures.iter_mut() {
+        if *structure.faction == Faction::Director {
+            apply_carapace(structure.resistances, levels);
         }
     }
     // 2. Все живые мобы и герои Директора
@@ -116,8 +116,14 @@ fn distance_sq_to_wall_aabb(point: Vec2, center: Vec2) -> f32 {
 }
 
 /// Sleeping obelisks are invulnerable to Boss damage until their rift activates.
-pub fn boss_can_damage_structure(structure: &StructureEntity) -> bool {
-    structure.structure_type != STRUCTURE_OBELISK || structure.is_active
+pub fn boss_can_damage_structure<'a>(structure: impl Into<crate::ecs::structures::StructureRef<'a>>) -> bool {
+    let structure = structure.into();
+    boss_can_damage_kind(structure.structure_type, structure.is_active)
+}
+
+#[inline]
+pub(crate) fn boss_can_damage_kind(kind: u8, is_active: bool) -> bool {
+    kind != STRUCTURE_OBELISK || is_active
 }
 
 /// Проверяет, можно ли поставить алтарь (100x100 px) в запрошенной точке.
@@ -138,23 +144,26 @@ pub fn can_place_blood_altar(world: &World, requested: Vec2) -> bool {
     {
         return false;
     }
-    !world.structures.iter().any(|s| {
-        if !s.health.is_alive() {
+    let structures = &world.structures;
+    !structures.health.iter().enumerate().any(|(slot, health)| {
+        if !health.is_alive() {
             return false;
         }
-        let dx = (s.pos.x - requested.x).abs();
-        let dy = (s.pos.y - requested.y).abs();
-        if is_altar_structure_type(s.structure_type) {
+        let pos = structures.pos[slot];
+        let kind = structures.structure_type[slot];
+        let dx = (pos.x - requested.x).abs();
+        let dy = (pos.y - requested.y).abs();
+        if is_altar_structure_type(kind) {
             // Другой алтарь 100x100: расстояние между центрами должно быть не менее 100 по X или Y
             dx < 95.0 && dy < 95.0
-        } else if s.structure_type == STRUCTURE_WALL {
+        } else if kind == STRUCTURE_WALL {
             // Стена 50x50: расстояние между центром алтаря (50) и стены (25) не менее 75 по X или Y
             dx < 70.0 && dy < 70.0
-        } else if s.structure_type == STRUCTURE_OBELISK {
+        } else if kind == STRUCTURE_OBELISK {
             // Обелиск 150x150 (half 75): расстояние не менее 75 + 50 = 125 по X или Y
             dx < 120.0 && dy < 120.0
         } else {
-            dx < (s.radius + ALTAR_HALF_EXTENT - 5.0) && dy < (s.radius + ALTAR_HALF_EXTENT - 5.0)
+            dx < (structures.radius[slot] + ALTAR_HALF_EXTENT - 5.0) && dy < (structures.radius[slot] + ALTAR_HALF_EXTENT - 5.0)
         }
     })
 }
@@ -166,8 +175,8 @@ pub fn find_furthest_altar_spawn(world: &World) -> Option<Vec2> {
     let mut living_boss_positions = [Vec2::ZERO; 8];
     let mut living_count = 0usize;
 
-    if world.bosses[0].boss_health.is_alive() {
-        living_boss_positions[living_count] = world.bosses[0].boss_pos;
+    if world.bosses.boss_health[0].is_alive() {
+        living_boss_positions[living_count] = world.bosses.boss_pos[0];
         living_count += 1;
     }
     for player in world.bosses.others() {
@@ -309,7 +318,8 @@ pub fn spawn_tier_altar_with_presentation(presentation: &mut dyn PresentationSin
 
     if presentation.enabled() {
         presentation.spawn_particles(pos, 35, Tint::AltarBuilt, 120.0);
-        presentation.add_floating_text(pos, format_args!("АЛТАРЬ ТИРА {}", tier), Tint::Purple, 1.2);
+        // Leave the socket, bar and permanent tier label clear, including at 0.4×.
+        presentation.add_floating_text(pos - Vec2::Y * 146., format_args!("АЛТАРЬ ТИРА {}", tier), Tint::Purple, 0.94);
     }
 }
 
@@ -322,28 +332,32 @@ pub fn can_place_wall(world: &World, requested: Vec2) -> bool {
     }
     let requested = snap_to_build_grid(requested);
     // Нельзя ставить прямо поверх Босса
-    if distance_sq_to_wall_aabb(world.bosses[0].boss_pos, requested) < 18.0 * 18.0 {
+    if distance_sq_to_wall_aabb(world.bosses.boss_pos[0], requested) < 18.0 * 18.0 {
         return false;
     }
     // Adjacent wall cells share an edge exactly; walls cannot overlap other structures.
-    !world.structures.iter().any(|structure| {
-        if !structure.health.is_alive() {
+    let structures = &world.structures;
+    !structures.health.iter().enumerate().any(|(slot, health)| {
+        if !health.is_alive() {
             return false;
         }
-        let dx = (structure.pos.x - requested.x).abs();
-        let dy = (structure.pos.y - requested.y).abs();
-        if structure.structure_type == STRUCTURE_WALL {
+        let pos = structures.pos[slot];
+        let kind = structures.structure_type[slot];
+        let dx = (pos.x - requested.x).abs();
+        let dy = (pos.y - requested.y).abs();
+        if kind == STRUCTURE_WALL {
             dx < 45.0 && dy < 45.0
-        } else if structure.structure_type == STRUCTURE_OBELISK {
+        } else if kind == STRUCTURE_OBELISK {
             // Match the visible 300x300 obelisk boundary. Wall cells may touch its
             // edge, but may not overlap the sprite or leave a misleading inner ring.
             let half_extent = OBELISK_FOOTPRINT_HALF_EXTENT + WALL_RADIUS;
             dx < (half_extent - 5.0) && dy < (half_extent - 5.0)
-        } else if is_altar_structure_type(structure.structure_type) {
+        } else if is_altar_structure_type(kind) {
             // Алтарь 100x100: стена 50x50 не может пересекать его хитбокс (half 50 + half 25 = 75)
             dx < 70.0 && dy < 70.0
         } else {
-            distance_sq_to_wall_aabb(structure.pos, requested) < structure.radius * structure.radius
+            let radius = structures.radius[slot];
+            distance_sq_to_wall_aabb(pos, requested) < radius * radius
         }
     })
 }
@@ -453,7 +467,7 @@ mod tests {
         // Проверяем изначальное здоровье обелисков для 1 живого босса
         spawn_corner_obelisks(&mut world);
         assert_eq!(world.structures.len(), 4);
-        for st in &world.structures {
+        for st in world.structures.iter() {
             assert_eq!(st.health.max, 4800.0);
             assert_eq!(st.health.current, 4800.0);
             assert!(!st.is_active);
@@ -464,28 +478,28 @@ mod tests {
         assert_eq!(world.living_boss_count(), 2);
 
         // При 2 боссах обелиски должны отмасштабироваться до 9600 HP (4800 * 2)
-        for st in &world.structures {
+        for st in world.structures.iter() {
             assert_eq!(st.health.max, 9600.0);
             assert_eq!(st.health.current, 9600.0);
         }
 
         // Активируем первый обелиск (на 3 минуты = 180с)
-        let obelisk_id = world.structures[0].id;
-        world.structures[0].is_active = true;
-        world.structures[0].state_timer = OBELISK_CHARGE_SECONDS;
-        assert_eq!(world.structures[0].state_timer, 180.0);
+        let obelisk_id = world.structures.id[0];
+        world.structures.is_active[0] = true;
+        world.structures.state_timer[0] = OBELISK_CHARGE_SECONDS;
+        assert_eq!(world.structures.state_timer[0], 180.0);
 
         // Записываем урон от активного босса (ID 1)
         world.record_obelisk_contribution(obelisk_id);
-        assert_eq!(world.bosses[0].boss_inventory.passives.len(), 0);
+        assert_eq!(world.bosses.boss_inventory[0].passives.len(), 0);
 
         // Уничтожаем активный обелиск
-        world.structures[0].health.current = 0.0;
+        world.structures.health[0].current = 0.0;
         crate::ecs::systems::combat::update_combat(&mut world, 0.016);
 
         // Проверяем, что ОБА босса получили в награду Реликвию (независимо от того, кто наносил урон)!
-        assert_eq!(world.bosses[0].boss_inventory.passives.len(), 1);
-        assert_eq!(world.bosses[1].boss_inventory.passives.len(), 1);
+        assert_eq!(world.bosses.boss_inventory[0].passives.len(), 1);
+        assert_eq!(world.bosses.boss_inventory[1].passives.len(), 1);
         assert_eq!(world.boss_obelisks_deactivated_total, 1);
 
         // Проверяем, что обелиск деактивировался, а HP сбросилось до полного значения для 2 боссов
@@ -502,7 +516,7 @@ mod tests {
         spawn_corner_obelisks(&mut world);
 
         // All obelisks are inactive initially
-        for st in &world.structures {
+        for st in world.structures.iter() {
             assert!(!st.is_active);
         }
 
@@ -519,7 +533,7 @@ mod tests {
 
         // Because hero is alive, obelisk timer does not tick down and no obelisk activates!
         assert_eq!(world.obelisk_cycle_timer, 0.5);
-        for st in &world.structures {
+        for st in world.structures.iter() {
             assert!(!st.is_active, "Obelisk must NOT activate while a hero is alive");
         }
 
@@ -537,26 +551,26 @@ mod tests {
     #[test]
     fn test_obelisk_relic_draft_human_boss() {
         let mut world = World::new();
-        world.bosses[0].human_controlled = true;
+        world.bosses.human_controlled[0] = true;
         spawn_corner_obelisks(&mut world);
 
-        let obelisk_id = world.structures[0].id;
-        world.structures[0].is_active = true;
+        let obelisk_id = world.structures.id[0];
+        world.structures.is_active[0] = true;
         world.record_obelisk_contribution(obelisk_id);
 
-        assert_eq!(world.bosses[0].boss_inventory.passives.len(), 0);
-        assert_eq!(world.bosses[0].pending_relic_choices, 0);
-        assert!(world.bosses[0].level_up_options.is_none());
+        assert_eq!(world.bosses.boss_inventory[0].passives.len(), 0);
+        assert_eq!(world.bosses.pending_relic_choices[0], 0);
+        assert!(world.bosses.level_up_options[0].is_none());
 
         // Уничтожаем активный обелиск
-        world.structures[0].health.current = 0.0;
+        world.structures.health[0].current = 0.0;
         crate::ecs::systems::combat::update_combat(&mut world, 0.016);
 
         // Для живого игрока-человека не выдается реликвия автоматически,
         // а открывается интерфейс с выбором из 3 реликвий!
-        assert_eq!(world.bosses[0].pending_relic_choices, 1);
-        assert!(world.bosses[0].level_up_options.is_some());
-        let options = world.bosses[0].level_up_options.as_ref().unwrap();
+        assert_eq!(world.bosses.pending_relic_choices[0], 1);
+        assert!(world.bosses.level_up_options[0].is_some());
+        let options = world.bosses.level_up_options[0].as_ref().unwrap();
         assert_eq!(options.len(), 3);
         for opt in options {
             if let crate::ecs::components::inventory::PerkChoice::UpgradePassive(k) = opt {
@@ -564,17 +578,17 @@ mod tests {
             }
         }
         // Пассивка ещё не добавлена (игрок выбирает)
-        assert_eq!(world.bosses[0].boss_inventory.passives.len(), 0);
+        assert_eq!(world.bosses.boss_inventory[0].passives.len(), 0);
 
         // Игрок выбирает карту #0
-        let player_id = world.bosses[0].id;
+        let player_id = world.bosses.id[0];
         assert!(crate::ecs::systems::coop::apply_player_perk_choice_by_index(&mut world, player_id, 0));
 
         // Выбор применен!
-        assert_eq!(world.bosses[0].pending_relic_choices, 0);
-        assert!(world.bosses[0].level_up_options.is_none());
-        assert_eq!(world.bosses[0].boss_inventory.passives.len(), 1);
-        assert!(crate::content::passives::is_legendary_relic(world.bosses[0].boss_inventory.passives[0].kind));
+        assert_eq!(world.bosses.pending_relic_choices[0], 0);
+        assert!(world.bosses.level_up_options[0].is_none());
+        assert_eq!(world.bosses.boss_inventory[0].passives.len(), 1);
+        assert!(crate::content::passives::is_legendary_relic(world.bosses.boss_inventory[0].passives[0].kind));
     }
 
     #[test]
@@ -648,7 +662,7 @@ mod tests {
         let wall_pos = snap_to_build_grid(Vec2::new(300.0, 300.0));
         spawn_wall(&mut world, wall_pos);
         assert_eq!(world.structures.len(), 1);
-        let wall = &world.structures[0];
+        let wall = world.structures.row(0);
         assert_eq!(wall.health.max, 1050.0, "Баррикада должна иметь 1050 HP (+200% от 350.0)");
         assert_eq!(wall.resistances.flat_armor, 14.0);
         assert_eq!(wall.resistances.physical_res, 0.35);
@@ -677,17 +691,17 @@ mod tests {
         upgrade_structure_carapace(&mut world, 2);
 
         // Проверяем баррикаду:
-        let wall = &world.structures[0];
+        let wall = world.structures.row(0);
         assert_eq!(wall.resistances.flat_armor, 19.0, "Баррикада должна получить +5 брони");
         assert_eq!(wall.resistances.physical_res, 0.45, "Баррикада должна получить +10% физ. реза");
 
         // Проверяем алтарь:
-        let altar = &world.structures[1];
+        let altar = world.structures.row(1);
         assert_eq!(altar.resistances.flat_armor, 17.0, "Алтарь должен получить +5 брони");
         assert_eq!(altar.resistances.physical_res, 0.50, "Алтарь должен получить +10% физ. реза");
 
         // Проверяем обелиск:
-        let obelisk = &world.structures[2];
+        let obelisk = world.structures.row(2);
         assert_eq!(obelisk.resistances.flat_armor, 20.0, "Обелиск должен получить +5 брони");
         assert_eq!(obelisk.resistances.physical_res, 0.45, "Обелиск должен получить +10% физ. реза");
 
@@ -707,22 +721,26 @@ mod tests {
         let mut world = World::new();
         world.is_headless = true;
         spawn_wall(&mut world, Vec2::new(1000.0, 1000.0));
-        let wall_pos = world.structures[0].pos;
+        let wall_pos = world.structures.pos[0];
 
         // Босс слева от баррикады на расстоянии касания (43px - min_dist)
         // и движется по диагонали (вправо-вниз) прямо на баррикаду
-        world.bosses[0].boss_pos = Vec2::new(wall_pos.x - 40.0, wall_pos.y);
-        world.bosses[0].boss_vel = Vec2::new(150.0, 150.0);
+        world.bosses.boss_pos[0] = Vec2::new(wall_pos.x - 40.0, wall_pos.y);
+        world.bosses.boss_vel[0] = Vec2::new(150.0, 150.0);
 
         crate::ecs::systems::movement::update_movement(&mut world, 0.016);
 
         // Босс не должен провалиться сквозь стену
-        let dist = world.bosses[0].boss_pos.distance(wall_pos);
+        let dist = world.bosses.boss_pos[0].distance(wall_pos);
         assert!(dist >= 42.9, "Босс не должен проваливаться внутрь баррикады! Dist: {:.2}", dist);
 
         // Составляющая скорости, направленная внутрь стены (+X), должна быть погашена,
         // а тангенциальная составляющая (+Y) сохранена для плавного скольжения вдоль стены
-        assert!(world.bosses[0].boss_vel.x <= 0.01, "Скорость в стену должна быть погашена: {:.2}", world.bosses[0].boss_vel.x);
-        assert!(world.bosses[0].boss_vel.y > 100.0, "Скольжение вдоль стены должно сохраниться: {:.2}", world.bosses[0].boss_vel.y);
+        assert!(world.bosses.boss_vel[0].x <= 0.01, "Скорость в стену должна быть погашена: {:.2}", world.bosses.boss_vel[0].x);
+        assert!(world.bosses.boss_vel[0].y > 100.0, "Скольжение вдоль стены должно сохраниться: {:.2}", world.bosses.boss_vel[0].y);
     }
 }
+
+#[cfg(test)]
+#[path = "structures/placement_contract.rs"]
+mod placement_contract;

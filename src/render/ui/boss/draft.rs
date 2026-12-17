@@ -1,6 +1,5 @@
 use super::*;
 use crate::ecs::components::inventory::{BossInventory, PerkChoice};
-use crate::ecs::world::BossPlayerState;
 
 #[derive(Default)]
 pub(super) struct DraftCache {
@@ -248,7 +247,7 @@ impl DraftLayout {
 
 pub(super) fn render(
     options: &[PerkChoice],
-    boss: &BossPlayerState,
+    boss: crate::ecs::bosses::BossRef<'_>,
     fonts: &GameFonts,
     textures: &GameTextures,
     cache: &mut DraftCache,

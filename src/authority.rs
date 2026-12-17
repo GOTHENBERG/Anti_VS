@@ -21,8 +21,8 @@ pub fn apply_match_pause(world: &mut World, player_id: u8, paused: bool) {
     world.pause_initiator = paused.then(|| {
         if player_id == 0 {
             "Директор (Хост)".to_string()
-        } else if player_id == world.bosses[0].id {
-            format!("Босс ({})", world.bosses[0].boss_name)
+        } else if player_id == world.bosses.id[0] {
+            format!("Босс ({})", world.bosses.boss_name[0])
         } else {
             format!("Босс #{}", player_id)
         }
@@ -66,20 +66,20 @@ pub fn apply_remote_action_with_presentation(
                     return false;
                 }
                 if let Some(player) = world.boss_by_id_mut(player_id).filter(|boss| {
-                    boss.human_controlled
+                    *boss.human_controlled
                         && boss.boss_health.is_alive()
-                        && boss.boss_dash_cooldown <= FIXED_SIM_DT
-                        && !boss.input_dash_pressed
+                        && *boss.boss_dash_cooldown <= FIXED_SIM_DT
+                        && !*boss.input_dash_pressed
                         && boss.accepted_remote_dash.is_none()
                 }) {
-                    player.accepted_remote_dash = Some(tick::AcceptedRemoteDash {
+                    *player.accepted_remote_dash = Some(tick::AcceptedRemoteDash {
                         action_id,
                         input: BossInput {
                             movement: move_dir.into(),
                             aim: aim_dir.into(),
                             dash: true,
                         }
-                        .sanitized(player.boss_facing),
+                        .sanitized(*player.boss_facing),
                     });
                     true
                 } else {
@@ -140,7 +140,7 @@ fn execute_command_inner(presentation: &mut dyn PresentationSink, world: &mut Wo
                 true
             };
             let can_spawn = can_hero_spawn
-                && if let Some(director) = world.directors.iter_mut().find(|d| d.id == director_id)
+                && if let Some(mut director) = world.directors.iter_mut().find(|d| *d.id == director_id)
                 {
                     director.spend_points(config.cost)
                 } else {
@@ -148,13 +148,13 @@ fn execute_command_inner(presentation: &mut dyn PresentationSink, world: &mut Wo
                 };
             if can_spawn {
                 spawn_squad_perimeter(world, tier);
-                if let Some(director) = world.directors.iter_mut().find(|d| d.id == director_id) {
-                    director.time_since_last_spawn = 0.0;
+                if let Some(director) = world.directors.iter_mut().find(|d| *d.id == director_id) {
+                    *director.time_since_last_spawn = 0.0;
                     if is_hero {
-                        director.hero_cooldown = director.hero_max_cooldown;
+                        *director.hero_cooldown = *director.hero_max_cooldown;
                     }
                 }
-                presentation.push_audio(AudioEvent::SummonMob);
+                presentation.push_audio(AudioEvent::call(tier));
             }
         }
         Command::SpawnSquadMax { director_id, tier } => {
@@ -171,10 +171,10 @@ fn execute_command_inner(presentation: &mut dyn PresentationSink, world: &mut Wo
             }
             let config = get_squad_config(tier);
             let mut count = 0;
-            if let Some(director) = world.directors.iter_mut().find(|d| d.id == director_id) {
-                let is_unlocked = director.total_points_spent >= config.unlock_spent_threshold;
+            if let Some(mut director) = world.directors.iter_mut().find(|d| *d.id == director_id) {
+                let is_unlocked = *director.total_points_spent >= config.unlock_spent_threshold;
                 if is_unlocked {
-                    while director.spend_points(config.cost) && count < 50 {
+                    while count < 50 && director.spend_points(config.cost) {
                         count += 1;
                     }
                 }
@@ -183,12 +183,12 @@ fn execute_command_inner(presentation: &mut dyn PresentationSink, world: &mut Wo
                 spawn_squad_perimeter(world, tier);
             }
             if count > 0 {
-                if let Some(director) = world.directors.iter_mut().find(|d| d.id == director_id) {
-                    director.time_since_last_spawn = 0.0;
+                if let Some(director) = world.directors.iter_mut().find(|d| *d.id == director_id) {
+                    *director.time_since_last_spawn = 0.0;
                 }
-                presentation.push_audio(AudioEvent::SummonMob);
+                presentation.push_audio(AudioEvent::call(tier));
                 presentation.add_floating_text(
-                    world.bosses[0].boss_pos,
+                    world.bosses.boss_pos[0],
                     format_args!("ПРИЗЫВ НА ВСЕ: +{} отрядов {}!", count, config.name),
                     Tint::Gold,
                     1.5,
@@ -201,36 +201,36 @@ fn execute_command_inner(presentation: &mut dyn PresentationSink, world: &mut Wo
         } => {
             let mut notification = None;
             let mut carapace_upgraded = false;
-            if let Some(director) = world.directors.iter_mut().find(|d| d.id == director_id) {
+            if let Some(mut director) = world.directors.iter_mut().find(|d| *d.id == director_id) {
                 match grade_type {
                     0 => {
-                        if director.grade_fury < crate::ecs::world::MAX_DIRECTOR_GRADE {
-                            let cost = 100.0 * (director.grade_fury as f32 + 1.0);
+                        if *director.grade_fury < crate::ecs::world::MAX_DIRECTOR_GRADE {
+                            let cost = 100.0 * (*director.grade_fury as f32 + 1.0);
                             if director.spend_points(cost) {
-                                director.grade_fury += 1;
+                                *director.grade_fury += 1;
                                 notification =
-                                    Some(("ЯРОСТЬ КРОВИ", director.grade_fury, Tint::Red));
+                                    Some(("ЯРОСТЬ КРОВИ", *director.grade_fury, Tint::Red));
                             }
                         }
                     }
                     1 => {
-                        if director.grade_carapace < crate::ecs::world::MAX_DIRECTOR_GRADE {
-                            let cost = 120.0 * (director.grade_carapace as f32 + 1.0);
+                        if *director.grade_carapace < crate::ecs::world::MAX_DIRECTOR_GRADE {
+                            let cost = 120.0 * (*director.grade_carapace as f32 + 1.0);
                             if director.spend_points(cost) {
-                                director.grade_carapace += 1;
+                                *director.grade_carapace += 1;
                                 carapace_upgraded = true;
                                 notification =
-                                    Some(("ПАНЦИРЬ", director.grade_carapace, Tint::SkyBlue));
+                                    Some(("ПАНЦИРЬ", *director.grade_carapace, Tint::SkyBlue));
                             }
                         }
                     }
                     2 => {
-                        if director.grade_pestilence < crate::ecs::world::MAX_DIRECTOR_GRADE {
-                            let cost = 150.0 * (director.grade_pestilence as f32 + 1.0);
+                        if *director.grade_pestilence < crate::ecs::world::MAX_DIRECTOR_GRADE {
+                            let cost = 150.0 * (*director.grade_pestilence as f32 + 1.0);
                             if director.spend_points(cost) {
-                                director.grade_pestilence += 1;
+                                *director.grade_pestilence += 1;
                                 notification =
-                                    Some(("ЧУМНЫЕ СПОРЫ", director.grade_pestilence, Tint::Lime));
+                                    Some(("ЧУМНЫЕ СПОРЫ", *director.grade_pestilence, Tint::Lime));
                             }
                         }
                     }
@@ -242,12 +242,12 @@ fn execute_command_inner(presentation: &mut dyn PresentationSink, world: &mut Wo
             }
             if let Some((name, level, tint)) = notification {
                 presentation.add_floating_text(
-                    world.bosses[0].boss_pos,
+                    world.bosses.boss_pos[0],
                     format_args!("{name} (Ур. {level})"),
                     tint,
                     1.4,
                 );
-                presentation.push_audio(AudioEvent::UpgradeGrade);
+                presentation.push_audio(AudioEvent::grade(grade_type));
             }
         }
         Command::UpgradeDirectorGradeMax {
@@ -256,16 +256,16 @@ fn execute_command_inner(presentation: &mut dyn PresentationSink, world: &mut Wo
         } => {
             let mut notification = None;
             let mut carapace_upgrades = 0u32;
-            if let Some(director) = world.directors.iter_mut().find(|d| d.id == director_id) {
+            if let Some(mut director) = world.directors.iter_mut().find(|d| *d.id == director_id) {
                 let mut upgraded = 0;
                 match grade_type {
                     0 => {
                         while upgraded < 1000
-                            && director.grade_fury < crate::ecs::world::MAX_DIRECTOR_GRADE
+                            && *director.grade_fury < crate::ecs::world::MAX_DIRECTOR_GRADE
                         {
-                            let cost = 100.0 * (director.grade_fury as f32 + 1.0);
+                            let cost = 100.0 * (*director.grade_fury as f32 + 1.0);
                             if director.spend_points(cost) {
-                                director.grade_fury += 1;
+                                *director.grade_fury += 1;
                                 upgraded += 1;
                             } else {
                                 break;
@@ -273,16 +273,16 @@ fn execute_command_inner(presentation: &mut dyn PresentationSink, world: &mut Wo
                         }
                         if upgraded > 0 {
                             notification =
-                                Some(("ЯРОСТЬ КРОВИ", upgraded, director.grade_fury, Tint::Red));
+                                Some(("ЯРОСТЬ КРОВИ", upgraded, *director.grade_fury, Tint::Red));
                         }
                     }
                     1 => {
                         while upgraded < 1000
-                            && director.grade_carapace < crate::ecs::world::MAX_DIRECTOR_GRADE
+                            && *director.grade_carapace < crate::ecs::world::MAX_DIRECTOR_GRADE
                         {
-                            let cost = 120.0 * (director.grade_carapace as f32 + 1.0);
+                            let cost = 120.0 * (*director.grade_carapace as f32 + 1.0);
                             if director.spend_points(cost) {
-                                director.grade_carapace += 1;
+                                *director.grade_carapace += 1;
                                 upgraded += 1;
                             } else {
                                 break;
@@ -291,16 +291,16 @@ fn execute_command_inner(presentation: &mut dyn PresentationSink, world: &mut Wo
                         carapace_upgrades = upgraded;
                         if upgraded > 0 {
                             notification =
-                                Some(("ПАНЦИРЬ", upgraded, director.grade_carapace, Tint::SkyBlue));
+                                Some(("ПАНЦИРЬ", upgraded, *director.grade_carapace, Tint::SkyBlue));
                         }
                     }
                     2 => {
                         while upgraded < 1000
-                            && director.grade_pestilence < crate::ecs::world::MAX_DIRECTOR_GRADE
+                            && *director.grade_pestilence < crate::ecs::world::MAX_DIRECTOR_GRADE
                         {
-                            let cost = 150.0 * (director.grade_pestilence as f32 + 1.0);
+                            let cost = 150.0 * (*director.grade_pestilence as f32 + 1.0);
                             if director.spend_points(cost) {
-                                director.grade_pestilence += 1;
+                                *director.grade_pestilence += 1;
                                 upgraded += 1;
                             } else {
                                 break;
@@ -310,7 +310,7 @@ fn execute_command_inner(presentation: &mut dyn PresentationSink, world: &mut Wo
                             notification = Some((
                                 "ЧУМНЫЕ СПОРЫ",
                                 upgraded,
-                                director.grade_pestilence,
+                                *director.grade_pestilence,
                                 Tint::Lime,
                             ));
                         }
@@ -321,12 +321,12 @@ fn execute_command_inner(presentation: &mut dyn PresentationSink, world: &mut Wo
             crate::content::structures::upgrade_structure_carapace(world, carapace_upgrades);
             if let Some((name, upgraded, level, tint)) = notification {
                 presentation.add_floating_text(
-                    world.bosses[0].boss_pos,
+                    world.bosses.boss_pos[0],
                     format_args!("{name} (+{upgraded} ур. -> Ур. {level})"),
                     tint,
                     1.5,
                 );
-                presentation.push_audio(AudioEvent::UpgradeGrade);
+                presentation.push_audio(AudioEvent::grade(grade_type));
             }
         }
         Command::PlaceStructure {
@@ -343,18 +343,17 @@ fn execute_command_inner(presentation: &mut dyn PresentationSink, world: &mut Wo
                     let clamped_pos = snap_to_build_grid(pos);
                     let mut can_build = false;
                     if can_place_wall(world, clamped_pos) {
-                        if let Some(director) =
-                            world.directors.iter_mut().find(|d| d.id == director_id)
+                        if let Some(mut director) =
+                            world.directors.iter_mut().find(|d| *d.id == director_id)
                         {
-                            if director.wall_cooldown <= 0.0 && director.spend_points(WALL_COST) {
-                                director.wall_cooldown = director.wall_max_cooldown;
+                            if *director.wall_cooldown <= 0.0 && director.spend_points(WALL_COST) {
+                                *director.wall_cooldown = *director.wall_max_cooldown;
                                 can_build = true;
                             }
                         }
                     }
-                    if can_build {
-                        try_spawn_wall_with_presentation(presentation, world, clamped_pos);
-                        presentation.push_audio(AudioEvent::AltarBuild);
+                    if can_build && try_spawn_wall_with_presentation(presentation, world, clamped_pos) {
+                        presentation.push_audio(AudioEvent::Wall);
                     }
                 }
                 altar_type if altar_tier_from_structure_type(altar_type).is_some() => {
@@ -364,8 +363,8 @@ fn execute_command_inner(presentation: &mut dyn PresentationSink, world: &mut Wo
                     let clamped_pos = snap_altar_to_grid(pos);
                     let mut can_build = false;
                     if can_place_blood_altar(world, clamped_pos) {
-                        if let Some(director) =
-                            world.directors.iter_mut().find(|d| d.id == director_id)
+                        if let Some(mut director) =
+                            world.directors.iter_mut().find(|d| *d.id == director_id)
                         {
                             if director.altar_cooldown_for_tier(tier) <= 0.0
                                 && director.spend_points(cost)
@@ -375,14 +374,10 @@ fn execute_command_inner(presentation: &mut dyn PresentationSink, world: &mut Wo
                             }
                         }
                     }
-                    if can_build {
-                        try_spawn_tier_altar_with_presentation(
-                            presentation,
-                            world,
-                            clamped_pos,
-                            tier,
-                        );
-                        presentation.push_audio(AudioEvent::AltarBuild);
+                    if can_build && try_spawn_tier_altar_with_presentation(
+                        presentation, world, clamped_pos, tier,
+                    ) {
+                        presentation.push_audio(AudioEvent::build(tier));
                     }
                 }
                 _ => {}
@@ -405,11 +400,11 @@ fn execute_command_inner(presentation: &mut dyn PresentationSink, world: &mut Wo
                 world.add_coop_boss(player_id, spawn_pos, &name, skin);
             }
             if let Some(player) = world.boss_by_id_mut(player_id) {
-                player.human_controlled = ready;
-                player.boss_name = name.chars().take(32).collect();
-                player.boss_skin = skin % 5;
-                player.input_move_dir = Vec2::ZERO;
-                player.input_dash_pressed = false;
+                *player.human_controlled = ready;
+                *player.boss_name = name.chars().take(32).collect();
+                *player.boss_skin = skin % 5;
+                *player.input_move_dir = Vec2::ZERO;
+                *player.input_dash_pressed = false;
             }
         }
         Command::BossInput {
@@ -427,22 +422,22 @@ fn execute_command_inner(presentation: &mut dyn PresentationSink, world: &mut Wo
                 dash: dash_pressed,
             };
             if let Some(player) = world.boss_by_id_mut(player_id) {
-                let input = input.sanitized(player.boss_facing);
-                player.input_move_dir = input.movement;
-                player.input_aim_dir = input.aim;
-                player.input_dash_pressed |= input.dash;
+                let input = input.sanitized(*player.boss_facing);
+                *player.input_move_dir = input.movement;
+                *player.input_aim_dir = input.aim;
+                *player.input_dash_pressed |= input.dash;
             }
         }
         Command::DisconnectBoss { player_id } => {
             if let Some(player) = world.boss_by_id_mut(player_id) {
-                player.human_controlled = false;
-                player.input_move_dir = Vec2::ZERO;
-                player.input_dash_pressed = false;
+                *player.human_controlled = false;
+                *player.input_move_dir = Vec2::ZERO;
+                *player.input_dash_pressed = false;
             }
         }
         Command::SetMobPage { director_id, page } if page <= 2 => {
-            if let Some(director) = world.directors.iter_mut().find(|d| d.id == director_id) {
-                director.mob_page = page;
+            if let Some(director) = world.directors.iter_mut().find(|d| *d.id == director_id) {
+                *director.mob_page = page;
             }
         }
         _ => {}

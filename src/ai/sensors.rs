@@ -68,16 +68,17 @@ fn boss_cell_of(dx: f32, dy: f32) -> Option<(usize, usize)> {
 pub(super) fn visit_boss_mob_cells(
     world: &World,
     boss_pos: Vec2,
-    mut visit: impl FnMut(usize, usize, crate::ecs::mobs::VisibleMobRef<'_>),
+    mut visit: impl FnMut(usize, usize, usize),
 ) {
+    let visible = world.mobs.visible();
     with_grid_buffer(|buf| {
         world.spatial_grid.query_nearby_into(boss_pos, BOSS_HALF + 8.0, buf);
-        for &idx in buf.iter() {
-            if let Some(mob) = world.mobs.visible().get(idx)
-                && mob.health.is_alive()
-                && let Some((row, col)) = boss_cell_of(mob.pos.x - boss_pos.x, mob.pos.y - boss_pos.y)
+        for &slot in buf.iter() {
+            if let Some(&pos) = visible.positions().get(slot)
+                && visible.health()[slot].is_alive()
+                && let Some((row, col)) = boss_cell_of(pos.x - boss_pos.x, pos.y - boss_pos.y)
             {
-                visit(row, col, mob);
+                visit(row, col, slot);
             }
         }
     });
@@ -131,7 +132,7 @@ fn extract_boss_observations_with_scratch(
     scratch: &mut SensorStructureScratch,
 ) -> [f32; INPUT_SIZE] {
     let mut obs = [0.0f32; INPUT_SIZE];
-    let boss = &world.bosses[actor];
+    let boss = world.bosses.row(actor);
     let boss_pos = boss.boss_pos;
     let max_speed = boss.boss_inventory.get_movement_speed(160.0).max(1.0);
 
@@ -167,36 +168,69 @@ fn extract_boss_observations_with_scratch(
     }
 
     // --- 1. Ядро 5×5: мобы ---
-    visit_boss_mob_cells(world, boss_pos, |r, c, mob| {
-        let elite = if mob.is_elite { 2.0 } else { 1.0 };
-        mob_grid[r][c] += tier_threat(mob.tier) * elite;
+    let visible = world.mobs.visible();
+    let tiers = visible.tiers();
+    let elite_flags = visible.elite_flags();
+    visit_boss_mob_cells(world, boss_pos, |r, c, slot| {
+        let elite = if elite_flags[slot] { 2.0 } else { 1.0 };
+        mob_grid[r][c] += tier_threat(tiers[slot]) * elite;
     });
 
-    // --- 1.1 Ядро 5×5: снаряды Директора ---
-    for proj in &world.projectiles {
-        if proj.faction != Faction::Director || proj.lifetime <= 0.0 || proj.pierce == 0 {
+    // A single stable slot pass feeds the independent damage grid and closest-approach
+    // reduction. Read trajectory columns only after the faction/lifetime/pierce gate.
+    let mut best_tti = f32::MAX;
+    let mut best_lateral = 0.0f32;
+    let mut best_miss_distance = f32::MAX;
+    let shots = &world.projectiles;
+    for (slot, &faction) in shots.faction.iter().enumerate() {
+        if faction != Faction::Director {
             continue;
         }
-        let dx = proj.pos.x - boss_pos.x;
-        let dy = proj.pos.y - boss_pos.y;
-        if let Some((r, c)) = boss_cell_of(dx, dy) {
-            proj_grid[r][c] += (proj.damage / 100.0).clamp(0.2, 2.0);
+        let lifetime = shots.lifetime[slot];
+        if lifetime <= 0.0 || shots.pierce[slot] == 0 {
+            continue;
+        }
+        let relative_pos = shots.pos[slot] - boss_pos;
+        if let Some((r, c)) = boss_cell_of(relative_pos.x, relative_pos.y) {
+            proj_grid[r][c] += (shots.damage[slot] / 100.0).clamp(0.2, 2.0);
+        }
+
+        let relative_vel = shots.vel[slot] - boss.boss_vel;
+        let relative_speed_sq = relative_vel.length_squared();
+        if relative_speed_sq <= 1.0 {
+            continue;
+        }
+
+        let t_closest = (-relative_pos.dot(relative_vel) / relative_speed_sq)
+            .clamp(0.0, lifetime.max(0.0).min(3.0));
+        let closest_offset = relative_pos + relative_vel * t_closest;
+        let miss_distance = closest_offset.length();
+        let danger_radius = 60.0 + shots.radius[slot].max(0.0);
+        if miss_distance <= danger_radius && t_closest < best_tti {
+            best_tti = t_closest;
+            best_miss_distance = miss_distance;
+            let lateral = relative_vel.x * relative_pos.y - relative_vel.y * relative_pos.x;
+            best_lateral = (lateral / relative_pos.length().max(20.0)).clamp(-1.0, 1.0);
         }
     }
 
     // --- 1.2 Ядро 5×5: опасные зоны Директора ---
-    for pool in &world.acid_pools {
-        if pool.lifetime <= 0.0 || !pool.is_director_source {
+    let pools = &world.acid_pools;
+    for (slot, &is_director_source) in pools.is_director_source.iter().enumerate() {
+        if !is_director_source || pools.lifetime[slot] <= 0.0 {
             continue;
         }
+        let pos = pools.pos[slot] - boss_pos;
+        let radius_sq = (pools.radius[slot] + CELL * 0.4).powi(2);
+        let hazard = (pools.dps[slot] / 20.0).clamp(0.3, 1.5);
         for r in 0..GRID {
             for c in 0..GRID {
                 let px = -HALF + (c as f32 + 0.5) * CELL;
                 let py = -HALF + (r as f32 + 0.5) * CELL;
-                let dx = px - (pool.pos.x - boss_pos.x);
-                let dy = py - (pool.pos.y - boss_pos.y);
-                if dx * dx + dy * dy < (pool.radius + CELL * 0.4).powi(2) {
-                    hazard_grid[r][c] += (pool.dps / 20.0).clamp(0.3, 1.5);
+                let dx = px - pos.x;
+                let dy = py - pos.y;
+                if dx * dx + dy * dy < radius_sq {
+                    hazard_grid[r][c] += hazard;
                 }
             }
         }
@@ -206,12 +240,14 @@ fn extract_boss_observations_with_scratch(
     if pestilence_lvl > 0 {
         let miasma_radius = 160.0f32;
         let miasma_dps = 10.0 + (pestilence_lvl as f32) * 2.5;
-        for st in &world.structures {
-            if !st.health.is_alive() {
+        let structures = &world.structures;
+        for (slot, health) in structures.health.iter().enumerate() {
+            if !health.is_alive() {
                 continue;
             }
-            let sdx = st.pos.x - boss_pos.x;
-            let sdy = st.pos.y - boss_pos.y;
+            let pos = structures.pos[slot];
+            let sdx = pos.x - boss_pos.x;
+            let sdy = pos.y - boss_pos.y;
             if sdx.abs() > HALF + miasma_radius || sdy.abs() > HALF + miasma_radius {
                 continue;
             }
@@ -262,30 +298,32 @@ fn extract_boss_observations_with_scratch(
     with_grid_buffer(|buf| {
         world.spatial_grid.query_nearby_into(boss_pos, 600.0, buf);
         for &idx in buf.iter() {
-            if let Some(mob) = world.mobs.visible().get(idx) {
-                if !mob.health.is_alive() {
+            if let Some(&pos) = visible.positions().get(idx) {
+                if !visible.health()[idx].is_alive() {
                     continue;
                 }
-                let diff = mob.pos - boss_pos;
+                let diff = pos - boss_pos;
+                let tier = tiers[idx];
+                let elite = elite_flags[idx];
                 let dist = diff.length();
                 if dist <= 160.0 {
                     mobs_160 += 1;
                 }
-                let is_ranged = crate::content::mobs::is_ranged_tier(mob.tier);
+                let is_ranged = crate::content::mobs::is_ranged_tier(tier);
                 if is_ranged && dist <= 400.0 {
                     ranged_400 += 1;
                 }
-                if mob.is_elite && dist <= 500.0 {
+                if elite && dist <= 500.0 {
                     elites_500 += 1;
                 }
-                if mob.is_elite {
+                if elite {
                     nearest_elite_dist = nearest_elite_dist.min(dist);
                 }
                 if (250.0..=600.0).contains(&dist) {
                     let angle = diff.y.atan2(diff.x);
                     let norm = if angle < 0.0 { angle + std::f32::consts::TAU } else { angle };
                     let sector = ((norm / std::f32::consts::TAU) * 16.0) as usize % 16;
-                    let weight = tier_threat(mob.tier) * if mob.is_elite { 2.0 } else { 1.0 };
+                    let weight = tier_threat(tier) * if elite { 2.0 } else { 1.0 };
                     outer[sector] += weight;
                 }
             }
@@ -307,7 +345,9 @@ fn extract_boss_observations_with_scratch(
     let has_nearby_threat = mobs_160 > 0 || with_grid_buffer(|buf| {
         world.spatial_grid.query_nearby_into(boss_pos, 450.0, buf);
         buf.iter().any(|&idx| {
-            world.mobs.visible().get(idx).map_or(false, |m| m.health.is_alive() && m.pos.distance_squared(boss_pos) < 450.0 * 450.0)
+            visible.positions().get(idx).is_some_and(|&pos| {
+                visible.health()[idx].is_alive() && pos.distance_squared(boss_pos) < 450.0 * 450.0
+            })
         })
     });
     let can_meditate = !has_nearby_threat && boss.boss_damage_taken_timer <= 0.0;
@@ -319,39 +359,13 @@ fn extract_boss_observations_with_scratch(
     if let Some(dir) = world.directors.first() {
         obs[124] = dir.points / (dir.points + 1000.0);
         obs[125] = dir.income_rate / (dir.income_rate + 50.0);
-        obs[126] = (world.structures.iter().filter(|s| crate::content::structures::is_altar_structure_type(s.structure_type) && s.health.is_alive()).count() as f32 / 10.0).clamp(0.0, 1.0);
+        obs[126] = (world.structures.living_altar_slots().count() as f32 / 10.0).clamp(0.0, 1.0);
         obs[127] = dir.grade_fury as f32 / (dir.grade_fury as f32 + 10.0);
         obs[128] = dir.grade_carapace as f32 / (dir.grade_carapace as f32 + 10.0);
         obs[129] = dir.grade_pestilence as f32 / (dir.grade_pestilence as f32 + 10.0);
     }
 
     // --- 5. Агрегаты угроз [130..135] ---
-    let mut best_tti = f32::MAX;
-    let mut best_lateral = 0.0f32;
-    let mut best_miss_distance = f32::MAX;
-    for proj in &world.projectiles {
-        if proj.faction != Faction::Director || proj.lifetime <= 0.0 || proj.pierce == 0 {
-            continue;
-        }
-        let relative_pos = proj.pos - boss_pos;
-        let relative_vel = proj.vel - boss.boss_vel;
-        let relative_speed_sq = relative_vel.length_squared();
-        if relative_speed_sq <= 1.0 {
-            continue;
-        }
-
-        let t_closest = (-relative_pos.dot(relative_vel) / relative_speed_sq)
-            .clamp(0.0, proj.lifetime.max(0.0).min(3.0));
-        let closest_offset = relative_pos + relative_vel * t_closest;
-        let miss_distance = closest_offset.length();
-        let danger_radius = 60.0 + proj.radius.max(0.0);
-        if miss_distance <= danger_radius && t_closest < best_tti {
-            best_tti = t_closest;
-            best_miss_distance = miss_distance;
-            let lateral = relative_vel.x * relative_pos.y - relative_vel.y * relative_pos.x;
-            best_lateral = (lateral / relative_pos.length().max(20.0)).clamp(-1.0, 1.0);
-        }
-    }
     obs[130] = if best_tti.is_finite() {
         (1.0 / (1.0 + best_tti)).clamp(0.0, 1.0)
     } else {
@@ -367,15 +381,15 @@ fn extract_boss_observations_with_scratch(
     let mut closest_gem_dist_sq = 450.0f32 * 450.0;
     let mut closest_magnet: Option<Vec2> = None;
     let mut closest_magnet_dist_sq = f32::MAX;
-    for gem in &world.gems {
-        let d_sq = gem.pos.distance_squared(boss_pos);
-        if gem.is_magnet && d_sq < closest_magnet_dist_sq {
+    for (&pos, &is_magnet) in world.gems.pos.iter().zip(world.gems.is_magnet.iter()) {
+        let d_sq = pos.distance_squared(boss_pos);
+        if is_magnet && d_sq < closest_magnet_dist_sq {
             closest_magnet_dist_sq = d_sq;
-            closest_magnet = Some(gem.pos);
+            closest_magnet = Some(pos);
         }
         if d_sq < closest_gem_dist_sq {
             closest_gem_dist_sq = d_sq;
-            closest_gem = Some(gem.pos);
+            closest_gem = Some(pos);
         }
     }
 
@@ -394,17 +408,11 @@ fn extract_boss_observations_with_scratch(
         obs[140] = (diff.y / 450.0).clamp(-1.0, 1.0);
     }
 
-    let mut altars_under_attack = 0.0f32;
-    for st in &world.structures {
-        if st.health.is_alive()
-            && crate::content::structures::is_altar_structure_type(st.structure_type)
-            && st.health.current < st.health.max * 0.99
-        {
-            altars_under_attack = 1.0;
-            break;
-        }
-    }
-    obs[141] = altars_under_attack;
+    let structures = &world.structures;
+    obs[141] = if structures.living_altar_slots().any(|slot| {
+        let hp = &structures.health[slot];
+        hp.current < hp.max * 0.99
+    }) { 1.0 } else { 0.0 };
 
     let match_cap = world.match_rules.cap_seconds();
     obs[142] = (world.game_time / match_cap).clamp(0.0, 1.0);
@@ -429,34 +437,27 @@ fn extract_boss_observations_with_scratch(
     alive_altars.clear();
     obelisk_list.clear();
     let mut active_rift = None;
-    for st in &world.structures {
-        if st.structure_type == crate::content::structures::STRUCTURE_OBELISK {
-            let is_active = st.is_active && st.health.is_alive();
+    for (slot, &kind) in structures.structure_type.iter().enumerate() {
+        if kind == crate::content::structures::STRUCTURE_OBELISK {
+            let hp = &structures.health[slot];
+            let pos = structures.pos[slot];
+            let is_active = structures.is_active[slot] && hp.is_alive();
             let active_hp = if is_active {
-                (st.health.current / st.health.max.max(1.0)).clamp(0.0, 1.0)
+                (hp.current / hp.max.max(1.0)).clamp(0.0, 1.0)
             } else {
                 0.0
             };
-            obelisk_list.push(ObeliskSensorData {
-                pos: st.pos,
-                dist: st.pos.distance(boss_pos),
-                active_hp,
-                is_active,
-            });
+            obelisk_list.push(ObeliskSensorData { pos, dist: pos.distance(boss_pos), active_hp, is_active });
             if is_active && active_rift.is_none() {
-                active_rift = Some((st.pos, st.state_timer));
+                active_rift = Some((pos, structures.state_timer[slot]));
             }
         }
-        if st.health.is_alive() {
-            if let Some(tier) = crate::content::structures::altar_tier_from_structure_type(st.structure_type) {
-                let dist = st.pos.distance(boss_pos);
-                let hp_frac = (st.health.current / st.health.max.max(1.0)).clamp(0.0, 1.0);
-                alive_altars.push(AltarSensorData {
-                    pos: st.pos,
-                    dist,
-                    hp_frac,
-                    tier,
-                });
+        if let Some(tier) = crate::content::structures::altar_tier_from_structure_type(kind) {
+            let hp = &structures.health[slot];
+            if hp.is_alive() {
+                let pos = structures.pos[slot];
+                let hp_frac = (hp.current / hp.max.max(1.0)).clamp(0.0, 1.0);
+                alive_altars.push(AltarSensorData { pos, dist: pos.distance(boss_pos), hp_frac, tier });
             }
         }
     }
@@ -1148,7 +1149,7 @@ pub fn extract_director_observations(world: &World, sim_time: f32) -> [f32; DIRE
     #[cfg(feature = "allocation-profile")]
     let _timing = scope(Section::DirectorSensors);
     let mut obs = [0.0f32; DIRECTOR_INPUT_SIZE];
-    let primary = &world.bosses[0];
+    let primary = world.bosses.row(0);
 
     // Динамический выбор главного живого босса-фокуса для позиционирования и армии.
     // Если Босс №1 пал, Директор переключает внимание на живого соратника, а не сканирует труп.
@@ -1166,7 +1167,7 @@ pub fn extract_director_observations(world: &World, sim_time: f32) -> [f32; DIRE
             if primary.boss_still_time >= 1.2 { 1.0 } else { 0.0 },
             if primary.boss_poison_timer > 0.0 { 1.0 } else { 0.0 },
         )
-    } else if let Some(alive_player) = world.bosses.others().iter().find(|p| p.boss_health.is_alive()) {
+    } else if let Some(alive_player) = world.bosses.others().find(|p| p.boss_health.is_alive()) {
         (
             alive_player.boss_pos,
             alive_player.boss_vel,
@@ -1226,18 +1227,18 @@ pub fn extract_director_observations(world: &World, sim_time: f32) -> [f32; DIRE
     let mut closest_altar_pos = Vec2::ZERO;
     let mut closest_altar_dist_sq = f32::MAX;
 
-    for (idx, st) in world.structures.iter().enumerate() {
-        if !st.health.is_alive() || !crate::content::structures::is_altar_structure_type(st.structure_type) {
-            continue;
-        }
+    let structures = &world.structures;
+    for idx in structures.living_altar_slots() {
         alive_altars += 1;
-        if st.health.current < st.health.max * 0.99 {
+        let hp = &structures.health[idx];
+        if hp.current < hp.max * 0.99 {
             under_attack += 1;
         }
-        let d_sq = st.pos.distance_squared(boss_pos);
+        let pos = structures.pos[idx];
+        let d_sq = pos.distance_squared(boss_pos);
         if d_sq < closest_altar_dist_sq {
             closest_altar_dist_sq = d_sq;
-            closest_altar_pos = st.pos;
+            closest_altar_pos = pos;
         }
 
         for slot in 0..4 {
@@ -1259,14 +1260,13 @@ pub fn extract_director_observations(world: &World, sim_time: f32) -> [f32; DIRE
     for i in 0..4 {
         let base = 19 + i * 5;
         if let Some((idx, _)) = nearest[i] {
-            if let Some(st) = world.structures.get(idx) {
-                obs[base] = 1.0;
-                let diff = st.pos - boss_pos;
-                obs[base + 1] = (diff.x / MAP_WIDTH).clamp(-1.0, 1.0);
-                obs[base + 2] = (diff.y / MAP_HEIGHT).clamp(-1.0, 1.0);
-                obs[base + 3] = (diff.length() / MAP_WIDTH.max(MAP_HEIGHT)).clamp(0.0, 1.0);
-                obs[base + 4] = (st.health.current / st.health.max.max(1.0)).clamp(0.0, 1.0);
-            }
+            obs[base] = 1.0;
+            let diff = structures.pos[idx] - boss_pos;
+            let hp = &structures.health[idx];
+            obs[base + 1] = (diff.x / MAP_WIDTH).clamp(-1.0, 1.0);
+            obs[base + 2] = (diff.y / MAP_HEIGHT).clamp(-1.0, 1.0);
+            obs[base + 3] = (diff.length() / MAP_WIDTH.max(MAP_HEIGHT)).clamp(0.0, 1.0);
+            obs[base + 4] = (hp.current / hp.max.max(1.0)).clamp(0.0, 1.0);
         } else {
             obs[base + 3] = 1.0;
         }
@@ -1317,37 +1317,41 @@ pub fn extract_director_observations(world: &World, sim_time: f32) -> [f32; DIRE
     const ARMY_HALF: f32 = 400.0;
     const ARMY_CELL: f32 = 200.0;
 
-    for mob in world.mobs.visible().iter() {
-        if !mob.health.is_alive() || mob.tier < 1 || mob.tier > 16 {
+    let visible = world.mobs.visible();
+    let mob_health = visible.health();
+    let mob_positions = visible.positions();
+    for (slot, (&tier, health)) in visible.tiers().iter().zip(mob_health).enumerate() {
+        if !health.is_alive() || !(1..=16).contains(&tier) {
             continue;
         }
         total_mobs += 1;
-        if crate::content::mobs::is_ranged_tier(mob.tier) {
+        if crate::content::mobs::is_ranged_tier(tier) {
             ranged_mobs += 1;
         }
-        tier_counts[(mob.tier - 1) as usize] += 1;
+        tier_counts[(tier - 1) as usize] += 1;
 
-        let diff = mob.pos - boss_pos;
+        let pos = mob_positions[slot];
+        let diff = pos - boss_pos;
         let dist = diff.length();
-        centroid += mob.pos;
+        centroid += pos;
         sum_dist += dist;
         sum_dist_sq += dist * dist;
         nearest_mob_dist_sq = nearest_mob_dist_sq.min(dist * dist);
         if dist <= 250.0 {
             near_boss += 1;
         }
-        if closest_altar_dist_sq < f32::MAX && mob.pos.distance_squared(closest_altar_pos) <= 250.0 * 250.0 {
+        if closest_altar_dist_sq < f32::MAX && pos.distance_squared(closest_altar_pos) <= 250.0 * 250.0 {
             near_altar += 1;
         }
 
-        let hp_frac = (mob.health.current / mob.health.max.max(1.0)).clamp(0.0, 1.0);
+        let hp_frac = (health.current / health.max.max(1.0)).clamp(0.0, 1.0);
         hp_sum += hp_frac;
-        power += mob.tier as f32 * (0.5 + hp_frac * 0.5);
+        power += tier as f32 * (0.5 + hp_frac * 0.5);
 
         if diff.x.abs() < ARMY_HALF && diff.y.abs() < ARMY_HALF {
             let c = ((diff.x + ARMY_HALF) / ARMY_CELL).floor().clamp(0.0, 3.0) as usize;
             let r = ((diff.y + ARMY_HALF) / ARMY_CELL).floor().clamp(0.0, 3.0) as usize;
-            army_grid[r][c] += 1.0 + mob.tier as f32 * 0.25;
+            army_grid[r][c] += 1.0 + tier as f32 * 0.25;
         }
     }
 
@@ -1540,16 +1544,12 @@ pub fn extract_director_observations(world: &World, sim_time: f32) -> [f32; DIRE
         }
     }
 
-    let mut mobs_within_250 = 0usize;
-    with_grid_buffer(|nearby_buf| {
+    // This sensor counts live broad-phase members, not geometric circle hits.
+    let mobs_within_250 = with_grid_buffer(|nearby_buf| {
         world.spatial_grid.query_nearby_into(boss_pos, 250.0, nearby_buf);
-        for &m_idx in nearby_buf.iter() {
-            if let Some(m) = world.mobs.visible().get(m_idx) {
-                if m.health.is_alive() {
-                    mobs_within_250 += 1;
-                }
-            }
-        }
+        nearby_buf.iter().filter(|&&slot| {
+            mob_health.get(slot).is_some_and(|health| health.is_alive())
+        }).count()
     });
 
     let map_diag = (MAP_WIDTH * MAP_WIDTH + MAP_HEIGHT * MAP_HEIGHT).sqrt();
@@ -1568,7 +1568,12 @@ pub fn extract_director_observations(world: &World, sim_time: f32) -> [f32; DIRE
     // 114: признак медитации Босса (цель для прерывания)
     obs[114] = if primary.boss_still_time >= 2.0 && primary.boss_damage_taken_timer <= 0.0 { 1.0 } else { 0.0 };
     // 115: число активных обелисков
-    obs[115] = world.structures.iter().filter(|s| s.structure_type == crate::content::structures::STRUCTURE_OBELISK && s.is_active && s.health.is_alive()).count() as f32 / 4.0;
+    let structures = &world.structures;
+    obs[115] = structures.structure_type.iter().enumerate().filter(|&(slot, &kind)| {
+        kind == crate::content::structures::STRUCTURE_OBELISK
+            && structures.is_active[slot]
+            && structures.health[slot].is_alive()
+    }).count() as f32 / 4.0;
     // 116: готовность стены Директора
     obs[116] = if world.directors.first().map_or(0.0, |d| d.wall_cooldown) <= 0.0 { 1.0 } else { 0.0 };
     obs[117] = (recent_damage / 500.0).clamp(0.0, 1.0);
@@ -1674,7 +1679,7 @@ mod tests {
         world.structures.clear();
         world.directors.clear();
         for pos in [Vec2::ZERO, Vec2::new(MAP_WIDTH, MAP_HEIGHT)] {
-            world.bosses[0].boss_pos = pos;
+            world.bosses.boss_pos[0] = pos;
             let boss = extract_boss_observations(&world, 0);
             let director = extract_director_observations(&world, 0.0);
             check_features(BOSS_SENSOR_FEATURES, &boss);
@@ -1721,15 +1726,15 @@ mod tests {
     #[test]
     fn schema_stays_finite_in_dense_crowd_and_full_coop() {
         let mut world = World::new();
-        world.bosses[0].boss_pos = Vec2::new(1000.0, 1000.0);
+        world.bosses.boss_pos[0] = Vec2::new(1000.0, 1000.0);
         for id in 2..=8u8 {
-            world.add_coop_boss(id, world.bosses[0].boss_pos + Vec2::new(f32::from(id) * 50.0, 0.0), "ally", 0);
+            world.add_coop_boss(id, world.bosses.boss_pos[0] + Vec2::new(f32::from(id) * 50.0, 0.0), "ally", 0);
         }
         for id in 1..=128 {
-            world.mobs.push(MobEntity::new_test(id, world.bosses[0].boss_pos, 1));
+            world.mobs.push(MobEntity::new_test(id, world.bosses.boss_pos[0], 1));
         }
         for tier in [17, 18] {
-            world.mobs.push(MobEntity::new_test(900 + usize::from(tier), world.bosses[0].boss_pos, tier));
+            world.mobs.push(MobEntity::new_test(900 + usize::from(tier), world.bosses.boss_pos[0], tier));
         }
         world.rebuild_spatial_grid();
         let boss = extract_boss_observations(&world, 0);
@@ -1742,10 +1747,10 @@ mod tests {
         assert_eq!(director[139], 1.0, "full team size");
         assert_eq!(director[176], 1.0, "eighth team slot populated");
 
-        world.bosses[0].boss_health.current = 0.0;
+        world.bosses.boss_health[0].current = 0.0;
         let director = extract_director_observations(&world, 0.0);
         check_features(DIRECTOR_SENSOR_FEATURES, &director);
-        assert_eq!(director[0], world.bosses[1].boss_pos.x / MAP_WIDTH);
+        assert_eq!(director[0], world.bosses.boss_pos[1].x / MAP_WIDTH);
         assert_eq!(director[140], 7.0 / 8.0);
         assert_eq!(director[148], 0.0, "primary slot is downed");
         assert_eq!(director[152], 1.0, "first coop slot remains alive");
@@ -1761,13 +1766,13 @@ mod tests {
     fn coop_boss_observes_its_own_state_and_preserves_ally_slots() {
         let mut world = World::new();
         let actor_pos = Vec2::new(2000.0, 2000.0);
-        world.bosses[0].boss_pos = actor_pos - Vec2::new(130.0, 0.0);
+        world.bosses.boss_pos[0] = actor_pos - Vec2::new(130.0, 0.0);
         for (id, dx) in [(2, 120.0), (3, -90.0), (4, 0.0), (5, 160.0), (6, 20.0), (7, -30.0), (8, 80.0)] {
             assert!(world.add_coop_boss(id, actor_pos + Vec2::new(dx, 0.0), "ally", 0));
         }
         let actor = world.bosses.index_of(4).unwrap();
-        world.bosses[actor].boss_health.current = 300.0;
-        world.bosses[actor].boss_facing = Vec2::Y;
+        world.bosses.boss_health[actor].current = 300.0;
+        world.bosses.boss_facing[actor] = Vec2::Y;
 
         let obs = extract_boss_observations(&world, actor);
         assert_eq!(obs[116], 0.25);
@@ -1776,18 +1781,18 @@ mod tests {
         // excluded from the four-slot subset even at a shorter distance.
         let expected = [-90.0, 120.0, -130.0, 160.0].map(|dx| dx / MAP_WIDTH);
         assert_eq!([obs[239], obs[243], obs[247], obs[251]], expected);
-        assert_eq!(world.bosses[0].id, 1);
+        assert_eq!(world.bosses.id[0], 1);
     }
 
     #[test]
     fn boss_structure_summary_uses_entities_outside_the_nearest_four() {
         let mut world = World::new();
-        world.bosses[0].boss_pos = Vec2::new(1000.0, 1000.0);
+        world.bosses.boss_pos[0] = Vec2::new(1000.0, 1000.0);
         world.structures.clear();
         for dx in [101.0, 100.0, 30.0, 20.0, 10.0] {
-            let pos = world.bosses[0].boss_pos + Vec2::new(dx, 0.0);
+            let pos = world.bosses.boss_pos[0] + Vec2::new(dx, 0.0);
             crate::content::structures::spawn_blood_altar(&mut world, pos);
-            world.structures.last_mut().unwrap().pos = pos;
+            *world.structures.last_mut().unwrap().pos = pos;
         }
         let obs = extract_boss_observations(&world, 0);
         assert_eq!(obs[169], 1100.0 / MAP_WIDTH, "fourth nearest altar");
@@ -1804,7 +1809,7 @@ mod tests {
     #[test]
     fn test_boss_altar_and_obelisk_sensors_and_inter_distances() {
         let mut world = World::new();
-        world.bosses[0].boss_pos = Vec2::new(1000.0, 1000.0);
+        world.bosses.boss_pos[0] = Vec2::new(1000.0, 1000.0);
         world.structures.clear();
 
         // Ставим Алтарь Крови на (1300, 1400)
@@ -1852,7 +1857,7 @@ mod tests {
         assert!((obs[151] - expected_altar_x).abs() < 1e-5, "Точный X алтаря");
         assert!((obs[152] - expected_altar_y).abs() < 1e-5, "Точный Y алтаря");
 
-        let boss_to_altar_dist = altar_pos.distance(world.bosses[0].boss_pos); // sqrt(300^2 + 400^2) = 500
+        let boss_to_altar_dist = altar_pos.distance(world.bosses.boss_pos[0]); // sqrt(300^2 + 400^2) = 500
         let expected_dist_norm = (boss_to_altar_dist / MAP_DIAGONAL).clamp(0.0, 1.0);
         assert!((obs[153] - expected_dist_norm).abs() < 1e-4, "Расстояние от босса до алтаря");
 
@@ -1860,7 +1865,7 @@ mod tests {
         assert_eq!(obs[174], 1.0, "Обелиск должен присутствовать");
         assert!((obs[175] - obelisk_pos.x / MAP_WIDTH).abs() < 1e-5, "Точный X обелиска");
         assert!((obs[176] - obelisk_pos.y / MAP_HEIGHT).abs() < 1e-5, "Точный Y обелиска");
-        let expected_obelisk_dist = obelisk_pos.distance(world.bosses[0].boss_pos); // sqrt(600^2 + 800^2) = 1000
+        let expected_obelisk_dist = obelisk_pos.distance(world.bosses.boss_pos[0]); // sqrt(600^2 + 800^2) = 1000
         assert!((obs[177] - expected_obelisk_dist / MAP_DIAGONAL).abs() < 1e-4, "Расстояние босс-обелиск");
 
         // 3. Активный разлом [194..199]:
@@ -1942,6 +1947,135 @@ mod tests {
     }
 
     #[test]
+    fn column_grid_matches_row_oracle_in_grid_order_after_compaction() {
+        use crate::ecs::world::MobEntity;
+        let mut world = World::seeded(166, true);
+        let center = Vec2::new(1600.0, 1200.0);
+        world.mobs.clear();
+        for (i, (dx, dy)) in [(0.0, 0.0), (250.0, 0.0), (100.0, 0.0), (-20.0, 0.0), (-249.0, 0.0), (600.0, 0.0)].into_iter().enumerate() {
+            let mut mob = MobEntity::new_test(i + 1, center + Vec2::new(dx, dy), 1 + i as u8);
+            if i == 2 { mob.health.current = 0.0; }
+            if i == 3 { mob.is_elite = true; }
+            world.mobs.push(mob);
+        }
+        world.mobs.retain(|mob| mob.id != 1);
+        world.rebuild_spatial_grid();
+        let mut candidates = Vec::new();
+        world.spatial_grid.query_nearby_into(center, BOSS_HALF + 8.0, &mut candidates);
+        let expected: Vec<_> = candidates.into_iter().filter_map(|slot| {
+            let row = world.mobs.visible().get(slot)?;
+            if !row.health.is_alive() { return None; }
+            let (r, c) = boss_cell_of(row.pos.x - center.x, row.pos.y - center.y)?;
+            Some((r, c, slot, row.tier, row.is_elite))
+        }).collect();
+        let visible = world.mobs.visible();
+        let mut selected = Vec::new();
+        visit_boss_mob_cells(&world, center, |r, c, slot| {
+            selected.push((r, c, slot, visible.tiers()[slot], visible.elite_flags()[slot]));
+        });
+        assert_eq!(selected, expected);
+        assert_eq!(selected.len(), 2);
+    }
+
+    #[test]
+    fn packed_approach_keeps_grid_filters_and_first_equal_time_threat() {
+        use crate::ecs::components::combat::DamageType;
+        use crate::ecs::world::{AcidPoolEntity, ProjectileEntity, SoulGemEntity};
+
+        let mut world = World::seeded(23, true);
+        let center = Vec2::new(2400.0, 1800.0);
+        world.bosses.boss_pos[0] = center;
+        world.bosses.boss_vel[0] = Vec2::ZERO;
+        world.projectiles.clear();
+        world.acid_pools.clear();
+        world.gems.clear();
+
+        let mut add_shot = |id, offset, faction, lifetime, pierce, damage| {
+            let pos = center + offset;
+            world.projectiles.push(ProjectileEntity {
+                id, pos, prev_pos: pos, vel: Vec2::new(-200.0, 0.0), radius: 5.0,
+                damage, damage_type: DamageType::Physical, armor_penetration: 0.0,
+                pierce, lifetime, faction, owner_boss_id: None, homing_strength: 0.0,
+                source_weapon: None,
+            });
+        };
+        // Both live threats reach closest approach at 0.5 s and are in the same grid cell.
+        // The first must retain its positive lateral value, not the second's negative value.
+        add_shot(1, Vec2::new(100.0, -12.0), Faction::Director, 2.0, 1, 25.0);
+        add_shot(2, Vec2::new(100.0, 12.0), Faction::Director, 2.0, 1, 50.0);
+        add_shot(3, Vec2::ZERO, Faction::Director, 0.0, 1, 100.0);
+        add_shot(4, Vec2::ZERO, Faction::Director, 2.0, 0, 100.0);
+        for id in 5..320 {
+            add_shot(id, Vec2::ZERO, Faction::Boss, 2.0, 1, 100.0);
+        }
+        for (is_director_source, lifetime, dps) in [(true, 1.0, 10.0), (false, 1.0, 20.0), (true, 0.0, 20.0)] {
+            world.acid_pools.push(AcidPoolEntity {
+                id: 0, pos: center, radius: 10.0, lifetime, dps, corrosive: true,
+                is_director_source, owner_boss_id: None,
+            });
+        }
+        for (id, offset) in [(1, Vec2::new(-30.0, 0.0)), (2, Vec2::new(30.0, 0.0))] {
+            world.gems.push(SoulGemEntity { id, pos: center + offset, xp_value: 1.0, is_magnet: true });
+        }
+        let obs = extract_boss_observations(&world, 0);
+        let mut grid = [0.0f32; BOSS_GRID * BOSS_GRID];
+        for (offset, weight) in [(Vec2::new(100.0, -12.0), 0.25), (Vec2::new(100.0, 12.0), 0.5)] {
+            let (r, c) = boss_cell_of(offset.x, offset.y).unwrap();
+            grid[r * BOSS_GRID + c] += weight;
+        }
+        assert_eq!(&obs[25..50], &grid);
+        assert_eq!(obs[50 + 12], 0.5);
+        assert_eq!(obs[50..75].iter().filter(|&&x| x > 0.0).count(), 1);
+        assert_eq!(obs[130].to_bits(), (1.0f32 / 1.5).to_bits());
+        assert!(obs[131] > 0.0);
+        assert_eq!(obs[136].to_bits(), (-30.0f32 / MAP_WIDTH).to_bits());
+        assert_eq!(obs[139].to_bits(), (-30.0f32 / 450.0).to_bits());
+        assert_eq!(obs[149].to_bits(), (12.0f32 / 160.0).to_bits());
+    }
+
+    #[test]
+    fn director_mob_columns_keep_army_and_broad_query_distinct() {
+        use crate::ecs::world::MobEntity;
+        let mut world = World::seeded(171, true);
+        let origin = Vec2::new(1600.0, 1600.0);
+        world.bosses.boss_pos[0] = origin;
+        world.mobs.clear();
+        for (i, (offset, tier, alive)) in [
+            (Vec2::new(10.0, 0.0), 1, true),
+            (Vec2::new(200.0, 200.0), 16, true),
+            (Vec2::new(-10.0, 0.0), 17, true),
+            (Vec2::new(20.0, 0.0), 3, false),
+            (Vec2::new(1200.0, 1200.0), 2, true),
+        ].into_iter().enumerate() {
+            let mut mob = MobEntity::new_test(i + 1, origin + offset, tier);
+            if !alive { mob.health.current = 0.0; }
+            world.mobs.push(mob);
+        }
+        world.rebuild_spatial_grid();
+
+        let mut nearby = Vec::new();
+        world.spatial_grid.query_nearby_into(origin, 250.0, &mut nearby);
+        let legacy_count = nearby.iter().filter(|&&slot| {
+            world.mobs.visible().get(slot).is_some_and(|row| row.health.is_alive())
+        }).count();
+        assert_eq!(legacy_count, 3); // Includes living tier 17 and diagonal broad-phase neighbour.
+        let army: Vec<_> = world.mobs.visible().iter().filter(|row| row.health.is_alive() && (1..=16).contains(&row.tier)).collect();
+        let denom = 1.0 / army.len() as f32;
+        let centroid = army.iter().fold(Vec2::ZERO, |sum, row| sum + row.pos) * denom;
+        let circle_count = army.iter().filter(|row| row.pos.distance(origin) <= 250.0).count();
+        let obs = extract_director_observations(&world, 0.0);
+        for (i, expected) in [
+            (80, army.len() as f32 / 500.0),
+            (81, (centroid.x - origin.x) / 800.0),
+            (82, (centroid.y - origin.y) / 800.0),
+            (85, circle_count as f32 * denom),
+            (128, legacy_count as f32 / 100.0),
+        ] {
+            assert_eq!(obs[i].to_bits(), expected.to_bits(), "sensor {i}");
+        }
+    }
+
+    #[test]
     fn test_sensor_schema_437_contract_and_digest() {
         use crate::ecs::components::combat::DamageType;
         use crate::ecs::components::inventory::{PassiveSlot, WeaponSlot};
@@ -1954,12 +2088,12 @@ mod tests {
         let build_fixture = || {
             let mut world = World::new();
             world.is_headless = true;
-            world.bosses[0].boss_pos = Vec2::new(2400.0, 1800.0);
-            world.bosses[0].boss_vel = Vec2::new(90.0, -40.0);
-            world.bosses[0].boss_facing = Vec2::new(1.0, -0.5).normalize();
+            world.bosses.boss_pos[0] = Vec2::new(2400.0, 1800.0);
+            world.bosses.boss_vel[0] = Vec2::new(90.0, -40.0);
+            world.bosses.boss_facing[0] = Vec2::new(1.0, -0.5).normalize();
             world.game_time = 123.5;
             world.match_rules = crate::core::time::MatchRules::with_cap_seconds(300.0);
-            world.bosses[0].boss_inventory.weapons.push(WeaponSlot {
+            world.bosses.boss_inventory[0].weapons.push(WeaponSlot {
                 kind: WeaponType::ArcaneScepter,
                 level: 4,
                 cooldown_timer: 0.2,
@@ -1969,7 +2103,7 @@ mod tests {
                 limit_break_level: 0,
                 bonus_projectiles: 0,
             });
-            world.bosses[0].boss_inventory.passives.push(PassiveSlot {
+            world.bosses.boss_inventory[0].passives.push(PassiveSlot {
                 kind: PassiveType::OccultPrism,
                 level: 2,
             });
@@ -2031,7 +2165,7 @@ mod tests {
                 source_weapon: None,
             });
 
-            world.acid_pools.push(AcidPoolEntity {
+            world.acid_pools.push(AcidPoolEntity { id: 0,
                 pos: Vec2::new(2440.0, 1790.0),
                 radius: 45.0,
                 lifetime: 3.0,

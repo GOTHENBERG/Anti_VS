@@ -121,7 +121,7 @@ impl ClientEffects {
                 .filter(|left| !left.is_zero())
         };
         for boss in bosses.iter_mut() {
-            boss.death_ray_active = None;
+            *boss.death_ray_active = None;
         }
         presentation.replace_replicated_arcs(self.deadlines.iter().filter_map(|(&trace, &end)| {
             match trace.boss {
@@ -129,7 +129,7 @@ impl ClientEffects {
                 Some(id) => {
                     // Iteration is by host expiry, so the newest cast wins for a Boss.
                     if let Some(index) = bosses.index_of(id) {
-                        bosses[index].death_ray_active =
+                        bosses.death_ray_active[index] =
                             remaining(end).map(|duration| trace.segment(duration));
                     }
                     None

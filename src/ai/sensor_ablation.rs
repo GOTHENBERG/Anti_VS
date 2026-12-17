@@ -60,7 +60,7 @@ impl Scene {
     }
 
     fn setup(self, world: &mut World) {
-        let center = world.bosses[0].boss_pos;
+        let center = world.bosses.boss_pos[0];
         match self {
             Self::Natural => {}
             Self::MixedHorde => {
@@ -80,7 +80,7 @@ impl Scene {
                 for (slot, player) in world.bosses.iter_mut().enumerate() {
                     let origin = if slot < 5 { near } else { far };
                     let angle = slot as f32 * std::f32::consts::TAU / 8.0;
-                    player.boss_pos = origin + vec2(angle.cos(), angle.sin()) * 110.0;
+                    *player.boss_pos = origin + vec2(angle.cos(), angle.sin()) * 110.0;
                 }
                 spawn_ring(world, near, 24, 170.0, &[1, 2, 3, 4]);
                 spawn_ring(world, far, 24, 240.0, &[1, 3, 4, 7]);

@@ -10,7 +10,9 @@ use serde::Serialize;
 use crate::core::spatial_grid::SpatialGrid;
 #[cfg(any(feature = "allocation-profile", test))]
 use crate::ecs::world::MatchView;
-use crate::ecs::mobs::{VisibleMobRef, VisibleMobs};
+use crate::ecs::mobs::VisibleMobRef;
+#[cfg(any(feature = "allocation-profile", test))]
+use crate::ecs::mobs::VisibleMobs;
 #[cfg(any(feature = "allocation-profile", test))]
 use crate::render::{font::GameFonts, sprites::mob_sprite_dimensions};
 
@@ -231,6 +233,7 @@ fn mob_draw_extents(
         width * 0.5 + sin_limit * (height * 0.5 + bob),
         height * 0.5 + bob + sin_limit * width * 0.5,
     );
+    let sprite = sprite + crate::render::mob_hits::HitPose::bounds(sin_limit);
     let mut extent = sprite.max(Vec2::splat(1.0));
     let mut upper = sprite.y;
     // Textured shadow, fallback silhouette and fallback shadow.
@@ -247,6 +250,7 @@ fn mob_draw_extents(
         }
         _ => 22.0,
     };
+    // Procedural fallback is stationary. The shoulder fan was covered above.
     extent.x = extent.x.max(fallback);
     upper = upper.max(fallback);
     lower = lower.max(fallback);
@@ -314,7 +318,7 @@ pub(crate) fn audit_mob_culling(
     let mut bounds_visible = 0;
     let mut padding_misses = 0;
     let mut minimum_slack = f32::INFINITY;
-    let boss_pos = world.bosses[0].boss_pos;
+    let boss_pos = world.bosses.boss_pos[0];
     for (index, mob) in world.mobs.iter().enumerate() {
         let radius = Vec2::splat(mob.radius + MOB_MARGIN);
         let in_submission = submission.overlaps(ViewBounds {
@@ -415,7 +419,7 @@ mod tests {
         let screen = Vec2::splat(200.0);
         let hero_label = vec2(84.0, 12.0);
         let mut world = World::seeded(0, true);
-        world.bosses[0].boss_pos = center;
+        world.bosses.boss_pos[0] = center;
         for tier in 1..=18 {
             let mut mob = MobEntity::new_test(3 * usize::from(tier), center, tier);
             mob.radius = get_mob_base_stats(tier).base_rad;

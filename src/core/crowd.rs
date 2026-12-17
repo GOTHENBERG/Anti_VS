@@ -137,25 +137,56 @@ impl CrowdDensityGrid {
         let max_y = (self.max_active_cy + 2).min(rows - 1);
 
         // 1. Сглаживание 3x3 внутри расширенного прямоугольника (кэш-линейный обход)
-        for cy in min_y..=max_y {
-            let row_cy = cy * cols;
-            let ny_min = cy.saturating_sub(1);
-            let ny_max = (cy + 1).min(rows - 1);
-
-            for cx in min_x..=max_x {
-                let nx_min = cx.saturating_sub(1);
-                let nx_max = (cx + 1).min(cols - 1);
-
-                let mut sum = 0.0f32;
-                let mut count = 0.0f32;
-                for ny in ny_min..=ny_max {
-                    let row_ny = ny * cols;
-                    for nx in nx_min..=nx_max {
-                        sum += self.density[row_ny + nx];
-                        count += 1.0;
-                    }
+        let density = &self.density;
+        let edge = |cx: usize, cy: usize| {
+            let mut sum = 0.0f32;
+            let mut count = 0.0f32;
+            for ny in cy.saturating_sub(1)..=(cy + 1).min(rows - 1) {
+                for nx in cx.saturating_sub(1)..=(cx + 1).min(cols - 1) {
+                    sum += density[ny * cols + nx];
+                    count += 1.0;
                 }
-                self.blurred[row_cy + cx] = sum / count;
+            }
+            sum / count
+        };
+        let interior_min = min_x.max(1);
+        let interior_max = max_x.min(cols.saturating_sub(2));
+        for cy in min_y..=max_y {
+            let row = cy * cols;
+            let out = &mut self.blurred[row..row + cols];
+            if cy == 0 || cy == rows - 1 || interior_min > interior_max {
+                for cx in min_x..=max_x {
+                    out[cx] = edge(cx, cy);
+                }
+                continue;
+            }
+
+            if min_x == 0 {
+                out[0] = edge(0, cy);
+            }
+            if max_x == cols - 1 {
+                out[max_x] = edge(max_x, cy);
+            }
+            let start = interior_min - 1;
+            let stop = interior_max + 2;
+            let top = density[row - cols + start..row - cols + stop].windows(3);
+            let middle = density[row + start..row + stop].windows(3);
+            let bottom = density[row + cols + start..row + cols + stop].windows(3);
+            let outputs = out[interior_min..=interior_max].iter_mut();
+            for (((a, b), c), cell) in top.zip(middle).zip(bottom).zip(outputs) {
+                // Preserve left-to-right row-major f32 additions and division, not
+                // separated row sums or reciprocal multiplication.
+                let mut sum = 0.0f32;
+                sum += a[0];
+                sum += a[1];
+                sum += a[2];
+                sum += b[0];
+                sum += b[1];
+                sum += b[2];
+                sum += c[0];
+                sum += c[1];
+                sum += c[2];
+                *cell = sum / 9.0;
             }
         }
 
@@ -385,6 +416,103 @@ impl CrowdDensityGrid {
 mod tests {
     use super::*;
 
+    fn reference_blur_and_gradients(grid: &CrowdDensityGrid) -> (Vec<f32>, Vec<f32>, Vec<f32>) {
+        let mut blurred = grid.blurred.clone();
+        let mut x_gradient = grid.grad_x.clone();
+        let mut y_gradient = grid.grad_y.clone();
+        if !grid.is_active() {
+            return (blurred, x_gradient, y_gradient);
+        }
+        let cols = grid.cols;
+        let rows = grid.rows;
+        let x_range = grid.min_active_cx.saturating_sub(2)..=(grid.max_active_cx + 2).min(cols - 1);
+        let y_range = grid.min_active_cy.saturating_sub(2)..=(grid.max_active_cy + 2).min(rows - 1);
+        for y in y_range.clone() {
+            for x in x_range.clone() {
+                let mut sum = 0.0f32;
+                let mut count = 0.0f32;
+                for ny in y.saturating_sub(1)..=(y + 1).min(rows - 1) {
+                    for nx in x.saturating_sub(1)..=(x + 1).min(cols - 1) {
+                        sum += grid.density[ny * cols + nx];
+                        count += 1.0;
+                    }
+                }
+                blurred[y * cols + x] = sum / count;
+            }
+        }
+        for y in y_range {
+            for x in x_range.clone() {
+                let left = blurred[y * cols + x.saturating_sub(1)];
+                let right = blurred[y * cols + (x + 1).min(cols - 1)];
+                let down = blurred[y.saturating_sub(1) * cols + x];
+                let up = blurred[(y + 1).min(rows - 1) * cols + x];
+                x_gradient[y * cols + x] = (right - left) * 0.5;
+                y_gradient[y * cols + x] = (up - down) * 0.5;
+            }
+        }
+        (blurred, x_gradient, y_gradient)
+    }
+
+    #[test]
+    fn crowd_stencil_preserves_bits_at_borders_and_after_reclear() {
+        let mut grid = CrowdDensityGrid::new(16.0 * CELL_SIZE, 11.0 * CELL_SIZE);
+        let cols = grid.cols;
+        let rows = grid.rows;
+        let caps = |g: &CrowdDensityGrid| {
+            [g.density.capacity(), g.blurred.capacity(), g.grad_x.capacity(), g.grad_y.capacity(),
+                g.sat.capacity(), g.active_indices.capacity()]
+        };
+        let initial_caps = caps(&grid);
+        let step = |grid: &mut CrowdDensityGrid| {
+            let (blur, dx, dy) = reference_blur_and_gradients(grid);
+            let mut reference = grid.clone();
+            reference.grad_x.clone_from(&dx);
+            reference.grad_y.clone_from(&dy);
+            grid.compute_blurred_gradients();
+            for (name, actual, expected) in [
+                ("blur", &grid.blurred, &blur), ("dx", &grid.grad_x, &dx), ("dy", &grid.grad_y, &dy),
+            ] {
+                for (i, (&a, &b)) in actual.iter().zip(expected).enumerate() {
+                    assert_eq!(a.to_bits(), b.to_bits(), "{name} cell ({}, {})", i % cols, i / cols);
+                }
+            }
+            for y in 0..rows {
+                for x in 0..cols {
+                    let at = grid.cell_center(x, y);
+                    let current = grid.compute_steering(at, Vec2::Y, 90.0);
+                    let expected = reference.compute_steering(at, Vec2::Y, 90.0);
+                    assert_eq!([current.x.to_bits(), current.y.to_bits()],
+                               [expected.x.to_bits(), expected.y.to_bits()], "steering ({x}, {y})");
+                }
+            }
+            assert_eq!(caps(grid), initial_caps);
+        };
+        step(&mut grid); // Empty input.
+        for scene in [
+            vec![(6, 6), (7, 6), (8, 6), (8, 7), (7, 8)],
+            vec![(2, 2), (3, 2), (cols - 3, rows - 3)], // Physical map/padding boundary.
+            vec![(0, 0), (1, 0), (0, 1), (cols - 1, 0), (0, rows - 1), (cols - 1, rows - 1)],
+            vec![(cols - 1, rows / 2)], // Only one edge of the padded allocation.
+        ] {
+            grid.clear();
+            step(&mut grid);
+            for (i, (x, y)) in scene.into_iter().enumerate() {
+                let pos = grid.cell_center(x, y);
+                assert_eq!(grid.cell_coords(pos), Some((x, y)));
+                for _ in 0..=i {
+                    grid.splat_positions(&[pos]);
+                }
+            }
+            if grid.min_active_cx == 6 {
+                // Keep this a unit oracle for rounding rather than spawning 16m mobs.
+                // In centre stencil order the big add precedes several low increments.
+                grid.density[6 * cols + 6] = 16_777_216.0;
+            }
+            step(&mut grid);
+            step(&mut grid); // Response with no re-clear: same retained halo semantics.
+        }
+    }
+
     #[test]
     fn test_continuum_crowds_density_and_gradient() {
         let mut grid = CrowdDensityGrid::new(25920.0, 17280.0);
@@ -498,5 +626,13 @@ mod tests {
 
         let peak = grid.find_peak_density_cell(boss_pos, 450.0, 130.0).expect("Peak must be found");
         assert!(peak.0.distance(big_cluster) < CELL_SIZE, "Peak must lock onto the 25-mob cluster, got {:?}", peak);
+    }
+}
+
+#[cfg(feature = "state-observer")]
+impl CrowdDensityGrid {
+    pub(crate) fn observer_logical_parts(&self) -> (&[usize], usize, usize, usize, usize, [&[f32]; 5]) {
+        (&self.active_indices, self.min_active_cx, self.max_active_cx, self.min_active_cy, self.max_active_cy,
+         [&self.density, &self.blurred, &self.grad_x, &self.grad_y, &self.sat])
     }
 }

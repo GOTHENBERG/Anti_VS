@@ -176,7 +176,7 @@ async fn run_window(mode: Mode, vfx: bool, output: PathBuf) {
         // A repeatable 60 Hz budget drives the real window. The test matrix
         // separately exercises underruns, jitter and catch-up frames.
         replay.frame(1.0 / 60.0);
-        let target = replay.world.bosses[0].boss_pos;
+        let target = replay.world.bosses.boss_pos[0];
         set_camera(&Camera2D {
             target,
             zoom: vec2(2.0 / screen_width(), -2.0 / screen_height()),
@@ -261,8 +261,8 @@ mod tests {
             for mode in [Mode::Headless, Mode::Local, Mode::Host] {
                 let mut world = World::seeded(202, mode == Mode::Headless);
                 world.match_rules = MatchRules::with_cap_seconds(seconds);
-                world.bosses[0].human_controlled = true;
-                world.bosses[0].boss_inventory.weapons.clear();
+                world.bosses.human_controlled[0] = true;
+                world.bosses.boss_inventory[0].weapons.clear();
                 let mut driver = mode.driver().unwrap();
                 driver.send_command(anti_vs_sim::replay_fixture::Event::MoveEast.command());
                 let mut paused = false;

@@ -1,5 +1,29 @@
 use super::*;
 
+#[derive(Clone, Copy)]
+pub(super) enum StructureMarker {
+    Altar,
+    Wall,
+    ActiveObelisk,
+    DormantObelisk,
+}
+
+pub(super) fn structure_markers(
+    structures: &crate::ecs::structures::StructureTable,
+) -> impl Iterator<Item = (Vec2, StructureMarker)> + '_ {
+    use crate::content::structures::{STRUCTURE_OBELISK, STRUCTURE_WALL, is_altar_structure_type};
+    structures.structure_type.iter().enumerate().filter_map(|(slot, &kind)| {
+        let marker = match kind {
+            k if is_altar_structure_type(k) && structures.health[slot].is_alive() => StructureMarker::Altar,
+            STRUCTURE_WALL if structures.health[slot].is_alive() => StructureMarker::Wall,
+            STRUCTURE_OBELISK if structures.is_active[slot] => StructureMarker::ActiveObelisk,
+            STRUCTURE_OBELISK => StructureMarker::DormantObelisk,
+            _ => return None,
+        };
+        Some((structures.pos[slot], marker))
+    })
+}
+
 const MINIMAP_COLS: usize = 92;
 const MINIMAP_ROWS: usize = 62;
 
@@ -31,6 +55,12 @@ fn minimap_rect(size: Vec2) -> Rect {
     Rect::new(20.0, size.y - 142.0, 185.0, 124.0)
 }
 
+pub(super) fn director_rect(viewport: HudViewport) -> Rect {
+    let mut rect = minimap_rect(viewport.size);
+    rect.y -= viewport.sidebar_offset();
+    rect
+}
+
 pub(crate) fn minimap_target(view_size: Vec2, mouse: Vec2) -> Option<Vec2> {
     target_in_rect(minimap_rect(view_size), mouse)
 }
@@ -58,21 +88,18 @@ pub(super) fn draw_minimap(
     viewport: HudViewport,
     control: MinimapControl,
 ) {
-    let mut map = minimap_rect(viewport.size);
-    if control == MinimapControl::Camera {
-        map.y -= viewport.sidebar_offset();
-    }
+    let map = match control {
+        MinimapControl::Camera => director_rect(viewport),
+        MinimapControl::Waypoints => minimap_rect(viewport.size),
+    };
     let Rect { x: mini_x, y: mini_y, w: mini_w, h: mini_h } = map;
 
     let map_w = crate::core::MAP_WIDTH;
     let map_h = crate::core::MAP_HEIGHT;
 
     // Проверка попадания курсора на миникарту
-    if let Some(target) = target_in_rect(map, Vec2::from(viewport.mouse())) {
+    if map.contains(Vec2::from(viewport.mouse())) {
         interaction.is_mouse_over_ui = true;
-        if control == MinimapControl::Camera && is_mouse_button_pressed(MouseButton::Left) {
-            interaction.map_click_world_pos = Some(target);
-        }
     }
 
     // Фон миникарты
@@ -113,43 +140,37 @@ pub(super) fn draw_minimap(
     }
 
     // Структуры (Алтари, Стены, Обелиски)
-    for st in world.structures {
-        let sp = to_mini(st.pos);
-        match st.structure_type {
-            altar_type if crate::content::structures::is_altar_structure_type(altar_type) => {
-                if st.health.is_alive() {
-                    draw_circle(sp.x, sp.y, 3.5, PURPLE);
-                    draw_circle_lines(sp.x, sp.y, 3.5, 1.0, WHITE);
-                }
+    for (pos, marker) in structure_markers(world.structures) {
+        let sp = to_mini(pos);
+        match marker {
+            StructureMarker::Altar => {
+                draw_circle(sp.x, sp.y, 3.5, PURPLE);
+                draw_circle_lines(sp.x, sp.y, 3.5, 1.0, WHITE);
             }
-            crate::content::structures::STRUCTURE_WALL => {
-                if st.health.is_alive() {
-                    draw_rectangle(sp.x - 1.5, sp.y - 1.5, 3.0, 3.0, DARKGRAY);
-                    draw_rectangle_lines(sp.x - 1.5, sp.y - 1.5, 3.0, 3.0, 1.0, GRAY);
-                }
+            StructureMarker::Wall => {
+                draw_rectangle(sp.x - 1.5, sp.y - 1.5, 3.0, 3.0, DARKGRAY);
+                draw_rectangle_lines(sp.x - 1.5, sp.y - 1.5, 3.0, 3.0, 1.0, GRAY);
             }
-            crate::content::structures::STRUCTURE_OBELISK => {
-                if st.is_active {
-                    let pulse = (get_time() as f32 * 8.0).sin().abs() * 3.0;
-                    draw_circle(sp.x, sp.y, 4.5 + pulse, Color::new(1.0, 0.2, 0.8, 0.9));
-                    draw_circle_lines(sp.x, sp.y, 6.5 + pulse, 1.5, GOLD);
-                } else {
-                    draw_rectangle(sp.x - 2.5, sp.y - 2.5, 5.0, 5.0, Color::new(0.3, 0.2, 0.4, 0.8));
-                    draw_rectangle_lines(sp.x - 2.5, sp.y - 2.5, 5.0, 5.0, 1.0, PURPLE);
-                }
+            StructureMarker::ActiveObelisk => {
+                let pulse = (get_time() as f32 * 8.0).sin().abs() * 3.0;
+                draw_circle(sp.x, sp.y, 4.5 + pulse, Color::new(1.0, 0.2, 0.8, 0.9));
+                draw_circle_lines(sp.x, sp.y, 6.5 + pulse, 1.5, GOLD);
             }
-            _ => {}
+            StructureMarker::DormantObelisk => {
+                draw_rectangle(sp.x - 2.5, sp.y - 2.5, 5.0, 5.0, Color::new(0.3, 0.2, 0.4, 0.8));
+                draw_rectangle_lines(sp.x - 2.5, sp.y - 2.5, 5.0, 5.0, 1.0, PURPLE);
+            }
         }
     }
 
     // Босс
-    let bp = to_mini(world.bosses[0].boss_pos);
+    let bp = to_mini(world.bosses.boss_pos[0]);
     draw_circle(bp.x, bp.y, 4.5, YELLOW);
     draw_circle_lines(bp.x, bp.y, 4.5, 1.5, WHITE);
 
     // Рамка текущего обзора камеры (СТРОГО ОГРАНИЧЕНА ГРАНИЦАМИ МИНИКАРТЫ)
-    let view_w = (screen_width() / cam_zoom) * (mini_w / map_w);
-    let view_h = (screen_height() / cam_zoom) * (mini_h / map_h);
+    let view_w = (viewport.size.x * viewport.scale / cam_zoom) * (mini_w / map_w);
+    let view_h = (viewport.size.y * viewport.scale / cam_zoom) * (mini_h / map_h);
     let view_center = to_mini(cam_pos);
 
     let raw_vx1 = view_center.x - view_w / 2.0;
@@ -196,7 +217,7 @@ pub(super) fn draw_minimap(
 
     // Подпись
     let label = match control {
-        MinimapControl::Camera => "КАРТА АРЕНЫ (ЛКМ)",
+        MinimapControl::Camera => "КАРТА: ТЯНИТЕ ЛКМ",
         MinimapControl::Waypoints => "КАРТА АРЕНЫ (ПКМ)",
     };
     fonts.draw_text(label, mini_x + 6.0, mini_y + 14.0, 11.0, LIGHTGRAY);

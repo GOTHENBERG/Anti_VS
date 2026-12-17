@@ -200,6 +200,23 @@ mod tests {
     }
 
     #[test]
+    fn mob_art_defaults_to_latest_and_remembers_an_explicit_selection() {
+        let directory = TestDirectory::new("mob-pack");
+        let path = directory.settings();
+        assert_eq!(load(&path).0.mob_pack, 0);
+        assert_eq!(decode(br#"{"nickname":"Old profile"}"#).unwrap().mob_pack, 0);
+        let mut settings = profile("Art");
+        for id in [4, 7, 4, 0] {
+            settings.mob_pack = id;
+            save(&path, &settings).unwrap();
+            let (readback, notice) = load(&path);
+            assert!(notice.is_none());
+            assert_eq!(readback.mob_pack, id);
+            assert_eq!(readback.nickname, "Art");
+        }
+    }
+
+    #[test]
     fn corrupt_primary_recovers_previous_valid_profile_and_preserves_backup_on_save() {
         let directory = TestDirectory::new("corrupt");
         let path = directory.settings();

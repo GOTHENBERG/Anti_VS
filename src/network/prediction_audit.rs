@@ -45,7 +45,7 @@ fn capture(profile: &str, loss: u32, burst: bool, seed: u64) {
     let mut world = World::seeded(12, true);
     // Populate the interest set without hostile contact during the movement probes.
     let mut rng = fastrand::Rng::with_seed(12);
-    let center = world.bosses[0].boss_pos;
+    let center = world.bosses.boss_pos[0];
     for i in 0..240 {
         let pos = center + Vec2::new(rng.f32() * 700. + 800., rng.f32() * 1400. - 700.);
         world.gems.push(SoulGemEntity {
@@ -93,7 +93,7 @@ fn capture(profile: &str, loss: u32, burst: bool, seed: u64) {
             host.begin_match();
             world.simulation_tick = 0;
             world.game_time = 0.;
-            world.boss_by_id_mut(SLOT).unwrap().boss_pos += Vec2::new(60., 40.);
+            *world.boss_by_id_mut(SLOT).unwrap().boss_pos += Vec2::new(60., 40.);
         }
         let SessionMode::Host(server) = &mut host.mode else {
             unreachable!()
@@ -123,7 +123,7 @@ fn capture(profile: &str, loss: u32, burst: bool, seed: u64) {
             20_000 => {
                 let boss = world.boss_by_id_mut(SLOT).unwrap();
                 boss.boss_health.current = boss.boss_health.max * 0.35;
-                boss.boss_invulnerable_timer = 0.8;
+                *boss.boss_invulnerable_timer = 0.8;
             }
             21_000 => {
                 world
@@ -134,8 +134,8 @@ fn capture(profile: &str, loss: u32, burst: bool, seed: u64) {
             }
             41_000 => {
                 // Keep the co-op tether slack while the guest walks into the wall.
-                world.bosses[0].boss_pos = Vec2::new(200., 300.);
-                world.boss_by_id_mut(SLOT).unwrap().boss_pos = Vec2::new(42., 300.);
+                world.bosses.boss_pos[0] = Vec2::new(200., 300.);
+                *world.boss_by_id_mut(SLOT).unwrap().boss_pos = Vec2::new(42., 300.);
             }
             _ => {}
         }
@@ -164,7 +164,7 @@ fn capture(profile: &str, loss: u32, burst: bool, seed: u64) {
         let sample = if update == GuestUpdate::Unchanged {
             None
         } else {
-            let b = &view.bosses[0];
+            let b = view.bosses.row(0);
             assert_eq!(b.id, SLOT);
             if (21_300..23_000).contains(&ms) {
                 let host_speed = world

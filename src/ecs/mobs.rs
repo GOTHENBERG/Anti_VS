@@ -4,7 +4,7 @@ use rayon::prelude::*;
 
 use super::components::combat::{Health, Resistances, StatusEffects};
 use super::world::MobEntity;
-
+#[cfg(feature = "architecture-audit")] #[path = "mob_schema_audit.rs"] mod mob_schema_audit;
 // Keep structural operations on every column in the same order.
 macro_rules! columns {
     ($visibility:vis struct $table:ident { $($field:ident: $component:ty),+ $(,)? }) => {
@@ -12,7 +12,7 @@ macro_rules! columns {
         $visibility struct $table {
             $($field: Vec<$component>,)+
         }
-
+        #[cfg(feature = "architecture-audit")] mob_schema_audit::declare_shape!($table; $($field: $component),+);
         impl $table {
             fn reserve_columns(&mut self, additional: usize) {
                 $(self.$field.reserve(additional);)+
@@ -152,6 +152,15 @@ impl VisibleMobs {
         &self.tier
     }
 
+    #[cfg(feature = "sensor-ablation")]
+    pub(crate) fn hero_flags(&self) -> &[bool] {
+        &self.is_hero
+    }
+
+    pub(crate) fn elite_flags(&self) -> &[bool] {
+        &self.is_elite
+    }
+
     pub fn any_live_hero(&self) -> bool {
         self.is_hero
             .iter()
@@ -263,6 +272,22 @@ pub struct MobMut<'a> {
     pub last_hit_boss_id: &'a mut Option<u8>,
 }
 
+/// Column view for a geometric hazard that reads position/radius and changes HP only.
+pub(super) struct MobHealthGeometry<'a> {
+    pub positions: &'a [Vec2],
+    pub radii: &'a [f32],
+    pub health: &'a mut [Health],
+}
+
+/// Ranged attack inputs in slot order; only the attack timer is writable.
+pub(super) struct MobAttackColumns<'a> {
+    pub tiers: &'a [u8],
+    pub health: &'a [Health],
+    pub timers: &'a mut [f32],
+    pub positions: &'a [Vec2],
+    pub targets: &'a [Option<u8>],
+}
+
 impl MobTable {
     pub fn with_capacity(capacity: usize) -> Self {
         let mut table = Self::default();
@@ -346,9 +371,26 @@ impl MobTable {
     /// Visitors see the old slot order. A dead row is consumed before that slot
     /// can be reused. The live prefix preserves the relative order of survivors.
     pub fn retain(&mut self, mut keep: impl FnMut(MobRef<'_>) -> bool) {
+        self.retain_slots(|mobs, slot| keep(mobs.row(slot)));
+    }
+
+    /// Retire dead rows in their original order. Live rows only read health;
+    /// the callback gets a full row just for drops and defeated effects.
+    pub(crate) fn remove_dead_with(&mut self, mut defeated: impl FnMut(MobRef<'_>)) {
+        self.retain_slots(|mobs, slot| {
+            if mobs.visible.health[slot].is_alive() {
+                true
+            } else {
+                defeated(mobs.row(slot));
+                false
+            }
+        });
+    }
+
+    fn retain_slots(&mut self, mut keep: impl FnMut(&Self, usize) -> bool) {
         let mut write = 0;
         for read in 0..self.len() {
-            if keep(self.row(read)) {
+            if keep(self, read) {
                 if write != read {
                     self.swap(write, read);
                 }
@@ -385,6 +427,24 @@ impl MobTable {
     pub(crate) fn has_hero_skills(&self, slot: usize) -> bool {
         self.visible.is_hero[slot]
             || (self.visible.tier[slot] == 17 && self.simulation.owner_hero_id[slot].is_some())
+    }
+
+    pub(super) fn health_geometry(&mut self) -> MobHealthGeometry<'_> {
+        MobHealthGeometry {
+            positions: &self.visible.pos,
+            radii: &self.visible.radius,
+            health: &mut self.visible.health,
+        }
+    }
+
+    pub(super) fn attack_columns(&mut self) -> MobAttackColumns<'_> {
+        MobAttackColumns {
+            tiers: &self.visible.tier,
+            health: &self.visible.health,
+            timers: &mut self.simulation.attack_timer,
+            positions: &self.visible.pos,
+            targets: &self.visible.target_boss_id,
+        }
     }
 
     pub fn resolve(&self, index: usize, id: usize) -> Option<usize> {
@@ -558,6 +618,8 @@ impl FromIterator<MobEntity> for MobTable {
 
 /// The columns borrowed for the independent motion update of one slot.
 pub(super) struct MotionRow<'a> {
+    pub tier: u8,
+    pub echo: bool,
     pub pos: &'a mut Vec2,
     pub vel: &'a mut Vec2,
     pub health: &'a mut Health,
@@ -578,7 +640,10 @@ impl MobTable {
         parallel: bool,
         update: impl Fn(usize, MotionRow<'_>) + Sync,
     ) {
-        let row = |slot,
+        let tiers = &self.visible.tier;
+        let heroes = &self.visible.is_hero;
+        let owners = &self.simulation.owner_hero_id;
+        let row = |slot: usize,
                    (
             pos,
             vel,
@@ -609,6 +674,8 @@ impl MobTable {
             update(
                 slot,
                 MotionRow {
+                    tier: tiers[slot],
+                    echo: tiers[slot] == 17 && !heroes[slot] && owners[slot].is_some(),
                     pos,
                     vel,
                     health,

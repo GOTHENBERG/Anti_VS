@@ -3,6 +3,9 @@ use serde::{Deserialize, Serialize};
 use crate::render::font::GameFonts;
 
 mod config;
+mod packs;
+mod theatre;
+use crate::render::textures::GameTextures;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GameRole {
@@ -63,6 +66,8 @@ pub enum PlayerControl {
 pub struct PlayerSettings {
     pub nickname: String,
     pub skin: u8,
+    /// Zero follows the newest available mob artwork; positive versions are pinned.
+    pub mob_pack: u8,
     pub control_scheme: BossControlScheme,
     pub move_up: String,
     pub move_down: String,
@@ -77,6 +82,7 @@ impl Default for PlayerSettings {
         Self {
             nickname: "Игрок".to_string(),
             skin: 0,
+            mob_pack: 0,
             control_scheme: BossControlScheme::DirectKeyboard,
             move_up: "W".to_string(),
             move_down: "S".to_string(),
@@ -206,27 +212,36 @@ impl MainMenu {
         self.notice = Some(notice);
     }
 
-    pub fn draw(&mut self, fonts: &GameFonts) -> Option<MenuAction> {
+    /// A committed navigation action, not hover, free typing or an empty click.
+    pub(crate) fn draw_with_audio(
+        &mut self, fonts: &GameFonts, textures: &mut GameTextures, audio: &crate::audio::AudioManager,
+    ) -> Option<MenuAction> {
+        let selection = |m: &Self| (
+            m.show_controls, m.show_multiplayer, m.rebinding, m.connection_mode,
+            m.iroh_host_role, m.settings.skin, m.settings.mob_pack, m.settings.control_scheme,
+        );
+        let before = selection(self);
+        let action = self.draw(fonts, textures);
+        if action.is_some() || selection(self) != before {
+            audio.handle_event(crate::audio::AudioEvent::UiClick);
+        }
+        action
+    }
+
+    pub fn draw(&mut self, fonts: &GameFonts, textures: &mut GameTextures) -> Option<MenuAction> {
         if self.show_multiplayer {
-            let action = self.draw_multiplayer(fonts);
+            let action = self.draw_multiplayer(fonts, textures);
             self.draw_settings_notice(fonts);
             return action;
         }
         let w = screen_width();
         let h = screen_height();
         let (mx, my) = mouse_position();
-        clear_background(Color::new(0.035, 0.035, 0.065, 1.0));
-        draw_circle(w * 0.5, h * 0.39, 250.0, Color::new(0.24, 0.06, 0.12, 0.16));
-        draw_circle_lines(w * 0.5, h * 0.39, 250.0, 2.0, Color::new(0.75, 0.25, 0.20, 0.35));
-        draw_circle_lines(w * 0.5, h * 0.39, 220.0, 1.0, Color::new(0.75, 0.55, 0.24, 0.22));
-
         let panel_w = 650.0f32.min(w - 40.0);
         let panel_h = 650.0f32.min(h - 36.0);
         let x = (w - panel_w) * 0.5;
         let y = (h - panel_h) * 0.5;
-        draw_rectangle(x, y, panel_w, panel_h, Color::new(0.055, 0.06, 0.095, 0.97));
-        draw_rectangle_lines(x, y, panel_w, panel_h, 2.0, Color::new(0.72, 0.45, 0.18, 0.9));
-        draw_rectangle(x, y, panel_w, 8.0, Color::new(0.78, 0.17, 0.16, 0.9));
+        theatre::backdrop(Rect::new(x, y, panel_w, panel_h), textures, self.settings.skin);
 
         let title = "REVERSE SURVIVOR";
         let title_w = fonts.measure_heading(title, 34.0).width;
@@ -302,6 +317,11 @@ impl MainMenu {
         }
 
         let mut button_y = controls_rect.y + 56.0;
+        if !self.show_controls {
+            let height = if panel_h >= 570.0 { 66.0 } else { 40.0 };
+            self.draw_mob_packs(fonts, textures, Rect::new(x + 42.0, button_y, panel_w - 84.0, height));
+            button_y += height + 16.0;
+        }
         if self.show_controls {
             let mode_rect = Rect::new(x + 42.0, button_y, panel_w - 84.0, 32.0);
             let mode_text = format!("РЕЖИМ: {}  ⟲", self.settings.control_scheme.name_ru());
@@ -367,9 +387,9 @@ impl MainMenu {
         let director_rect = Rect::new(x + 42.0, button_y, panel_w - 84.0, 54.0);
         let boss_rect = Rect::new(x + 42.0, button_y + 65.0, panel_w - 84.0, 54.0);
         let multiplayer_rect = Rect::new(x + 42.0, button_y + 130.0, panel_w - 84.0, 48.0);
-        draw_menu_button(director_rect, "ИГРАТЬ ЗА ДИРЕКТОРА  ·  ПРОТИВ БОССА ИИ", contains(director_rect, mx, my), fonts);
-        draw_menu_button(boss_rect, "ИГРАТЬ ЗА БОССА  ·  ПРОТИВ ДИРЕКТОРА ИИ", contains(boss_rect, mx, my), fonts);
-        draw_menu_button(multiplayer_rect, "СЕТЕВАЯ ИГРА  ·  СОЗДАТЬ / ПОДКЛЮЧИТЬСЯ", contains(multiplayer_rect, mx, my), fonts);
+        theatre::choice(director_rect, theatre::Seal::Eye, "ИГРАТЬ ЗА ДИРЕКТОРА  ·  ПРОТИВ БОССА ИИ", contains(director_rect, mx, my), fonts);
+        theatre::choice(boss_rect, theatre::Seal::Sun, "ИГРАТЬ ЗА БОССА  ·  ПРОТИВ ДИРЕКТОРА ИИ", contains(boss_rect, mx, my), fonts);
+        theatre::choice(multiplayer_rect, theatre::Seal::Link, "СЕТЕВАЯ ИГРА  ·  СОЗДАТЬ / ПОДКЛЮЧИТЬСЯ", contains(multiplayer_rect, mx, my), fonts);
         if !self.show_controls && self.settings_notice.is_none() {
             fonts.draw_text("Директор и босс используют сохранённые обученные модели.", x + 44.0, y + panel_h - 14.0, 10.5, Color::new(0.62, 0.64, 0.72, 0.9));
         }
@@ -397,20 +417,16 @@ impl MainMenu {
     }
 
 
-    fn draw_multiplayer(&mut self, fonts: &GameFonts) -> Option<MenuAction> {
+    fn draw_multiplayer(&mut self, fonts: &GameFonts, textures: &GameTextures) -> Option<MenuAction> {
         let w = screen_width();
         let h = screen_height();
         let (mx, my) = mouse_position();
         let clicked = |rect| is_mouse_button_pressed(MouseButton::Left) && contains(rect, mx, my);
-        clear_background(Color::new(0.035, 0.035, 0.065, 1.0));
-
         let panel_w = 650.0f32.min(w - 40.0);
         let panel_h = 600.0f32.min(h - 36.0);
         let x = (w - panel_w) * 0.5;
         let y = (h - panel_h) * 0.5;
-        draw_rectangle(x, y, panel_w, panel_h, Color::new(0.055, 0.06, 0.095, 0.97));
-        draw_rectangle_lines(x, y, panel_w, panel_h, 2.0, Color::new(0.72, 0.45, 0.18, 0.9));
-        draw_rectangle(x, y, panel_w, 8.0, Color::new(0.78, 0.17, 0.16, 0.9));
+        theatre::backdrop(Rect::new(x, y, panel_w, panel_h), textures, self.settings.skin);
 
         let title = "СЕТЕВАЯ ИГРА";
         let title_w = fonts.measure_heading(title, 29.0).width;

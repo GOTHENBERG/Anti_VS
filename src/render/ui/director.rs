@@ -2,6 +2,9 @@ use super::*;
 use super::data::{DisplayText, HudClock, rounded_key};
 use crate::ecs::components::inventory::{MAX_PASSIVE_SLOTS, MAX_WEAPON_SLOTS};
 
+#[cfg(feature = "qa-panel")]
+#[path = "../../qa/hud.rs"]
+mod qa;
 mod cards;
 mod world_hover;
 
@@ -10,6 +13,9 @@ use world_hover::WorldHover;
 
 #[derive(Default)]
 pub(crate) struct DirectorHudCache {
+    #[cfg(feature = "qa-panel")]
+    qa: Option<qa::HudInput>,
+    pub(super) vitals: super::vitals::Vitals,
     clock: HudClock,
     track_tooltip: String,
     health: DisplayText<(u32, u64, u64, u64, Option<u64>)>,
@@ -46,24 +52,18 @@ pub(super) fn draw_director_hud(
     let screen_w = viewport.size.x;
     let screen_h = viewport.size.y;
     let (mx, my) = viewport.mouse();
+    // Only offline QA embeds this same HUD inside a smaller playfield.
+    #[cfg(feature = "qa-panel")]
+    let (mx, my) = cache.qa.map_or((mx, my), |q| q.mouse.into());
+    #[cfg(feature = "qa-panel")]
+    let input = cache.qa;
+    #[cfg(feature = "qa-panel")]
+    let is_mouse_button_pressed = |button| input.map_or_else(
+        || macroquad::prelude::is_mouse_button_pressed(button),
+        |q| if button == MouseButton::Left { q.left } else { q.right },
+    );
     let mut hovered_tooltip: Option<HoverTooltip> = None;
     let mut interaction = UiInteraction::default();
-
-    // Всплывающий текст урона и меток в координатах экрана
-    for text in frame.effects.floating_texts {
-        let alpha = (text.lifetime / 0.8).clamp(0.0, 1.0);
-        let mut color = text.color;
-        color.a = alpha;
-        let font_size = 16.0 * text.scale / viewport.scale;
-
-        let sx = (text.pos.x - cam_pos.x) * cam_zoom / viewport.scale + screen_w / 2.0;
-        let sy = (text.pos.y - cam_pos.y) * cam_zoom / viewport.scale + screen_h / 2.0;
-
-        if sx >= -100.0 && sx <= screen_w + 100.0 && sy >= -50.0 && sy <= screen_h + 50.0 {
-            let tw = fonts.measure_heading(&text.text, font_size).width;
-            fonts.draw_heading(&text.text, sx - tw / 2.0, sy, font_size, color);
-        }
-    }
 
     // 1. Верхний цифровой таймер обратного отсчета (справа сверху)
     let timer_box_w = 165.0;
@@ -71,8 +71,8 @@ pub(super) fn draw_director_hud(
     let timer_box_x = screen_w - timer_box_w - 20.0;
     let timer_box_y = 14.0;
 
-    draw_rectangle(timer_box_x, timer_box_y, timer_box_w, timer_box_h, Color::new(0.06, 0.07, 0.11, 0.95));
-    draw_rectangle_lines(timer_box_x, timer_box_y, timer_box_w, timer_box_h, 1.8, Color::new(0.4, 0.45, 0.55, 0.9));
+    draw_rectangle(timer_box_x, timer_box_y, timer_box_w, timer_box_h, Color::from_rgba(15, 19, 35, 248));
+    draw_rectangle_lines(timer_box_x, timer_box_y, timer_box_w, timer_box_h, 1.8, Color::from_rgba(181, 133, 86, 230));
 
     fonts.draw_text("ОСТАЛОСЬ ВРЕМЕНИ", timer_box_x + 12.0, timer_box_y + 14.0, 10.0, Color::new(0.8, 0.75, 0.5, 0.9));
     let timer_text = cache.clock.remaining(clock);
@@ -83,25 +83,27 @@ pub(super) fn draw_director_hud(
     let pause_btn_h = 28.0;
     let pause_btn_x = timer_box_x;
     let pause_btn_y = timer_box_y + timer_box_h + 6.0;
-    let pause_hover = mx >= pause_btn_x && mx <= pause_btn_x + pause_btn_w && my >= pause_btn_y && my <= pause_btn_y + pause_btn_h;
-    if pause_hover {
-        interaction.is_mouse_over_ui = true;
-    }
-    draw_rectangle(pause_btn_x, pause_btn_y, pause_btn_w, pause_btn_h, if pause_hover { Color::new(0.32, 0.22, 0.12, 1.0) } else { Color::new(0.12, 0.11, 0.10, 0.95) });
-    draw_rectangle_lines(pause_btn_x, pause_btn_y, pause_btn_w, pause_btn_h, 1.5, if pause_hover { GOLD } else { GRAY });
-    let p_label = "Пауза [Esc]";
-    let pw = fonts.measure_heading(p_label, 12.0).width;
-    fonts.draw_heading(p_label, pause_btn_x + (pause_btn_w - pw) / 2.0, pause_btn_y + 18.0, 12.0, if pause_hover { GOLD } else { WHITE });
+    if !cfg!(feature = "qa-panel") {
+        let pause_hover = mx >= pause_btn_x && mx <= pause_btn_x + pause_btn_w && my >= pause_btn_y && my <= pause_btn_y + pause_btn_h;
+        if pause_hover {
+            interaction.is_mouse_over_ui = true;
+        }
+        draw_rectangle(pause_btn_x, pause_btn_y, pause_btn_w, pause_btn_h, if pause_hover { Color::new(0.32, 0.22, 0.12, 1.0) } else { Color::new(0.12, 0.11, 0.10, 0.95) });
+        draw_rectangle_lines(pause_btn_x, pause_btn_y, pause_btn_w, pause_btn_h, 1.5, if pause_hover { GOLD } else { GRAY });
+        let p_label = "Пауза [Esc]";
+        let pw = fonts.measure_heading(p_label, 12.0).width;
+        fonts.draw_heading(p_label, pause_btn_x + (pause_btn_w - pw) / 2.0, pause_btn_y + 18.0, 12.0, if pause_hover { GOLD } else { WHITE });
 
-    if is_mouse_button_pressed(MouseButton::Left) && pause_hover {
-        interaction.clicked_pause = true;
+        if is_mouse_button_pressed(MouseButton::Left) && pause_hover {
+            interaction.clicked_pause = true;
+        }
     }
 
     // 1.2 Кнопка переключения звука [M] под кнопкой паузы
     let sound_btn_w = timer_box_w;
     let sound_btn_h = 24.0;
     let sound_btn_x = timer_box_x;
-    let sound_btn_y = pause_btn_y + pause_btn_h + 5.0;
+    let sound_btn_y = if cfg!(feature = "qa-panel") { pause_btn_y } else { pause_btn_y + pause_btn_h + 5.0 };
     let sound_hover = mx >= sound_btn_x && mx <= sound_btn_x + sound_btn_w && my >= sound_btn_y && my <= sound_btn_y + sound_btn_h;
     if sound_hover {
         interaction.is_mouse_over_ui = true;
@@ -117,46 +119,48 @@ pub(super) fn draw_director_hud(
     }
 
     // 1.3 Кнопка переключения трека [N] под кнопкой звука
-    let track_btn_w = timer_box_w;
-    let track_btn_h = 24.0;
-    let track_btn_x = timer_box_x;
-    let track_btn_y = sound_btn_y + sound_btn_h + 5.0;
-    let track_hover = mx >= track_btn_x && mx <= track_btn_x + track_btn_w && my >= track_btn_y && my <= track_btn_y + track_btn_h;
-    if track_hover {
-        interaction.is_mouse_over_ui = true;
-    }
-    draw_rectangle(track_btn_x, track_btn_y, track_btn_w, track_btn_h, if track_hover { Color::new(0.20, 0.25, 0.38, 1.0) } else { Color::new(0.10, 0.11, 0.15, 0.95) });
-    draw_rectangle_lines(track_btn_x, track_btn_y, track_btn_w, track_btn_h, 1.2, if track_hover { SKYBLUE } else { DARKGRAY });
-    let t_label = "Трек [N]";
-    let tw = fonts.measure_heading(t_label, 11.0).width;
-    let t_col = if track_hover { GOLD } else { SKYBLUE };
-    let t_start_x = track_btn_x + (track_btn_w - (tw + 12.0)) / 2.0;
-    fonts.draw_heading(t_label, t_start_x, track_btn_y + 16.0, 11.0, t_col);
-    // Процедурные стрелки вперед [►►] вместо символа '>'
-    let ar_x = t_start_x + tw + 4.0;
-    let ar_y = track_btn_y + track_btn_h / 2.0;
-    draw_triangle(Vec2::new(ar_x + 4.0, ar_y), Vec2::new(ar_x, ar_y - 3.5), Vec2::new(ar_x, ar_y + 3.5), t_col);
-    draw_triangle(Vec2::new(ar_x + 8.0, ar_y), Vec2::new(ar_x + 4.0, ar_y - 3.5), Vec2::new(ar_x + 4.0, ar_y + 3.5), t_col);
-
-    if is_mouse_button_pressed(MouseButton::Left) && track_hover {
-        interaction.clicked_next_track = true;
-    }
-
-    // Всплывающая подсказка с названием текущего трека при наведении курсора
-    if track_hover {
-        const PREFIX: &str = "Сейчас играет: ";
-        if cache.track_tooltip.strip_prefix(PREFIX) != Some(current_track) {
-            cache.track_tooltip.clear();
-            cache.track_tooltip.push_str(PREFIX);
-            cache.track_tooltip.push_str(current_track);
+    if !cfg!(feature = "qa-panel") {
+        let track_btn_w = timer_box_w;
+        let track_btn_h = 24.0;
+        let track_btn_x = timer_box_x;
+        let track_btn_y = sound_btn_y + sound_btn_h + 5.0;
+        let track_hover = mx >= track_btn_x && mx <= track_btn_x + track_btn_w && my >= track_btn_y && my <= track_btn_y + track_btn_h;
+        if track_hover {
+            interaction.is_mouse_over_ui = true;
         }
-        let tt_txt = &cache.track_tooltip;
-        let tt_w = fonts.measure_text(tt_txt, 11.0).width + 16.0;
-        let tt_x = (track_btn_x - tt_w - 6.0).max(10.0);
-        let tt_y = track_btn_y;
-        draw_rectangle(tt_x, tt_y, tt_w, 24.0, Color::new(0.06, 0.08, 0.14, 0.96));
-        draw_rectangle_lines(tt_x, tt_y, tt_w, 24.0, 1.0, GOLD);
-        fonts.draw_text(tt_txt, tt_x + 8.0, tt_y + 16.0, 11.0, WHITE);
+        draw_rectangle(track_btn_x, track_btn_y, track_btn_w, track_btn_h, if track_hover { Color::new(0.20, 0.25, 0.38, 1.0) } else { Color::new(0.10, 0.11, 0.15, 0.95) });
+        draw_rectangle_lines(track_btn_x, track_btn_y, track_btn_w, track_btn_h, 1.2, if track_hover { SKYBLUE } else { DARKGRAY });
+        let t_label = "Трек [N]";
+        let tw = fonts.measure_heading(t_label, 11.0).width;
+        let t_col = if track_hover { GOLD } else { SKYBLUE };
+        let t_start_x = track_btn_x + (track_btn_w - (tw + 12.0)) / 2.0;
+        fonts.draw_heading(t_label, t_start_x, track_btn_y + 16.0, 11.0, t_col);
+        // Процедурные стрелки вперед [►►] вместо символа '>'
+        let ar_x = t_start_x + tw + 4.0;
+        let ar_y = track_btn_y + track_btn_h / 2.0;
+        draw_triangle(Vec2::new(ar_x + 4.0, ar_y), Vec2::new(ar_x, ar_y - 3.5), Vec2::new(ar_x, ar_y + 3.5), t_col);
+        draw_triangle(Vec2::new(ar_x + 8.0, ar_y), Vec2::new(ar_x + 4.0, ar_y - 3.5), Vec2::new(ar_x + 4.0, ar_y + 3.5), t_col);
+
+        if is_mouse_button_pressed(MouseButton::Left) && track_hover {
+            interaction.clicked_next_track = true;
+        }
+
+        // Всплывающая подсказка с названием текущего трека при наведении курсора
+        if track_hover {
+            const PREFIX: &str = "Сейчас играет: ";
+            if cache.track_tooltip.strip_prefix(PREFIX) != Some(current_track) {
+                cache.track_tooltip.clear();
+                cache.track_tooltip.push_str(PREFIX);
+                cache.track_tooltip.push_str(current_track);
+            }
+            let tt_txt = &cache.track_tooltip;
+            let tt_w = fonts.measure_text(tt_txt, 11.0).width + 16.0;
+            let tt_x = (track_btn_x - tt_w - 6.0).max(10.0);
+            let tt_y = track_btn_y;
+            draw_rectangle(tt_x, tt_y, tt_w, 24.0, Color::new(0.06, 0.08, 0.14, 0.96));
+            draw_rectangle_lines(tt_x, tt_y, tt_w, 24.0, 1.0, GOLD);
+            fonts.draw_text(tt_txt, tt_x + 8.0, tt_y + 16.0, 11.0, WHITE);
+        }
     }
 
     // 2. Полоска здоровья Босса и Опыт (сверху по центру)
@@ -165,20 +169,15 @@ pub(super) fn draw_director_hud(
     let bar_x = (screen_w - bar_w) / 2.0;
     let bar_y = 14.0;
 
-    let hp_ratio = (world.bosses[0].boss_health.current / world.bosses[0].boss_health.max).clamp(0.0, 1.0);
-    let hp_bar_color = if world.bosses[0].boss_poison_timer > 0.0 {
-        Color::new(0.68, 0.15, 0.75, 1.0) // Фиолетово-токсичный цвет при отравлении
-    } else {
-        Color::new(0.88, 0.18, 0.22, 1.0)
-    };
-    draw_rectangle(bar_x, bar_y, bar_w, bar_h, Color::new(0.10, 0.10, 0.15, 0.96));
-    draw_rectangle(bar_x, bar_y, bar_w * hp_ratio, bar_h, hp_bar_color);
-    draw_rectangle_lines(bar_x, bar_y, bar_w, bar_h, 2.0, Color::new(0.9, 0.8, 0.5, 1.0));
-
-    let boss = &world.bosses[0];
+    let boss = world.bosses.row(0);
     let level = boss.boss_inventory.level;
     let hp = boss.boss_health.current;
     let max_hp = boss.boss_health.max;
+    cache.vitals.draw(Rect::new(bar_x, bar_y, bar_w, bar_h), boss.id, hp, max_hp, clock.time_remaining_secs());
+    // Keep the poison status independent from the current health threshold.
+    if boss.boss_poison_timer > 0. {
+        draw_rectangle(bar_x + 2., bar_y + 2., bar_w - 4., 2., Color::from_hex(0xc983ff));
+    }
     let armor = boss.boss_resistances.flat_armor;
     let poison_dps = boss.boss_poison_dps;
     let poison_key = (boss.boss_poison_timer > 0.0).then(|| rounded_key(poison_dps, 1.0));
@@ -191,11 +190,15 @@ pub(super) fn draw_director_hud(
         (level, rounded_key(hp, 1.0), rounded_key(max_hp, 1.0), rounded_key(armor, 10.0), poison_key),
         format_args!("ВЕРХОВНЫЙ ПАЛАДИН (Ур. {level}) | {hp:.0} / {max_hp:.0} HP | Броня: {armor:.1}{poison_tag}"),
     );
-    let hp_text_w = fonts.measure_heading(hp_text, 13.5).width;
-    fonts.draw_heading(hp_text, (screen_w - hp_text_w) / 2.0, bar_y + 16.0, 13.5, WHITE);
+    let hp_size = 13.5 * ((bar_w - 12.) / fonts.measure_heading(hp_text, 13.5).width.max(1.)).min(1.);
+    let left = (screen_w - fonts.measure_heading(hp_text, hp_size).width) / 2.;
+    for (dx, dy) in [(0., -1.), (-1., 0.), (1., 0.), (0., 1.)] {
+        fonts.draw_heading(hp_text, left + dx, bar_y + 16. + dy, hp_size, Color::from_hex(0x171322));
+    }
+    fonts.draw_heading(hp_text, left, bar_y + 16., hp_size, WHITE);
 
     // Полоска опыта босса
-    let xp_ratio = (world.bosses[0].boss_inventory.current_xp / world.bosses[0].boss_inventory.xp_to_next_level).clamp(0.0, 1.0);
+    let xp_ratio = (world.bosses.boss_inventory[0].current_xp / world.bosses.boss_inventory[0].xp_to_next_level).clamp(0.0, 1.0);
     draw_rectangle(bar_x, bar_y + bar_h + 3.0, bar_w, 4.0, Color::new(0.12, 0.12, 0.20, 0.9));
     draw_rectangle(bar_x, bar_y + bar_h + 3.0, bar_w * xp_ratio, 4.0, SKYBLUE);
 
@@ -222,7 +225,7 @@ pub(super) fn draw_director_hud(
 
         draw_rectangle(sx, wep_slots_y, slot_size, slot_size, Color::new(0.04, 0.05, 0.08, 0.95));
 
-        if let Some(w) = world.bosses[0].boss_inventory.weapons.get(i) {
+        if let Some(w) = world.bosses.boss_inventory[0].weapons.get(i) {
             let (border_col, bg_col) = if w.is_evolved {
                 (GOLD, Color::new(0.40, 0.22, 0.05, 0.9))
             } else {
@@ -315,7 +318,7 @@ pub(super) fn draw_director_hud(
 
         draw_rectangle(sx, sy, p_slot_s, p_slot_s, Color::new(0.05, 0.04, 0.08, 0.95));
 
-        if let Some(p) = world.bosses[0].boss_inventory.passives.get(i) {
+        if let Some(p) = world.bosses.boss_inventory[0].passives.get(i) {
             draw_rectangle(sx + 1.0, sy + 1.0, p_slot_s - 2.0, p_slot_s - 2.0, Color::new(0.26, 0.10, 0.34, 0.9));
             draw_rectangle_lines(sx, sy, p_slot_s, p_slot_s, 1.5, Color::new(0.75, 0.40, 0.90, 0.95));
 
@@ -364,8 +367,8 @@ pub(super) fn draw_director_hud(
     }
 
     // 4. Баннер Level-Up / Эволюции Босса
-    if world.bosses[0].boss_inventory.perk_announcement_timer > 0.0 {
-        if let Some(ref perk_text) = world.bosses[0].boss_inventory.last_chosen_perk {
+    if world.bosses.boss_inventory[0].perk_announcement_timer > 0.0 {
+        if let Some(ref perk_text) = world.bosses.boss_inventory[0].last_chosen_perk {
             let banner_w = 480.0;
             let banner_h = 34.0;
             let bx = (screen_w - banner_w) / 2.0;
@@ -380,15 +383,16 @@ pub(super) fn draw_director_hud(
     }
 
     // 4.1. Предупреждающий баннер активного Инфернального Разлома (Обелиска)
-    let active_obelisk = world.structures.iter().find(|s| s.structure_type == crate::content::structures::STRUCTURE_OBELISK && s.is_active);
-    if let Some(obelisk) = active_obelisk {
+    let active_obelisk = first_active_obelisk_slot(world.structures);
+    if let Some(slot) = active_obelisk {
+        let pos = world.structures.pos[slot];
         let half_w = crate::core::MAP_WIDTH * 0.5;
         let half_h = crate::core::MAP_HEIGHT * 0.5;
-        let corner_name = if obelisk.pos.x < half_w && obelisk.pos.y < half_h {
+        let corner_name = if pos.x < half_w && pos.y < half_h {
             "Северо-Запад"
-        } else if obelisk.pos.x >= half_w && obelisk.pos.y < half_h {
+        } else if pos.x >= half_w && pos.y < half_h {
             "Северо-Восток"
-        } else if obelisk.pos.x < half_w && obelisk.pos.y >= half_h {
+        } else if pos.x < half_w && pos.y >= half_h {
             "Юго-Запад"
         } else {
             "Юго-Восток"
@@ -397,7 +401,7 @@ pub(super) fn draw_director_hud(
         let banner_w = 640.0;
         let banner_h = 32.0;
         let bx = (screen_w - banner_w) / 2.0;
-        let by = if world.bosses[0].boss_inventory.perk_announcement_timer > 0.0 {
+        let by = if world.bosses.boss_inventory[0].perk_announcement_timer > 0.0 {
             field_y + field_h + 46.0
         } else {
             field_y + field_h + 8.0
@@ -407,7 +411,7 @@ pub(super) fn draw_director_hud(
         let border_col = Color::new(1.0, 0.2 + 0.5 * pulse, 0.2, 0.95);
         draw_rectangle_lines(bx, by, banner_w, banner_h, 2.0, border_col);
 
-        let seconds = obelisk.state_timer.max(0.0);
+        let seconds = world.structures.state_timer[slot].max(0.0);
         let warn_text = cache.obelisk.get((corner_name, rounded_key(seconds, 1.0)),
             format_args!("⚡ ИНФЕРНАЛЬНЫЙ РАЗЛОМ [{corner_name}]! ДО ПРОРЫВА: {seconds:.0} СЕК"));
         let tw = fonts.measure_heading(warn_text, 14.0).width;
@@ -444,7 +448,10 @@ pub(super) fn draw_director_hud(
     }
 
     // Подсказка навигации под кнопкой кодекса (в 2 компактные строки)
-    if viewport.sidebar_offset() > 0.0 {
+    if cfg!(feature = "qa-panel") {
+        fonts.draw_text("ЛКМ: камера  /  T: к цели", 20., 62., 11.5, GOLD);
+        fonts.draw_text("Колесо: масштаб", 20., 78., 11.5, GOLD);
+    } else if viewport.sidebar_offset() > 0.0 {
         fonts.draw_text("Стрелки / ЛКМ: камера", 20.0, 62.0, 11.5, YELLOW);
         fonts.draw_text("Колесо: зум", 20.0, 78.0, 11.5, YELLOW);
         fonts.draw_text("Пробел: центр босса", 20.0, 94.0, 11.5, YELLOW);
@@ -455,7 +462,14 @@ pub(super) fn draw_director_hud(
 
     // 6. ТАКТИЧЕСКАЯ МИНИКАРТА (В левой нижней части экрана)
     if show_minimap {
+        #[cfg(feature = "qa-panel")]
+        let blocked = interaction.is_mouse_over_ui;
         draw_minimap(world, cam_pos, cam_zoom, fonts, &mut interaction, viewport, MinimapControl::Camera);
+        #[cfg(feature = "qa-panel")]
+        if let Some(q) = input {
+            // Minimap hover in the embedded viewport, not full-window coordinates.
+            interaction.is_mouse_over_ui = blocked || q.over_map;
+        }
     }
 
     // 7. СТИЛЬНАЯ ПАНЕЛЬ ОЧКОВ ДУШ И ДОХОДА В ОДНУ СТРОКУ (Справа внизу)
@@ -470,7 +484,7 @@ pub(super) fn draw_director_hud(
             hovered_tooltip = Some(HoverTooltip::SoulsPlaque(panel_x, panel_y));
         }
 
-        let altar_count = world.structures.iter().filter(|s| crate::content::structures::is_altar_structure_type(s.structure_type) && s.health.is_alive()).count();
+        let altar_count = count_live_structures(world.structures, crate::content::structures::is_altar_structure_type);
         let total_income = director.income_rate + (altar_count as f32 * 3.0);
 
         // Внешняя темная обсидиановая плашка со скошенными углами и золотым кантом
@@ -575,6 +589,10 @@ pub(super) fn draw_director_hud(
         if mx >= ww_x && mx <= ww_x + sw_w && my >= sw_y && my <= sw_y + sw_h {
             interaction.is_mouse_over_ui = true;
             hovered_tooltip = Some(HoverTooltip::WallWidget(ww_x, sw_y));
+            #[cfg(feature = "qa-panel")]
+            if let Some(q) = cache.qa.as_mut() && q.left && (on_wall_cd || !can_afford_wall) {
+                q.denied = Some(if on_wall_cd { "Стена на откате" } else { "Не хватает душ на стену" });
+            }
             if is_mouse_button_pressed(MouseButton::Left) && !on_wall_cd && can_afford_wall {
                 interaction.start_wall_placement = true;
             }
@@ -622,12 +640,14 @@ pub(super) fn draw_director_hud(
         } else {
             fonts.draw_text("10 Душ", w_cx, sw_y + 30.0, 10.0, GRAY);
         }
-        let live_walls = world.structures.iter().filter(|s| s.structure_type == crate::content::structures::STRUCTURE_WALL && s.health.is_alive()).count();
+        let live_walls = count_live_structures(world.structures, |kind| kind == crate::content::structures::STRUCTURE_WALL);
         let w_cnt = cache.walls.get(live_walls, format_args!("Жизнь: {live_walls} шт"));
         fonts.draw_text(w_cnt, w_cx, sw_y + 46.0, 9.5, LIGHTGRAY);
 
         // 8. ПАНЕЛЬ ГРЕЙДОВ МОБОВ ДИРЕКТОРА [Z, X, C] И ПЕРЕКЛЮЧЕНИЯ СТРАНИЦ [ОРДА / ЛЕГИОН]
         let is_shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
+        #[cfg(feature = "qa-panel")]
+        let is_shift = input.map_or(is_shift, |q| q.shift);
         let card_w = 78.0;
         let card_gap = 5.0;
         let total_cards_w = 8.0 * card_w + 7.0 * card_gap; // 659.0px
@@ -675,6 +695,10 @@ pub(super) fn draw_director_hud(
             fonts.draw_text(price, gx + 6.0, g_y + 24.0, 10.0, WHITE);
             fonts.draw_text(desc, gx + 6.0, g_y + 36.0, 9.5, SKYBLUE);
 
+            #[cfg(feature = "qa-panel")]
+            if let Some(q) = cache.qa.as_mut() && q.left && g_hover && !can_buy {
+                q.denied = Some(if is_max { "Достигнут максимум" } else { "Не хватает душ на улучшение" });
+            }
             if is_mouse_button_pressed(MouseButton::Left) && g_hover && can_buy {
                 if is_shift {
                     interaction.upgrade_grade_max = Some(i as u8);
@@ -733,6 +757,10 @@ pub(super) fn draw_director_hud(
         let hero_alive = director.mob_page == 2 && world.mobs.any_live_hero();
         let on_hero_cd = director.hero_cooldown > 0.0;
 
+        // The full hand owns presses, including gutters and empty slots.
+        if Rect::new(cards_start_x, cards_y, total_cards_w, card_h).contains(vec2(mx, my)) {
+            interaction.is_mouse_over_ui = true;
+        }
         let cards = page_cards(director.mob_page);
         for i in 0..SUMMON_KEYS.len() {
             let cx = cards_start_x + (i as f32) * (card_w + card_gap);
@@ -766,19 +794,19 @@ pub(super) fn draw_director_hud(
             let is_info_hover = mx >= info_btn_x && mx <= info_btn_x + info_btn_w && my >= info_btn_y && my <= info_btn_y + info_btn_h;
 
             let bg_color = if !is_unlocked {
-                Color::new(0.08, 0.08, 0.11, 0.95)
+                Color::from_rgba(21, 24, 45, 248)
             } else if can_afford {
-                if card_hover && !is_info_hover { Color::new(0.16, 0.38, 0.22, 0.98) } else { Color::new(0.11, 0.28, 0.16, 0.95) }
+                if card_hover && !is_info_hover { Color::from_rgba(30, 91, 90, 252) } else { Color::from_rgba(20, 63, 64, 248) }
             } else {
                 Color::new(0.18, 0.11, 0.13, 0.95)
             };
 
             let border_color = if !is_unlocked {
-                Color::new(0.30, 0.28, 0.35, 0.70)
+                Color::from_rgba(103, 84, 99, 222)
             } else if card_hover && !is_info_hover {
                 GOLD
             } else if can_afford {
-                GREEN
+                Color::from_hex(0x59e3bf)
             } else {
                 Color::new(0.8, 0.3, 0.3, 0.9)
             };
@@ -807,7 +835,7 @@ pub(super) fn draw_director_hud(
                     mob_tex,
                     px,
                     py,
-                    if is_unlocked { WHITE } else { Color::new(0.28, 0.28, 0.32, 0.50) },
+                    if is_unlocked { WHITE } else { Color::new(0.78, 0.75, 0.83, 0.83) },
                     DrawTextureParams {
                         dest_size: Some(Vec2::new(pw, ph)),
                         ..Default::default()
@@ -838,7 +866,7 @@ pub(super) fn draw_director_hud(
                 _ => "Герой",
             };
             let nw = fonts.measure_heading(short_name, 10.0).width;
-            fonts.draw_heading(short_name, cx + (card_w - nw) / 2.0, cy + 49.0, 10.0, if is_unlocked { WHITE } else { GRAY });
+            fonts.draw_heading(short_name, cx + (card_w - nw) / 2.0, cy + 49.0, 10.0, if is_unlocked { WHITE } else { Color::from_hex(0xbbb3c5) });
 
             let altar_cooldown = director.altar_cooldown_for_tier(tier);
             let altar_cost = card.altar_cost;
@@ -853,15 +881,15 @@ pub(super) fn draw_director_hud(
             if !is_unlocked {
                 // ЕДИНЫЙ БОЛЬШОЙ ЗАМОК НА ВСЮ КАРТОЧКУ (объединяет моба и алтарь, без дублирования)
                 let lock_panel = Rect::new(cx + 3.0, cy + 54.0, card_w - 6.0, card_h - 58.0);
-                draw_rectangle(lock_panel.x, lock_panel.y, lock_panel.w, lock_panel.h, Color::new(0.06, 0.05, 0.08, 0.88));
+                draw_rectangle(lock_panel.x, lock_panel.y, lock_panel.w, lock_panel.h, Color::from_rgba(11, 12, 27, 226));
                 draw_rectangle_lines(lock_panel.x, lock_panel.y, lock_panel.w, lock_panel.h, 1.0, Color::new(0.38, 0.20, 0.22, 0.70));
 
                 // Крупный навесной замок по центру
-                draw_pixel_lock_large(lock_panel.x + lock_panel.w / 2.0, lock_panel.y + 22.0, Color::new(0.90, 0.35, 0.35, 1.0));
+                draw_pixel_lock_large(lock_panel.x + lock_panel.w / 2.0, lock_panel.y + 22.0, Color::from_hex(0xdc6b69));
 
                 // Требуемое число душ
                 let nw = fonts.measure_heading(&card.unlock_label, 11.0).width;
-                fonts.draw_heading(&card.unlock_label, lock_panel.x + (lock_panel.w - nw) / 2.0, lock_panel.y + 46.0, 11.0, RED);
+                fonts.draw_heading(&card.unlock_label, lock_panel.x + (lock_panel.w - nw) / 2.0, lock_panel.y + 46.0, 11.0, Color::from_hex(0xff9084));
 
                 if tier > crate::content::structures::MAX_ALTAR_TIER {
                     continue;
@@ -872,7 +900,7 @@ pub(super) fn draw_director_hud(
                 let pill_x = lock_panel.x + (lock_panel.w - pill_w) / 2.0;
                 let pill_y = lock_panel.y + 60.0;
                 draw_rectangle(pill_x, pill_y, pill_w, pill_h, Color::new(0.08, 0.08, 0.10, 0.85));
-                draw_rectangle_lines(pill_x, pill_y, pill_w, pill_h, 1.0, Color::new(0.28, 0.28, 0.32, 0.50));
+                draw_rectangle_lines(pill_x, pill_y, pill_w, pill_h, 1.0, Color::new(0.78, 0.75, 0.83, 0.83));
                 if let Some(ref alt_tex) = textures.altar {
                     draw_texture_ex(
                         alt_tex,
@@ -1120,6 +1148,24 @@ pub(super) fn draw_director_hud(
                 }
             }
 
+            #[cfg(feature = "qa-panel")]
+            if let Some(q) = cache.qa.as_mut() && card_hover && (q.left || q.right) {
+                q.denied = if !is_unlocked {
+                    Some("Карта закрыта: нужен больший расход душ")
+                } else if is_info_hover {
+                    None
+                } else if tier < 17 && altar_button_hover {
+                    if !q.left { None }
+                    else if altar_cooldown > 0. { Some("Алтарь на откате") }
+                    else if !altar_affordable { Some("Не хватает душ на алтарь") }
+                    else { None }
+                } else if !can_afford { Some("Не хватает душ на отряд") }
+                else if tier < 17 { None }
+                else if on_hero_cd { Some("Герой на откате") }
+                else if any_obelisk_active { Some("Активен обелиск") }
+                else if hero_alive { Some("Герой уже в бою") }
+                else { None };
+            }
             // Клик по карте:
             // 1. Клик по кнопке [i] -> открывает подробное Досье
             if is_mouse_button_pressed(MouseButton::Left) && is_info_hover && is_unlocked {
@@ -1143,12 +1189,25 @@ pub(super) fn draw_director_hud(
         }
     }
 
+    #[cfg(feature = "qa-panel")]
+    if let Some(q) = input {
+        // Decorative regions and the empty hero slots are HUD, never the arena.
+        interaction.is_mouse_over_ui |= q.blocked
+            || Rect::new(bar_x, bar_y, bar_w, field_y + field_h - bar_y).contains(q.mouse)
+            || Rect::new(timer_box_x, timer_box_y, timer_box_w, sound_btn_y + sound_btn_h - timer_box_y).contains(q.mouse)
+            || Rect::new((screen_w - 659.) * 0.5, screen_h - 206., 659., 192.).contains(q.mouse)
+            || Rect::new(18., 12., 172., 70.).contains(q.mouse);
+    }
     // 11. Проверка наведения курсора на сущности игрового мира (Босс, Алтари, Мобы)
     if hovered_tooltip.is_none() && !interaction.is_mouse_over_ui {
         let (physical_mx, physical_my) = mouse_position();
         let world_mx = (physical_mx - screen_width() / 2.0) / cam_zoom + cam_pos.x;
         let world_my = (physical_my - screen_height() / 2.0) / cam_zoom + cam_pos.y;
         let world_mpos = Vec2::new(world_mx, world_my);
+        #[cfg(feature = "qa-panel")]
+        let world_mpos = input.map_or(world_mpos, |q| {
+            (q.mouse - viewport.size * 0.5) * viewport.scale / cam_zoom + cam_pos
+        });
 
         viewport.tooltip(|size, factor| {
             cache.world_hover.draw(frame, world_mpos, vec2(mx, my) * factor, size, fonts);

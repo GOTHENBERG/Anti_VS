@@ -47,7 +47,7 @@ impl Scenario {
         world.game_time = ticks_to_seconds(world.simulation_tick);
         world.boss_model = Some(boss_model.clone());
         if !self.late {
-            world.acid_pools = Vec::new();
+            world.acid_pools.clear();
             let mut early_altar = false;
             world.structures.retain(|structure| {
                 use crate::content::structures::{STRUCTURE_OBELISK, is_altar_structure_type};
@@ -61,12 +61,12 @@ impl Scenario {
                 }
             });
             for boss in world.bosses.iter_mut() {
-                boss.boss_inventory = BossInventory::new();
+                *boss.boss_inventory = BossInventory::new();
             }
         }
         for boss in world.bosses.iter_mut() {
             // An artificial 20k mob wave can otherwise terminate the sample mid-block.
-            boss.boss_health = crate::ecs::components::combat::Health::new(1_000_000.0);
+            *boss.boss_health = crate::ecs::components::combat::Health::new(1_000_000.0);
         }
         // Keep the zero-mob control exact while still advancing the entire tick.
         if self.mobs == 0 {
@@ -135,9 +135,9 @@ fn print_capacity(world: &World) {
         world.mobs.capacity(), world.projectiles.capacity(), world.gems.capacity(),
         world.structures.capacity(), world.acid_pools.capacity(), world.black_holes.capacity(),
         world.directors.capacity(),
-        world.mobs.capacity_bytes() + capacity_bytes(&world.projectiles) + capacity_bytes(&world.gems)
-            + capacity_bytes(&world.structures) + capacity_bytes(&world.acid_pools)
-            + capacity_bytes(&world.black_holes) + capacity_bytes(&world.directors));
+        world.mobs.capacity_bytes() + world.projectiles.capacity_bytes() + world.gems.capacity_bytes()
+            + world.structures.capacity_bytes() + world.acid_pools.capacity_bytes()
+            + world.black_holes.capacity_bytes() + world.directors.capacity_bytes());
 }
 
 fn print_allocations(samples: &[AllocationSample], phase: Option<Phase>, name: &str) {
@@ -244,8 +244,8 @@ fn measure_dispatch(
     let mut presentation = PresentationState::interactive();
     // Fix the mob count across measured ticks so the crossover refers to that
     // exact dispatch workload. The remaining interactive systems stay enabled.
-    for structure in &mut world.structures {
-        structure.spawn_timer = -3600.0;
+    for structure in world.structures.iter_mut() {
+        *structure.spawn_timer = -3600.0;
     }
     for slot in 0..world.mobs.len() {
         // The grid's synthetic tier 5 represents kamikaze contacts. Exclude

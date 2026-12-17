@@ -34,3 +34,6 @@ pub(crate) fn metric_action_kind(action: crate::protocol::commands::PlayerAction
         PlayerAction::SelectPerk { .. } => "perk",
     }
 }
+
+#[cfg(test)]
+mod n1_wire_contract;

@@ -17,6 +17,7 @@ mod audio;
 mod bench;
 mod balance_audit;
 mod network;
+mod camera_input;
 mod play_scene;
 use play_scene::PlayScene;
 mod replay;
@@ -64,8 +65,24 @@ fn window_conf() -> Conf {
     }
 }
 
+#[cfg(all(feature = "qa-panel", feature = "iroh-net"))]
+compile_error!("Build the standalone QA room with --no-default-features --features qa-panel.");
+
+#[cfg(feature = "qa-panel")]
+mod qa;
+
+#[cfg(feature = "qa-panel")]
+fn main() {
+    qa::start();
+}
+
+#[cfg(not(feature = "qa-panel"))]
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().skip(1).any(|a| a == "--qa" || a.starts_with("--qa=")) {
+        eprintln!("Standalone QA binary required.");
+        std::process::exit(2);
+    }
     if args.get(1).map(String::as_str) == Some("--audit-balance") {
         if let Err(error) = balance_audit::run(std::io::stdout().lock()) {
             eprintln!("Аудит баланса — {error}");
@@ -202,6 +219,11 @@ fn main() {
 }
 
 async fn run_game(args: Vec<String>) {
+    if args.len() == 2 && args[1] == "--art-review" {
+        let textures = GameTextures::load().await;
+        crate::render::art_review::export(&GameFonts::load(), &textures).await;
+        return;
+    }
     if let Some(index) = args.iter().position(|arg| arg == "--audit-network-live") {
         let Some(output) = args.get(index + 1).filter(|arg| !arg.starts_with("--")) else {
             eprintln!("Usage: --audit-network-live REPORT.jsonl");
@@ -281,6 +303,7 @@ async fn run_game(args: Vec<String>) {
     } else { MatchRules::default() };
     let mut director_hud = crate::render::ui::DirectorHudCache::default();
     let mut boss_hud = crate::render::ui::BossHudCache::default();
+    let mut hud_epoch = None;
     let mut net_driver = if host_iroh {
         match UdpDriver::host_iroh() {
             Ok(driver) => driver,
@@ -337,7 +360,7 @@ async fn run_game(args: Vec<String>) {
     let mut clock = scene.clock();
     let mut invitation_copied_until = 0.0;
     let fonts = GameFonts::load();
-    let textures = GameTextures::load().await;
+    let mut textures = GameTextures::load_with_pack(menu.settings.mob_pack).await;
     if args.iter().any(|a| a == "--profile-live") {
         bench::run_live_frame_profile(&fonts, &textures).await;
         return;
@@ -354,7 +377,7 @@ async fn run_game(args: Vec<String>) {
         }
         set_default_camera();
         clear_background(BLACK);
-        menu.draw(&fonts);
+        menu.draw(&fonts, &mut textures);
         next_frame().await;
         let center = scene.focus().boss_pos;
         let zoom = 0.95;
@@ -396,8 +419,7 @@ async fn run_game(args: Vec<String>) {
         .unwrap_or(0);
     let mut frame_count = 0;
 
-    let mut last_mouse_pos = Vec2::from(mouse_position());
-    let mut is_dragging_map = false;
+    let mut camera_drag = camera_input::CameraDrag::default();
     let mut placement_mode = PlacementMode::None;
     let mut selected_altar_tier = 1u8;
     let mut active_dossier_tier: Option<u8> = if auto_dossier { Some(1) } else { None };
@@ -408,6 +430,7 @@ async fn run_game(args: Vec<String>) {
         None
     };
     let mut opened_item_from_codex = false;
+    let mut boss_walks = render::sprites::WalkCycles::default();
 
     // Запуск динамичного джазового / симфонического плейлиста (со случайного трека)
     if !auto_screenshot && !auto_codex && !auto_dossier && !auto_recipe && !auto_settings {
@@ -418,8 +441,7 @@ async fn run_game(args: Vec<String>) {
         let elapsed_frame_secs = get_frame_time();
         let frame_dt = elapsed_frame_secs.min(0.25);
         frame_count += 1;
-        let current_mpos = Vec2::from(mouse_position());
-        let mouse_delta = current_mpos - last_mouse_pos;
+        let pointer = camera_input::PointerFrame::poll();
 
         if !show_main_menu
             && game_role == crate::render::main_menu::GameRole::Director
@@ -456,7 +478,7 @@ async fn run_game(args: Vec<String>) {
         }
 
         if show_main_menu {
-            if let Some(action) = menu.draw(&fonts) {
+            if let Some(action) = menu.draw_with_audio(&fonts, &mut textures, &audio) {
                 let launch: Result<_, String> = match action {
                     crate::render::main_menu::MenuAction::Local(role) => {
                         Ok((role, UdpDriver::local(), MatchRules::default()))
@@ -501,6 +523,8 @@ async fn run_game(args: Vec<String>) {
                         game_role = role;
                         show_main_menu = false;
                         scene = PlayScene::new(net_driver.is_network_client(), &menu.settings, role, rules, boss_model.as_ref());
+                        boss_walks = render::sprites::WalkCycles::default();
+                        crate::render::ui::reset_health(&mut boss_hud, &mut director_hud);
                         clock = scene.clock();
                         sim_accumulator.reset();
                         latched_boss_dash = false;
@@ -517,7 +541,7 @@ async fn run_game(args: Vec<String>) {
                 get_screen_data().export_png("screenshot_menu.png");
                 break;
             }
-            last_mouse_pos = current_mpos;
+            camera_drag.cancel();
             next_frame().await;
             continue;
         }
@@ -529,7 +553,7 @@ async fn run_game(args: Vec<String>) {
                 if update == GuestUpdate::Baseline {
                     follow_boss = true;
                     boss_death_sound_played = false;
-                    is_dragging_map = false;
+                    camera_drag.cancel();
                 }
                 if view.is_network_paused && !show_codex && active_item_inspection.is_none() && active_dossier_tier.is_none() {
                     is_paused = true;
@@ -550,20 +574,20 @@ async fn run_game(args: Vec<String>) {
                     show_main_menu = true;
                     show_mouse(true);
                 }
-                last_mouse_pos = current_mpos;
+                camera_drag.cancel();
                 next_frame().await;
                 continue;
             }
         }
 
         if std::env::args().any(|a| a == "--boss-levelup") && frame_count == 10 && let PlayScene::Authority(world, _) = &mut scene {
-            world.bosses[0].pending_level_ups = 1;
-            world.bosses[0].perk_offer_id = world.bosses[0].perk_offer_id.wrapping_add(1);
-            world.bosses[0].level_up_options = Some(crate::ecs::systems::boss_ai::generate_perk_choices(&world.bosses[0].boss_inventory));
+            world.bosses.pending_level_ups[0] = 1;
+            world.bosses.perk_offer_id[0] = world.bosses.perk_offer_id[0].wrapping_add(1);
+            world.bosses.level_up_options[0] = Some(crate::ecs::systems::boss_ai::generate_perk_choices(&world.bosses.boss_inventory[0]));
         }
 
         if auto_screenshot && frame_count == 10 && let PlayScene::Authority(world, _) = &mut scene {
-            world.bosses[0].boss_inventory.weapons.push(crate::ecs::components::inventory::WeaponSlot {
+            world.bosses.boss_inventory[0].weapons.push(crate::ecs::components::inventory::WeaponSlot {
                 kind: crate::ecs::components::inventory::WeaponType::NetherBlaze,
                 level: 8,
                 cooldown_timer: 0.0,
@@ -573,7 +597,7 @@ async fn run_game(args: Vec<String>) {
                 limit_break_level: 0,
                 bonus_projectiles: 0,
             });
-            world.bosses[0].boss_inventory.weapons.push(crate::ecs::components::inventory::WeaponSlot {
+            world.bosses.boss_inventory[0].weapons.push(crate::ecs::components::inventory::WeaponSlot {
                 kind: crate::ecs::components::inventory::WeaponType::HolyHammer,
                 level: 3,
                 cooldown_timer: 0.0,
@@ -583,7 +607,7 @@ async fn run_game(args: Vec<String>) {
                 limit_break_level: 0,
                 bonus_projectiles: 0,
             });
-            world.bosses[0].boss_inventory.weapons.push(crate::ecs::components::inventory::WeaponSlot {
+            world.bosses.boss_inventory[0].weapons.push(crate::ecs::components::inventory::WeaponSlot {
                 kind: crate::ecs::components::inventory::WeaponType::ThunderOrb,
                 level: 2,
                 cooldown_timer: 0.0,
@@ -593,19 +617,19 @@ async fn run_game(args: Vec<String>) {
                 limit_break_level: 0,
                 bonus_projectiles: 0,
             });
-            world.bosses[0].boss_inventory.passives.push(crate::ecs::components::inventory::PassiveSlot {
+            world.bosses.boss_inventory[0].passives.push(crate::ecs::components::inventory::PassiveSlot {
                 kind: crate::ecs::components::inventory::PassiveType::GiantHeart,
                 level: 3,
             });
-            world.bosses[0].boss_inventory.passives.push(crate::ecs::components::inventory::PassiveSlot {
+            world.bosses.boss_inventory[0].passives.push(crate::ecs::components::inventory::PassiveSlot {
                 kind: crate::ecs::components::inventory::PassiveType::LightArmor,
                 level: 2,
             });
-            world.bosses[0].boss_inventory.passives.push(crate::ecs::components::inventory::PassiveSlot {
+            world.bosses.boss_inventory[0].passives.push(crate::ecs::components::inventory::PassiveSlot {
                 kind: crate::ecs::components::inventory::PassiveType::CrimsonHeartstone,
                 level: 1,
             });
-            world.bosses[0].boss_inventory.passives.push(crate::ecs::components::inventory::PassiveSlot {
+            world.bosses.boss_inventory[0].passives.push(crate::ecs::components::inventory::PassiveSlot {
                 kind: crate::ecs::components::inventory::PassiveType::EagleScope,
                 level: 4,
             });
@@ -794,14 +818,20 @@ async fn run_game(args: Vec<String>) {
         // started paused (is_running == false), unpause can advance only next frame.
         if let PlayScene::Authority(world, presentation) = &mut scene && is_running && !is_paused && !world.is_network_paused {
             let mut input = BossInput { movement: player_move_dir, aim: player_aim_dir, dash: latched_boss_dash };
+            let before_audio = audio::HitStamp::primary(world.bosses.row(0));
             advance_runtime_frame_with_presentation(presentation, world, &mut sim_accumulator, elapsed_frame_secs, game_role, &director_model, &mut input, |world, presentation| {
                 if net_driver.is_networked() {
                     apply_pending_frame_commands_with_presentation(presentation, world, &mut *net_driver.lock(), &mut is_paused, &mut frame_commands);
                 }
+                boss_walks.before_tick(&world.bosses);
             }, |world, presentation, _| {
                 clock.sync(world);
                 audio.process_events(presentation.drain_audio_events());
             });
+            // Only confirmed, non-lethal contact/projectile hits in the authority frame.
+            if audio::HitStamp::primary(world.bosses.row(0)).struck_since(before_audio) {
+                audio.handle_event(audio::AudioEvent::BossHit);
+            }
             latched_boss_dash = input.dash;
         } else {
             sim_accumulator.reset();
@@ -815,7 +845,20 @@ async fn run_game(args: Vec<String>) {
         // 5. Отрисовка мира через камеру с Viewport Frustum Culling
         set_camera(&world_cam);
         let frame = scene.render_frame();
-        render_world(&frame, &fonts, &textures, cam_pos, cam_zoom);
+        let epoch = match &scene {
+            PlayScene::Guest(view) => Some(view.effects.hud_epoch()),
+            PlayScene::Authority(..) => None,
+        };
+        if epoch != hud_epoch {
+            boss_walks = render::sprites::WalkCycles::default();
+            crate::render::ui::reset_health(&mut boss_hud, &mut director_hud);
+            hud_epoch = epoch;
+        }
+        let sample = matches!(scene, PlayScene::Authority(..)).then(|| sim_accumulator.render_fraction());
+        boss_walks.present(frame.state.bosses, sample, frame_dt, is_running && !is_paused && !scene.paused());
+        render::renderer::render_world_with_walks(
+            &frame, &fonts, &textures, cam_pos, cam_zoom, Some(&boss_walks),
+        );
 
         // Призрак Структуры при интерактивном режиме установки
         if placement_mode != PlacementMode::None && let PlayScene::Authority(world, _) = &scene {
@@ -881,6 +924,7 @@ async fn run_game(args: Vec<String>) {
                 render_ui(&frame, &clock, &fonts, cam_pos, cam_zoom, &textures, audio.is_muted, audio.get_current_track_title(), &mut director_hud)
             }
             crate::render::main_menu::GameRole::Boss => {
+                crate::render::ui::draw_floaters(&frame, &fonts, cam_pos, cam_zoom, true);
                 crate::render::ui::render_boss_ui(&frame.state, &clock, &fonts, &textures, audio.is_muted, audio.get_current_track_title(), menu.settings.control_scheme, cam_pos, cam_zoom, &mut boss_hud)
             }
         };
@@ -920,7 +964,7 @@ async fn run_game(args: Vec<String>) {
         }
 
         // 7. Применение выбора реликвии/перка Level-Up Босса (доступно при активном окне выбора)
-        if let Some(_perk) = ui_interaction.chosen_perk {
+        if ui_interaction.chosen_perk.is_some() {
             let choice_idx = ui_interaction.chosen_perk_index.unwrap_or(0);
             if net_driver.is_network_client() {
                 if net_driver.lock().is_network_connected() {
@@ -980,10 +1024,6 @@ async fn run_game(args: Vec<String>) {
                     audio.handle_event(crate::audio::AudioEvent::BookClose);
                 }
             }
-            if let Some(target) = ui_interaction.map_click_world_pos {
-                cam_pos = target;
-                follow_boss = false;
-            }
             if let Some(tier) = ui_interaction.open_dossier_tier {
                 active_dossier_tier = Some(tier);
                 opened_dossier_from_codex = false;
@@ -1034,13 +1074,33 @@ async fn run_game(args: Vec<String>) {
         }
 
         // Логика перемещения карты или подтверждения установки Структуры
-        if placement_mode != PlacementMode::None && let PlayScene::Authority(world, presentation) = &mut scene {
+        // Resolve ownership at the press, before any placement command. HUD and
+        // minimap stay available while building, but cannot place the structure.
+        let director = game_role == crate::render::main_menu::GameRole::Director;
+        let minimap = director.then(|| crate::render::ui::director_minimap_rect(vec2(screen_w, screen_h)));
+        let blocked = modal_active || is_game_over || is_paused || scene.paused()
+            || show_codex || active_dossier_tier.is_some() || active_item_inspection.is_some()
+            || (!director && (scene.focus().level_up_options.is_some() || ui_interaction.chosen_perk.is_some()));
+        let building = placement_mode != PlacementMode::None;
+        let field_press = !ui_interaction.is_mouse_over_ui
+            && !minimap.is_some_and(|rect| rect.contains(pointer.origin.unwrap_or(pointer.cursor)));
+        if blocked || is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::Space) {
+            camera_drag.cancel();
+        } else {
+            if building {
+                camera_drag.cancel_field();
+            }
+            if let Some(target) = camera_drag.update(pointer, minimap, !building && field_press, cam_pos, cam_zoom) {
+                cam_pos = target;
+                follow_boss = false;
+            }
+        }
+        if building && let PlayScene::Authority(world, presentation) = &mut scene {
             if is_key_pressed(KeyCode::Escape) || is_mouse_button_pressed(MouseButton::Right) {
                 placement_mode = PlacementMode::None;
                 audio.handle_event(crate::audio::AudioEvent::UiClick);
-            } else if is_mouse_button_pressed(MouseButton::Left) && !ui_interaction.is_mouse_over_ui {
-                let (mx, my) = mouse_position();
-                let world_click = world_cam.screen_to_world(Vec2::new(mx, my));
+            } else if !blocked && field_press && let Some(start) = pointer.origin {
+                let world_click = world_cam.screen_to_world(start);
 
                 match placement_mode {
                     PlacementMode::Altar => {
@@ -1082,23 +1142,7 @@ async fn run_game(args: Vec<String>) {
                     PlacementMode::None => {}
                 }
             }
-        } else {
-            if is_mouse_button_pressed(MouseButton::Left) {
-                if !ui_interaction.is_mouse_over_ui && !show_codex && active_dossier_tier.is_none() && active_item_inspection.is_none() && !is_paused && !is_game_over {
-                    is_dragging_map = true;
-                }
-            }
-            if is_mouse_button_down(MouseButton::Left) && is_dragging_map {
-                cam_pos -= mouse_delta / cam_zoom;
-                cam_pos.x = cam_pos.x.clamp(200.0, MAP_WIDTH - 200.0);
-                cam_pos.y = cam_pos.y.clamp(200.0, MAP_HEIGHT - 200.0);
-                follow_boss = false;
-            }
-            if is_mouse_button_released(MouseButton::Left) {
-                is_dragging_map = false;
-            }
         }
-        last_mouse_pos = current_mpos;
 
         // 7. Отрисовка модальных окон (Кодекс, Вики-досье, Осмотр предметов/рецептов, Пауза или Завершение игры)
         if let Some(target) = active_item_inspection {
@@ -1160,6 +1204,8 @@ async fn run_game(args: Vec<String>) {
                 }
                 crate::render::settings::SettingsAction::Restart if !net_driver.is_network_client() => {
                     scene.restart(&mut *net_driver.lock(), &menu.settings, game_role, boss_model.as_ref());
+                    boss_walks = render::sprites::WalkCycles::default();
+                    crate::render::ui::reset_health(&mut boss_hud, &mut director_hud);
                     clock = scene.clock();
                     sim_accumulator.reset();
                     latched_boss_dash = false;
@@ -1202,6 +1248,8 @@ async fn run_game(args: Vec<String>) {
             draw_game_over(&scene, &clock, victory, &fonts);
             if is_key_pressed(KeyCode::Space) && !net_driver.is_network_client() {
                 scene.restart(&mut *net_driver.lock(), &menu.settings, game_role, boss_model.as_ref());
+                boss_walks = render::sprites::WalkCycles::default();
+                crate::render::ui::reset_health(&mut boss_hud, &mut director_hud);
                 clock = scene.clock();
                 sim_accumulator.reset();
                 latched_boss_dash = false;
@@ -1258,8 +1306,8 @@ async fn run_game(args: Vec<String>) {
         menu.draw_settings_notice(&fonts);
         let is_hovering = ui_interaction.is_mouse_over_ui || show_codex || active_dossier_tier.is_some() || active_item_inspection.is_some() || is_paused || scene.focus().level_up_options.is_some();
         draw_overlord_cursor(
-            current_mpos,
-            is_mouse_button_down(MouseButton::Left),
+            pointer.cursor,
+            pointer.down,
             is_hovering,
             get_time() as f32,
         );
@@ -1334,8 +1382,7 @@ fn handle_camera_input(
     }
 
     // Ограничение камеры размерами карты
-    cam_pos.x = cam_pos.x.clamp(200.0, MAP_WIDTH - 200.0);
-    cam_pos.y = cam_pos.y.clamp(200.0, MAP_HEIGHT - 200.0);
+    *cam_pos = camera_input::clamp_camera(*cam_pos);
 }
 
 fn draw_build_grid_overlay(cam_pos: Vec2, cam_zoom: f32, screen_w: f32, screen_h: f32) {
@@ -1454,12 +1501,12 @@ fn apply_player_profile(
     settings: &crate::render::main_menu::PlayerSettings,
     role: crate::render::main_menu::GameRole,
 ) {
-    world.bosses[0].boss_name = match role {
+    world.bosses.boss_name[0] = match role {
         crate::render::main_menu::GameRole::Director => "Соло-Босс".to_string(),
         crate::render::main_menu::GameRole::Boss => settings.nickname.chars().take(32).collect(),
     };
-    world.bosses[0].boss_skin = settings.skin % 5;
-    world.bosses[0].human_controlled = role == crate::render::main_menu::GameRole::Boss;
+    world.bosses.boss_skin[0] = settings.skin % 5;
+    world.bosses.human_controlled[0] = role == crate::render::main_menu::GameRole::Boss;
 }
 
 fn handle_player_input(world: &World, driver: &mut impl NetworkDriver, _world_cam: &Camera2D) {
@@ -1532,7 +1579,7 @@ fn handle_player_input(world: &World, driver: &mut impl NetworkDriver, _world_ca
     }
 }
 
-fn try_summon_squad(director: &crate::ecs::world::DirectorState, tier: u8, driver: &mut impl NetworkDriver) {
+fn try_summon_squad(director: crate::ecs::directors::DirectorRef<'_>, tier: u8, driver: &mut impl NetworkDriver) {
     let config = get_squad_config(tier);
     let is_unlocked = director.total_points_spent >= config.unlock_spent_threshold;
 
@@ -1715,7 +1762,7 @@ fn draw_game_over(scene: &PlayScene, clock: &GameClock, victory: bool, fonts: &G
 
     let stats = [
         format!("Время выживания босса: {}", clock.formatted_elapsed()),
-        format!("Финальный уровень босса: {}", world.bosses[0].boss_inventory.level),
+        format!("Финальный уровень босса: {}", world.bosses.boss_inventory[0].level),
         format!("Суммарный нанесенный урон: {damage}"),
         format!("Призвано монстров: {}", total_spawned),
         format!("Потрачено очков душ: {:.0}", total_spent),
@@ -1741,8 +1788,8 @@ mod runtime_tick_tests {
     #[test]
     fn authority_rejects_invalid_commands_and_normalizes_large_finite_directions() {
         let mut world = World::seeded(7, true);
-        let director_id = world.directors[0].id;
-        world.directors[0].points = 1_000.0;
+        let director_id = world.directors.id[0];
+        world.directors.points[0] = 1_000.0;
         for pos in [vec2(f32::NAN, 50.0), vec2(50.0, f32::INFINITY), vec2(-1.0, 1.0), vec2(MAP_WIDTH + 1.0, 1.0)] {
             for structure_type in [STRUCTURE_WALL, structure_type_for_altar_tier(1)] {
                 execute_command(&mut world, Command::PlaceStructure { director_id, structure_type, pos: pos.into() });
@@ -1752,30 +1799,30 @@ mod runtime_tick_tests {
         execute_command(&mut world, Command::SpawnSquadMax { director_id, tier: 255 });
         execute_command(&mut world, Command::JoinBoss { player_id: 9, name: "extra".into(), skin: 0, ready: true });
         execute_command(&mut world, Command::SetMobPage { director_id, page: 255 });
-        assert!(world.structures.is_empty() && world.mobs.is_empty() && world.bosses.others().is_empty());
-        assert_eq!(world.directors[0].points, 1_000.0);
-        assert_eq!(world.directors[0].mob_page, 0);
+        assert!(world.structures.is_empty() && world.mobs.is_empty() && world.bosses.others().len() == 0);
+        assert_eq!(world.directors.points[0], 1_000.0);
+        assert_eq!(world.directors.mob_page[0], 0);
 
         execute_command(&mut world, Command::BossInput {
             player_id: 1, move_dir: vec2(f32::MAX, f32::MAX).into(),
             aim_dir: vec2(-f32::MAX, f32::MAX).into(), dash_pressed: false,
         });
-        let movement = world.bosses[0].input_move_dir;
-        let aim = world.bosses[0].input_aim_dir;
+        let movement = world.bosses.input_move_dir[0];
+        let aim = world.bosses.input_aim_dir[0];
         assert!(movement.is_finite() && (movement.length() - 1.0).abs() < 1e-6 && movement.x > 0.0);
         assert!(aim.is_finite() && (aim.length() - 1.0).abs() < 1e-6 && aim.x < 0.0);
         execute_command(&mut world, Command::BossInput {
             player_id: 1, move_dir: vec2(f32::NAN, 0.0).into(), aim_dir: Vec2::X.into(), dash_pressed: true,
         });
-        assert_eq!(world.bosses[0].input_move_dir, movement);
-        assert_eq!(world.bosses[0].input_aim_dir, aim);
-        assert!(!world.bosses[0].input_dash_pressed);
+        assert_eq!(world.bosses.input_move_dir[0], movement);
+        assert_eq!(world.bosses.input_aim_dir[0], aim);
+        assert!(!world.bosses.input_dash_pressed[0]);
 
         let marker = world.queue_boss_waypoint(vec2(-10.0, 200.0), false).unwrap();
         assert_eq!(marker.pos, vec2(35.0, 200.0));
         assert!(world.queue_boss_waypoint(vec2(100.0, f32::NAN), false).is_none());
-        assert_eq!(world.bosses[0].waypoints.len(), 1);
-        assert_eq!(world.bosses[0].waypoints.front().copied(), Some(vec2(35.0, 200.0)));
+        assert_eq!(world.bosses.waypoints[0].len(), 1);
+        assert_eq!(world.bosses.waypoints[0].front().copied(), Some(vec2(35.0, 200.0)));
 
         execute_command(&mut world, Command::PlaceStructure { director_id, structure_type: STRUCTURE_WALL, pos: Vec2::ZERO.into() });
         assert_eq!(world.structures.len(), 1, "the arena boundary is a valid placement input");
@@ -1784,7 +1831,7 @@ mod runtime_tick_tests {
     #[test]
     fn pending_commands_apply_before_ticks_even_while_paused() {
         let mut world = World::seeded(202, true);
-        world.bosses[0].human_controlled = true;
+        world.bosses.human_controlled[0] = true;
         let mut driver = UdpDriver::local();
         let mut paused = false;
         let mut batch = Vec::new();
@@ -1797,7 +1844,7 @@ mod runtime_tick_tests {
         });
         apply_pending_frame_commands(&mut world, &mut driver, &mut paused, &mut batch);
         assert!(paused && world.is_network_paused);
-        assert!(world.bosses[0].input_dash_pressed);
+        assert!(world.bosses.input_dash_pressed[0]);
         assert!(tick::step_match(&mut world, None, |_| {}).is_none());
         assert_eq!(world.simulation_tick, 0);
 
@@ -1819,9 +1866,9 @@ mod runtime_tick_tests {
             crate::core::rand::seed(202);
             let mut world = World::new();
             world.is_headless = headless;
-            world.bosses[0].human_controlled = true;
-            world.bosses[0].boss_pos = Vec2::new(1000.0, 1000.0);
-            let boss_pos = world.bosses[0].boss_pos;
+            world.bosses.human_controlled[0] = true;
+            world.bosses.boss_pos[0] = Vec2::new(1000.0, 1000.0);
+            let boss_pos = world.bosses.boss_pos[0];
             world.mobs.push(MobEntity::new_test(100, boss_pos + Vec2::new(225.0, 0.0), 1));
             world.next_entity_id = 101;
             world.rebuild_spatial_grid();
@@ -1846,17 +1893,17 @@ mod runtime_tick_tests {
                 let mut state = vec![
                     world.simulation_tick,
                     world.game_time.to_bits(),
-                    world.bosses[0].boss_pos.x.to_bits(),
-                    world.bosses[0].boss_pos.y.to_bits(),
-                    world.bosses[0].boss_health.current.to_bits(),
-                    world.bosses[0].boss_dash_cooldown.to_bits(),
-                    world.bosses[0].boss_inventory.current_xp.to_bits(),
+                    world.bosses.boss_pos[0].x.to_bits(),
+                    world.bosses.boss_pos[0].y.to_bits(),
+                    world.bosses.boss_health[0].current.to_bits(),
+                    world.bosses.boss_dash_cooldown[0].to_bits(),
+                    world.bosses.boss_inventory[0].current_xp.to_bits(),
                     world.gems.len() as u32,
                 ];
                 for mob in world.mobs.iter() {
                     state.extend([mob.id as u32, mob.health.current.to_bits(), mob.pos.x.to_bits(), mob.pos.y.to_bits()]);
                 }
-                for projectile in &world.projectiles {
+                for projectile in world.projectiles.iter() {
                     state.extend([projectile.id as u32, projectile.pos.x.to_bits(), projectile.pos.y.to_bits()]);
                 }
                 states.push(state);
@@ -1871,11 +1918,11 @@ mod runtime_tick_tests {
     fn test_runtime_world_tick_single_decrement_coop_timers_and_dash() {
         let mut world = World::new();
         world.is_headless = true;
-        world.bosses[0].boss_pos = Vec2::new(2000.0, 2000.0);
-        world.bosses[0].boss_dash_cooldown = 0.0;
+        world.bosses.boss_pos[0] = Vec2::new(2000.0, 2000.0);
+        world.bosses.boss_dash_cooldown[0] = 0.0;
         world.add_coop_boss(2, Vec2::new(2500.0, 2000.0), "Bot2".to_string(), 0);
-        world.bosses[1].boss_dash_cooldown = 1.0;
-        world.bosses[1].boss_invulnerable_timer = 0.25;
+        world.bosses.boss_dash_cooldown[1] = 1.0;
+        world.bosses.boss_invulnerable_timer[1] = 0.25;
 
         let director_model = crate::ai::models::DirectorModel::default();
         step_runtime_world_tick(
@@ -1887,18 +1934,18 @@ mod runtime_tick_tests {
 
         assert_eq!(world.simulation_tick, 1);
         assert!(
-            world.bosses[0].boss_dash_cooldown > 0.0 && world.bosses[0].boss_invulnerable_timer > 0.0,
+            world.bosses.boss_dash_cooldown[0] > 0.0 && world.bosses.boss_invulnerable_timer[0] > 0.0,
             "Player dash must activate inside 20Hz runtime tick"
         );
         assert!(
-            (world.bosses[1].boss_dash_cooldown - 0.95).abs() < 1e-4,
+            (world.bosses.boss_dash_cooldown[1] - 0.95).abs() < 1e-4,
             "Runtime 20Hz tick must decrement AI co-op dash cooldown once by 0.05s, got {}",
-            world.bosses[1].boss_dash_cooldown
+            world.bosses.boss_dash_cooldown[1]
         );
         assert!(
-            (world.bosses[1].boss_invulnerable_timer - 0.20).abs() < 1e-4,
+            (world.bosses.boss_invulnerable_timer[1] - 0.20).abs() < 1e-4,
             "Runtime 20Hz tick must decrement AI co-op invuln once by 0.05s, got {}",
-            world.bosses[1].boss_invulnerable_timer
+            world.bosses.boss_invulnerable_timer[1]
         );
     }
 }

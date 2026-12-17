@@ -138,7 +138,7 @@ pub fn draw_item_inspection_modal(
             fonts.draw_text(def.description, desc_x, content_y + 68.0, 11.5, LIGHTGRAY);
 
             use crate::content::weapons::{EvolutionRecipe, upgrade_weapon_stats};
-            let inventory = &world.bosses[0].boss_inventory;
+            let inventory = &world.bosses.boss_inventory[0];
             let actual = inventory.get_weapon(w).filter(|slot| slot.level == level && slot.limit_break_level == lb);
             let (damage, cooldown) = actual.map_or_else(|| {
                 (1..level).fold((def.base_damage, def.base_cooldown), |(damage, cooldown), _| upgrade_weapon_stats(damage, cooldown))
@@ -227,17 +227,17 @@ fn draw_synthesis_recipe_tree(
     let evo_def = get_weapon_def(evo_w);
 
     // Проверяем наличие компонентов у Босса в инвентаре
-    let (has_wep, wep_lvl) = world.bosses[0].boss_inventory.weapons.iter()
+    let (has_wep, wep_lvl) = world.bosses.boss_inventory[0].weapons.iter()
         .find(|w| w.kind == base_w || (w.is_evolved && w.kind == evo_w))
         .map(|w| (true, w.level))
         .unwrap_or((false, 0));
 
-    let (has_pass, pass_lvl) = world.bosses[0].boss_inventory.passives.iter()
+    let (has_pass, pass_lvl) = world.bosses.boss_inventory[0].passives.iter()
         .find(|p| p.kind == req_p)
         .map(|p| (true, p.level))
         .unwrap_or((false, 0));
 
-    let is_already_evolved = world.bosses[0].boss_inventory.has_weapon(evo_w);
+    let is_already_evolved = world.bosses.boss_inventory[0].has_weapon(evo_w);
     use crate::content::weapons::EvolutionRecipe;
     let catalyst_ready = has_pass && pass_lvl >= EvolutionRecipe::PASSIVE_LEVEL;
     let is_ready_to_evolve = (has_wep && wep_lvl >= EvolutionRecipe::WEAPON_LEVEL && catalyst_ready) || is_already_evolved;

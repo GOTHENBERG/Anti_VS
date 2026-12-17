@@ -34,7 +34,7 @@ impl WaypointPlanner {
         }
 
         // Базовая скорость босса с учетом пассивок и возвышений
-        let base_speed = world.bosses[actor].boss_inventory.get_movement_speed(160.0);
+        let base_speed = world.bosses.boss_inventory[actor].get_movement_speed(160.0);
 
         // Проверяем плотность мобов вдоль отрезка (трассировка пути)
         // Сэмплируем 3 контрольные точки вдоль прямой для оценки сопротивления среды
@@ -53,7 +53,7 @@ impl WaypointPlanner {
         let effective_speed = (base_speed / crowd_drag).max(40.0);
 
         // Учитываем наличие готового рывка: если рывок готов, он срезает 180 пикселей пути мгновенно!
-        let distance_after_dash = if world.bosses[actor].boss_dash_cooldown <= 0.0 && dist > 180.0 {
+        let distance_after_dash = if world.bosses.boss_dash_cooldown[actor] <= 0.0 && dist > 180.0 {
             dist - 180.0
         } else {
             dist
@@ -66,7 +66,7 @@ impl WaypointPlanner {
     /// Сначала: Текущая позиция Босса -> Точка A
     /// Затем: Точка Y -> Точка Z (например, от Алтаря 1 до Алтаря 2 или скопления опыта)
     pub fn estimate_chained_travel_time(world: &World, actor: usize, to_a: Vec2, from_y: Vec2, to_z: Vec2) -> (f32, f32) {
-        let time_to_a = Self::estimate_travel_time(world, actor, world.bosses[actor].boss_pos, to_a);
+        let time_to_a = Self::estimate_travel_time(world, actor, world.bosses.boss_pos[actor], to_a);
         let time_y_to_z = Self::estimate_travel_time(world, actor, from_y, to_z);
         (time_to_a, time_y_to_z)
     }
@@ -74,7 +74,7 @@ impl WaypointPlanner {
     /// Извлекает точные координаты всех активных Алтарей Крови и Магнитов,
     /// рассчитывая траектории и время перехода между ключевыми точками
     pub fn calculate_strategic_navigation(world: &World, actor: usize) -> StrategicNavData {
-        let boss_pos = world.bosses[actor].boss_pos;
+        let boss_pos = world.bosses.boss_pos[actor];
 
         // Навигация не задаёт боссу обязательную цель: активные обелиски доступны
         // через отдельные сенсоры политики и могут конкурировать с алтарями и мобами.
@@ -110,10 +110,8 @@ impl WaypointPlanner {
         };
 
         // 2. Поиск супер-предметов "Магнит" на всей карте (глобальный радар)
-        let mut magnets: Vec<Vec2> = world.gems
-            .iter()
-            .filter(|g| g.is_magnet)
-            .map(|g| g.pos)
+        let mut magnets: Vec<Vec2> = world.gems.is_magnet.iter().enumerate()
+            .filter_map(|(slot, &is_magnet)| is_magnet.then(|| world.gems.pos[slot]))
             .collect();
 
         magnets.sort_by(|a, b| {
@@ -152,18 +150,36 @@ impl WaypointPlanner {
 
     /// Находит ближайший к точке центр скопления кристаллов опыта
     fn find_densest_gem_cluster(world: &World, near: Vec2) -> Option<Vec2> {
-        if world.gems.is_empty() {
-            return None;
-        }
-        let mut closest_gem = world.gems[0].pos;
+        let (&first, rest) = world.gems.pos.split_first()?;
+        let mut closest_gem = first;
         let mut min_d_sq = closest_gem.distance_squared(near);
-        for g in &world.gems {
-            let d_sq = g.pos.distance_squared(near);
+        for &pos in rest {
+            let d_sq = pos.distance_squared(near);
             if d_sq < min_d_sq {
                 min_d_sq = d_sq;
-                closest_gem = g.pos;
+                closest_gem = pos;
             }
         }
         Some(closest_gem)
+    }
+}
+
+#[cfg(test)]
+mod gem_columns_tests {
+    use super::*;
+    use crate::ecs::world::SoulGemEntity;
+
+    #[test]
+    fn nav_gem_scan_keeps_stable_ties_across_compaction() {
+        let mut world = World::seeded(15, true);
+        world.gems.clear();
+        let near = Vec2::new(1600.0, 1200.0);
+        assert_eq!(WaypointPlanner::find_densest_gem_cluster(&world, near), None);
+        for (id, (x, y)) in [(300.0, 0.0), (-15.0, 0.0), (15.0, 0.0), (0.0, 500.0)].into_iter().enumerate() {
+            world.gems.push(SoulGemEntity { id, pos: near + Vec2::new(x, y), xp_value: 1.0, is_magnet: false });
+        }
+        assert_eq!(WaypointPlanner::find_densest_gem_cluster(&world, near), Some(near - Vec2::new(15.0, 0.0)));
+        world.gems.retain(|gem| gem.id != 1);
+        assert_eq!(WaypointPlanner::find_densest_gem_cluster(&world, near), Some(near + Vec2::new(15.0, 0.0)));
     }
 }

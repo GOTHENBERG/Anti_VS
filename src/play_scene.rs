@@ -2,7 +2,7 @@ use macroquad::prelude::{Camera2D, Color, Vec2};
 
 use crate::ai::models::BossModel;
 use crate::core::time::{GameClock, MatchRules};
-use crate::ecs::world::{BossPlayerState, MatchView, World};
+use crate::ecs::world::{MatchView, World};
 use crate::window_presentation::{PresentationState, RenderFrame};
 use crate::network::client_projection::ClientProjection;
 use crate::render::main_menu::{GameRole, PlayerSettings};
@@ -84,7 +84,7 @@ impl PlayScene {
     /// Input unprojection, arena drawing, culling and HUD all use this frame's target.
     pub fn camera(&self, free_pos: Vec2, zoom: f32, viewport: Vec2, follow: bool) -> Camera2D {
         let target = match self {
-            Self::Guest(view) if follow => view.bosses[0].boss_pos,
+            Self::Guest(view) if follow => view.bosses.boss_pos[0],
             _ => free_pos,
         };
         Camera2D {
@@ -115,17 +115,17 @@ impl PlayScene {
         }
     }
 
-    pub fn focus(&self) -> &BossPlayerState {
+    pub fn focus(&self) -> crate::ecs::bosses::BossRef<'_> {
         match self {
-            Self::Authority(world, _) => &world.bosses[0],
-            Self::Guest(view) => &view.bosses[0],
+            Self::Authority(world, _) => world.bosses.row(0),
+            Self::Guest(view) => view.bosses.row(0),
         }
     }
 
-    pub fn focus_mut(&mut self) -> &mut BossPlayerState {
+    pub fn focus_mut(&mut self) -> crate::ecs::bosses::BossMut<'_> {
         match self {
-            Self::Authority(world, _) => &mut world.bosses[0],
-            Self::Guest(view) => &mut view.bosses[0],
+            Self::Authority(world, _) => world.bosses.row_mut(0),
+            Self::Guest(view) => view.bosses.row_mut(0),
         }
     }
 
@@ -137,7 +137,7 @@ impl PlayScene {
                 }
             }
             Self::Guest(view) => {
-                if let Some(effect) = view.bosses[0].queue_waypoint(pos, append) {
+                if let Some(effect) = view.bosses.row_mut(0).queue_waypoint(pos, append) {
                     view.effects.move_click_effects.push(effect);
                 }
             }

@@ -136,7 +136,7 @@ fn profile_snapshot_scene(scene: SnapshotScene) {
             let projected = now.elapsed();
 
             if cycle == 0 {
-                assert_eq!(view.bosses[0].id, recipient);
+                assert_eq!(view.bosses.id[0], recipient);
                 assert_eq!(view.simulation_tick, world.simulation_tick);
                 assert_eq!((view.mobs.len(), view.projectiles.len(), view.gems.len()), sent);
             }
@@ -277,6 +277,7 @@ pub(crate) async fn run_audio_profile() {
     println!("# SFX times cover draining the game queue, deduplication and sending to the mixer.");
     for (name, count, unique, muted) in cases {
         audio.is_muted = muted;
+        let mut requests = 0;
         let sounds: [Option<&Sound>; 8] = [
             audio.boss_dash.as_ref(), audio.boss_level_up.as_ref(),
             audio.blade_slash.as_ref(), audio.fire_blast.as_ref(),
@@ -290,21 +291,23 @@ pub(crate) async fn run_audio_profile() {
             }
             assert_eq!(presentation.pending_audio_events().len(), count);
             let now = Instant::now();
-            audio.process_events(presentation.drain_audio_events());
+            let started = audio.process_events(presentation.drain_audio_events());
             let elapsed = now.elapsed();
             assert!(presentation.pending_audio_events().is_empty());
             if frame >= WARMUP_FRAMES {
                 samples.push(elapsed);
+                requests += started;
             }
 
             next_frame().await;
             if !muted {
+                if let Some(take) = &audio.dash_alternate { stop_sound(take); }
                 for sound in &sounds[..unique] {
                     stop_sound(sound.expect("audit requires packaged SFX assets"));
                 }
             }
         }
-        println!("# {name} queued={count} unique={unique} mixer_requests={}", if muted { 0 } else { unique });
+        println!("# {name} queued={count} unique={unique} measured_frames={SAMPLE_FRAMES} mixer_requests_total={requests}");
         print_sample("audio_process_events", name, &mut samples);
     }
 }

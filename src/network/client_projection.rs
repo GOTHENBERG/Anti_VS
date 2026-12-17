@@ -12,20 +12,20 @@ use crate::core::{
     time::{FIXED_SIM_DT, MatchRules},
 };
 use crate::ecs::mobs::VisibleMobs;
-use crate::ecs::world::{AcidPoolEntity, BlackHoleEntity, BossPlayerState, BossRoster, DirectorState, MatchView, PlayerId, ProjectileEntity, SoulGemEntity, StructureEntity};
+use crate::ecs::world::{AcidPoolEntity, BlackHoleEntity, BossPlayerState, BossRoster, MatchView, PlayerId, ProjectileEntity, SoulGemEntity, StructureEntity};
 #[cfg(test)]
 use crate::ecs::world::MobEntity;
 use crate::window_presentation::{PresentationState, RenderFrame};
 
 pub(crate) struct ClientProjection {
     pub bosses: BossRoster,
-    pub directors: Vec<DirectorState>,
+    pub directors: crate::ecs::directors::DirectorTable,
     pub mobs: VisibleMobs,
-    pub projectiles: Vec<ProjectileEntity>,
-    pub gems: Vec<SoulGemEntity>,
-    structures: Vec<StructureEntity>,
-    acid_pools: Vec<AcidPoolEntity>,
-    black_holes: Vec<BlackHoleEntity>,
+    pub projectiles: crate::ecs::projectiles::ProjectileTable,
+    pub gems: crate::ecs::gems::GemTable,
+    structures: crate::ecs::structures::StructureTable,
+    acid_pools: crate::ecs::acid_pools::AcidPoolTable,
+    black_holes: crate::ecs::black_holes::BlackHoleTable,
     pub spatial_grid: SpatialGrid,
     soul_link_tension: f32,
     pub effects: PresentationState,
@@ -48,13 +48,13 @@ impl Default for ClientProjection {
         let focus = BossPlayerState::new(1, Vec2::new(MAP_WIDTH, MAP_HEIGHT) * 0.5, "", 0);
         Self {
             bosses: BossRoster::from_players(vec![focus]).unwrap(),
-            directors: vec![],
+            directors: crate::ecs::directors::DirectorTable::new(),
             mobs: VisibleMobs::default(),
-            projectiles: vec![],
-            gems: vec![],
-            structures: vec![],
-            acid_pools: vec![],
-            black_holes: vec![],
+            projectiles: crate::ecs::projectiles::ProjectileTable::new(),
+            gems: crate::ecs::gems::GemTable::new(),
+            structures: crate::ecs::structures::StructureTable::new(),
+            acid_pools: crate::ecs::acid_pools::AcidPoolTable::new(),
+            black_holes: crate::ecs::black_holes::BlackHoleTable::new(),
             spatial_grid: SpatialGrid::new(MAP_WIDTH, MAP_HEIGHT),
             soul_link_tension: 0.0,
             effects: Default::default(),
@@ -152,6 +152,7 @@ impl ClientProjection {
     pub fn render_frame(&self) -> RenderFrame<'_> {
         RenderFrame {
             state: self.match_view(),
+            mob_hits: self.effects.mob_hits(),
             effects: self.effects.visual_effects(),
             boss_model: None,
         }
@@ -185,10 +186,13 @@ impl ClientProjection {
         };
 
         let ticks = snapshot.simulation_tick.checked_sub(self.simulation_tick);
-        let same_focus = self.ready() && self.bosses[0].id == local_id;
+        let same_focus = self.ready() && self.bosses.id[0] == local_id;
         let continuous = same_focus && matches!(ticks, Some(0..=4));
         // A missed snapshot may have omitted a budgeted entity that is visible again.
         let continuous_interest = continuous && snapshot.sequence == self.last_sequence.wrapping_add(1);
+        if !continuous_interest {
+            self.effects.reset_mob_hits();
+        }
         self.last_sequence = snapshot.sequence;
         let same_tick = continuous && ticks == Some(0);
         if !same_tick {
@@ -206,7 +210,7 @@ impl ClientProjection {
             roster.iter().map(|boss| {
                 let keep = continuous
                     && self.bosses.index_of(boss.id).is_some_and(|i| {
-                        let old = &self.bosses[i];
+                        let old = self.bosses.row(i);
                         old.boss_health.is_alive() == boss.boss_health.is_alive()
                             && boss.boss_invulnerable_timer <= old.boss_invulnerable_timer
                             && boss.boss_dash_cooldown <= old.boss_dash_cooldown
@@ -217,9 +221,9 @@ impl ClientProjection {
             same_tick,
         );
         if same_focus {
-            roster[0].waypoints = std::mem::take(&mut self.bosses[0].waypoints);
+            roster.waypoints[0] = std::mem::take(&mut self.bosses.waypoints[0]);
         }
-        roster[0].human_controlled = true;
+        roster.human_controlled[0] = true;
         self.bosses = roster;
         self.simulation_tick = snapshot.simulation_tick;
         self.match_rules = MatchRules::with_cap_seconds(snapshot.match_duration_secs);
@@ -257,12 +261,14 @@ impl ClientProjection {
         );
         self.soul_link_tension = snapshot.soul_link_tension;
         self.mob_tracks.replace(
-            self.mobs.iter().map(|m| (m.id, m.pos, continuous_interest)),
+            self.mobs.ids().iter().zip(self.mobs.positions())
+                .map(|(&id, &pos)| (id, pos, continuous_interest)),
             160.0,
             same_tick,
         );
         self.projectile_tracks.replace(
-            self.projectiles.iter().map(|p| (p.id, p.pos, continuous_interest)),
+            self.projectiles.id.iter().zip(self.projectiles.pos.iter())
+                .map(|(&id, &pos)| (id, pos, continuous_interest)),
             260.0,
             same_tick,
         );
@@ -286,7 +292,7 @@ impl ClientProjection {
             1.0
         };
         for (boss, (_, track)) in self.bosses.iter_mut().zip(&self.boss_tracks.current) {
-            boss.boss_pos = track.sample(alpha);
+            *boss.boss_pos = track.sample(alpha);
         }
         let mut rebuild = roster_changed;
         for (position, (_, track)) in self.mobs.positions_mut().iter_mut().zip(&self.mob_tracks.current) {
@@ -294,18 +300,18 @@ impl ClientProjection {
             rebuild |= *position != pos;
             *position = pos;
         }
-        for (projectile, (_, track)) in self
-            .projectiles
-            .iter_mut()
-            .zip(&self.projectile_tracks.current)
-        {
-            projectile.pos = track.sample(alpha);
+        for (position, (_, track)) in self.projectiles.pos.iter_mut().zip(&self.projectile_tracks.current) {
+            *position = track.sample(alpha);
         }
         if rebuild {
             self.spatial_grid.rebuild_from_positions(self.mobs.positions());
         }
     }
 }
+
+#[cfg(test)]
+#[path = "client_projection/narrow_track_tests.rs"]
+mod narrow_track_tests;
 
 #[cfg(test)]
 mod tests {
@@ -332,7 +338,7 @@ mod tests {
             assert!(view.accept(decoded, 1, start + Duration::from_millis(elapsed)));
             (
                 view.render_frame().effects.lightning_arcs.len(),
-                view.bosses[0].death_ray_active.is_some(),
+                view.bosses.death_ray_active[0].is_some(),
             )
         };
         assert_eq!(deliver(&host, 1, 0), (0, false));
@@ -342,13 +348,13 @@ mod tests {
         host.simulation_tick = 2;
         let arc = (point(500.0), point(600.0), 0.22);
         host.replace_replicated_arcs([arc]);
-        host.bosses[0].death_ray_active = Some((arc.0, arc.1, 0.28));
+        host.bosses.death_ray_active[0] = Some((arc.0, arc.1, 0.28));
         let lost = WorldSnapshot::from_frame(&host.replication_frame(), 2);
         assert_eq!(lost.lightning_arcs.len(), 1);
         assert!(lost.bosses[0].death_ray.is_some());
         host.simulation_tick = 10;
         host.replace_replicated_arcs([]);
-        host.bosses[0].death_ray_active = None;
+        host.bosses.death_ray_active[0] = None;
         assert_eq!(deliver(&host, 3, 500), (0, false));
 
         // V1 has no arc event ID. Equal geometry and expiry produces one
@@ -374,7 +380,7 @@ mod tests {
         snapshot.bosses[1].death_ray = Some((line.0, line.1, 0.28));
         assert!(view.accept(snapshot.clone(), 1, start));
         assert_eq!(view.render_frame().effects.lightning_arcs.len(), 1);
-        assert!(view.bosses[1].death_ray_active.is_some());
+        assert!(view.bosses.death_ray_active[1].is_some());
 
         // No update for one interval. A newer snapshot also omits the traces.
         view.advance(at(100));
@@ -386,7 +392,7 @@ mod tests {
         omitted.bosses[1].death_ray = None;
         assert!(view.accept(omitted, 1, at(100)));
         assert_eq!(view.render_frame().effects.lightning_arcs.len(), 1);
-        assert!(view.bosses[1].death_ray_active.is_some());
+        assert!(view.bosses.death_ray_active[1].is_some());
 
         // A delayed older tick has no visual effect. The same cast from the
         // current tick is still fading, despite that snapshot arriving late.
@@ -398,12 +404,12 @@ mod tests {
         assert!((view.render_frame().effects.lightning_arcs[0].2 - 0.05).abs() < 0.001);
         view.advance(at(221));
         assert!(view.render_frame().effects.lightning_arcs.is_empty());
-        assert!(view.bosses[1].death_ray_active.is_some());
+        assert!(view.bosses.death_ray_active[1].is_some());
         view.advance(at(281));
         snapshot.is_paused = true;
         assert!(view.accept(snapshot.clone(), 1, at(470)));
         assert!(view.render_frame().effects.lightning_arcs.is_empty());
-        assert!(view.bosses[1].death_ray_active.is_none());
+        assert!(view.bosses.death_ray_active[1].is_none());
 
         // A new cast uses the same coordinates and distinct host expiry.
         snapshot.is_paused = false;
@@ -412,14 +418,14 @@ mod tests {
         snapshot.bosses[1].death_ray.as_mut().unwrap().2 = 0.28;
         assert!(view.accept(snapshot.clone(), 1, at(600)));
         assert_eq!(view.render_frame().effects.lightning_arcs.len(), 1);
-        assert!(view.bosses[1].death_ray_active.is_some());
+        assert!(view.bosses.death_ray_active[1].is_some());
 
         // Receiving a sample on time and only rendering it much later
         // consumes its remaining display time.
         let mut late = ClientProjection::default();
         assert!(late.accept_at(snapshot, 1, at(600), at(900)));
         assert!(late.render_frame().effects.lightning_arcs.is_empty());
-        assert!(late.bosses[1].death_ray_active.is_none());
+        assert!(late.bosses.death_ray_active[1].is_none());
     }
 
     fn shot(id: u64, x: f32) -> wire::Projectile {
@@ -463,7 +469,7 @@ mod tests {
             (point(1600.0), point(550.0))
         );
         assert_eq!(
-            (view.projectiles[0].pos, view.projectiles[1].pos),
+            (view.projectiles.pos[0], view.projectiles.pos[1]),
             (point(1200.0), point(650.0))
         );
         assert!(view.spatial_grid.covers_slice(view.mobs.positions(), |&pos| pos));
@@ -474,8 +480,8 @@ mod tests {
         sample.projectiles[0].pos = point(1210.0).into();
         assert!(view.accept(sample.clone(), 1, halfway));
         assert_eq!(view.mobs.row(0).pos, point(550.0));
-        assert_eq!(view.projectiles[0].pos, point(1210.0));
-        assert_eq!(view.projectiles[1].pos, point(650.0));
+        assert_eq!(view.projectiles.pos[0], point(1210.0));
+        assert_eq!(view.projectiles.pos[1], point(650.0));
 
         let absent = sample.mobs.remove(0);
         sample.sequence += 1;
@@ -512,14 +518,14 @@ mod tests {
         };
         publish(&host, &mut view);
         host.simulation_tick = 2;
-        host.bosses[1].boss_pos = point(1000.0);
+        host.bosses.boss_pos[1] = point(1000.0);
         let t1 = publish(&host, &mut view);
         view.advance(t1 + Duration::from_millis(50));
         fn check(view: ClientProjection, expected: Vec2) -> ClientProjection {
             let scene = PlayScene::Guest(view);
             let free = point(2000.0);
             let viewport = Vec2::new(800.0, 600.0);
-            assert_eq!(scene.render_frame().state.bosses[0].boss_pos, expected);
+            assert_eq!(scene.render_frame().state.bosses.boss_pos[0], expected);
             assert_eq!(scene.camera(free, 1.0, viewport, true).target, expected);
             assert_eq!(scene.camera(free, 1.0, viewport, false).target, free);
             let PlayScene::Guest(view) = scene else {
@@ -530,25 +536,25 @@ mod tests {
         view = check(view, point(950.0));
 
         host.simulation_tick += 2;
-        host.bosses[1].boss_pos = point(1400.0);
+        host.bosses.boss_pos[1] = point(1400.0);
         publish(&host, &mut view);
         view = check(view, point(1400.0));
         host.simulation_tick += 2;
-        host.bosses[1].boss_health.current = 0.0;
-        host.bosses[1].boss_pos = point(1410.0);
+        host.bosses.boss_health[1].current = 0.0;
+        host.bosses.boss_pos[1] = point(1410.0);
         publish(&host, &mut view);
         view = check(view, point(1410.0));
         host.simulation_tick += 2;
-        host.bosses[1].boss_health.current = 500.0;
-        host.bosses[1].boss_pos = point(1420.0);
+        host.bosses.boss_health[1].current = 500.0;
+        host.bosses.boss_pos[1] = point(1420.0);
         publish(&host, &mut view);
         view = check(view, point(1420.0));
 
         // Phylactery revival can occur entirely between successive live snapshots.
         host.simulation_tick += 2;
-        host.bosses[1].boss_health.current = host.bosses[1].boss_health.max;
-        host.bosses[1].boss_invulnerable_timer = 2.95;
-        host.bosses[1].boss_pos = point(1430.0);
+        host.bosses.boss_health[1].current = host.bosses.boss_health[1].max;
+        host.bosses.boss_invulnerable_timer[1] = 2.95;
+        host.bosses.boss_pos[1] = point(1430.0);
         publish(&host, &mut view);
         check(view, point(1430.0));
     }

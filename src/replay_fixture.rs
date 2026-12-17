@@ -98,7 +98,7 @@ impl Journal {
         let inventories = world
             .bosses
             .iter()
-            .map(|boss| &boss.boss_inventory)
+            .map(|boss| boss.boss_inventory)
             .collect::<Vec<_>>();
         let state = (
             snapshot,
@@ -107,10 +107,10 @@ impl Journal {
             projectiles,
             world.next_entity_id,
             world.simulation_rng_preview(),
-            world.bosses[0].input_move_dir.to_array(),
-            world.bosses[0].input_aim_dir.to_array(),
-            world.bosses[0].input_dash_pressed,
-            world.bosses[0].boss_damage_taken_timer,
+            world.bosses.input_move_dir[0].to_array(),
+            world.bosses.input_aim_dir[0].to_array(),
+            world.bosses.input_dash_pressed[0],
+            world.bosses.boss_damage_taken_timer[0],
             world.pending_damage_count(),
         );
         let bytes = postcard::to_allocvec(&state).expect("serialize replay gameplay");
@@ -119,8 +119,8 @@ impl Journal {
         self.gameplay.push(GameTick {
             tick,
             digest,
-            boss_health_bits: world.bosses[0].boss_health.current.to_bits(),
-            boss_xp_bits: world.bosses[0].boss_inventory.current_xp.to_bits(),
+            boss_health_bits: world.bosses.boss_health[0].current.to_bits(),
+            boss_xp_bits: world.bosses.boss_inventory[0].current_xp.to_bits(),
             knockback_velocity_bits: world
                 .mobs
                 .first()
@@ -140,10 +140,10 @@ impl Journal {
 pub fn scenario_world(headless: bool) -> World {
     let mut world = World::seeded(202, headless);
     world.match_rules = MatchRules::with_cap_seconds(SCENARIO_SECONDS);
-    world.bosses[0].human_controlled = true;
-    world.bosses[0].boss_pos = vec2(1000.0, 1000.0);
-    world.bosses[0].boss_health.current *= 0.5;
-    world.bosses[0].boss_inventory.weapons.clear();
+    world.bosses.human_controlled[0] = true;
+    world.bosses.boss_pos[0] = vec2(1000.0, 1000.0);
+    world.bosses.boss_health[0].current *= 0.5;
+    world.bosses.boss_inventory[0].weapons.clear();
     world.run_authoritative(|world| {
         crate::content::mobs::spawn_single_mob_at_pos(world, 1, vec2(1230.0, 1000.0));
         for index in 0..32 {
@@ -165,24 +165,57 @@ pub fn scenario_world(headless: bool) -> World {
 }
 
 pub fn headless_journal() -> Journal {
+    headless_journal_inner(
+        #[cfg(feature = "state-observer")]
+        None,
+    )
+}
+
+fn headless_journal_inner(
+    #[cfg(feature = "state-observer")]
+    mut observer: Option<&mut crate::ecs::observer::FileObserver>,
+) -> Journal {
     let mut world = scenario_world(true);
     let mut journal = Journal::default();
+    #[cfg(feature = "state-observer")]
+    if let Some(obs) = observer.as_deref_mut() { obs.stored(&world, crate::ecs::observer::Barrier::Initial); }
     while !tick::match_finished(&world) {
         let boundary = world.simulation_tick;
         let was_paused = world.is_network_paused;
         if let Some(&(at, event)) = SCRIPT.get(journal.commands.len()) {
             assert!(boundary <= at, "missed replay command at tick {at}");
             if boundary == at {
-                match event.command() {
+                let command = event.command();
+                #[cfg(feature = "state-observer")]
+                let observed_command = observer.as_deref_mut().map(|obs| {
+                    obs.command(&world, crate::ecs::observer::Barrier::BeforeCommand, journal.commands.len(), &command);
+                    command.clone()
+                });
+                match command {
                     Command::TogglePause { player_id, paused } => {
                         apply_match_pause(&mut world, player_id, paused)
                     }
                     command => execute_command(&mut world, command),
                 }
+                #[cfg(feature = "state-observer")]
+                if let (Some(obs), Some(command)) = (observer.as_deref_mut(), observed_command.as_ref()) {
+                    obs.command(&world, crate::ecs::observer::Barrier::CommandCommitted, journal.commands.len(), command);
+                }
                 journal.commands.push((boundary, event));
             }
         }
-        if !was_paused && let Some(summary) = tick::step_match(&mut world, None, |_| {}) {
+        let summary = if was_paused {
+            None
+        } else {
+            #[cfg(feature = "state-observer")]
+            match observer.as_deref_mut() {
+                Some(obs) => tick::step_match_observed(&mut world, obs),
+                None => tick::step_match(&mut world, None, |_| {}),
+            }
+            #[cfg(not(feature = "state-observer"))]
+            tick::step_match(&mut world, None, |_| {})
+        };
+        if let Some(summary) = summary {
             let presentation = VisualTick {
                 tick: world.simulation_tick,
                 ..VisualTick::default()
@@ -195,4 +228,14 @@ pub fn headless_journal() -> Journal {
 
 pub fn run_headless(output: &Path) -> Result<(), Box<dyn std::error::Error>> {
     headless_journal().write(output)
+}
+
+#[cfg(feature = "state-observer")]
+pub(crate) fn run_headless_observed(trace: &Path, legacy: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let mut observer = crate::ecs::observer::FileObserver::create(trace)?;
+    let journal = headless_journal_inner(Some(&mut observer));
+    observer.finish()?;
+    let out = std::fs::OpenOptions::new().create_new(true).write(true).open(legacy)?;
+    serde_json::to_writer_pretty(out, &journal)?;
+    Ok(())
 }

@@ -13,6 +13,7 @@ description = "Reverse Survivor: The Director — a reverse auto-battler rogueli
 default = ["iroh-net"]
 iroh-net = ["dep:iroh", "dep:tokio", "dep:bytes"]
 audit12 = []
+qa-panel = []
 allocation-profile = ["anti_vs_sim/allocation-profile"]
 sensor-ablation = ["anti_vs_sim/sensor-ablation"]
 

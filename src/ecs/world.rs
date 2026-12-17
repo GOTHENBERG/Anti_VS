@@ -132,6 +132,7 @@ pub struct StructureEntity {
 
 #[derive(Clone, Debug)]
 pub struct AcidPoolEntity {
+    pub id: usize,
     pub pos: Vec2,
     pub radius: f32,
     pub lifetime: f32,
@@ -205,32 +206,15 @@ impl DirectorState {
     }
 
     pub fn spend_points(&mut self, cost: f32) -> bool {
-        if self.points >= cost {
-            self.points -= cost;
-            self.total_points_spent += cost;
-            // Spend to Grow: сбалансированная формула прироста дохода (+2% от стоимости покупки)
-            self.income_rate += cost * 0.02;
-            true
-        } else {
-            false
-        }
+        super::directors::DirectorMut::from(self).spend_points(cost)
     }
 
     pub fn altar_cooldown_for_tier(&self, tier: u8) -> f32 {
-        if tier <= 1 {
-            self.altar_cooldown
-        } else {
-            self.altar_tier_cooldowns[(tier.clamp(2, 16) - 2) as usize]
-        }
+        super::directors::DirectorRef::from(self).altar_cooldown_for_tier(tier)
     }
 
     pub fn set_altar_cooldown_for_tier(&mut self, tier: u8, seconds: f32) {
-        if tier <= 1 {
-            self.altar_cooldown = seconds;
-            self.altar_max_cooldown = seconds;
-        } else {
-            self.altar_tier_cooldowns[(tier.clamp(2, 16) - 2) as usize] = seconds;
-        }
+        super::directors::DirectorMut::from(self).set_altar_cooldown_for_tier(tier, seconds)
     }
 }
 
@@ -288,38 +272,16 @@ pub struct BossPlayerState {
 
 impl BossPlayerState {
     pub fn queue_waypoint(&mut self, requested: Vec2, append: bool) -> Option<MoveClickEffect> {
-        if !requested.is_finite() {
-            return None;
-        }
-        let pos = requested.clamp(Vec2::splat(35.0), Vec2::new(crate::core::MAP_WIDTH - 35.0, crate::core::MAP_HEIGHT - 35.0));
-        if !append {
-            self.waypoints.clear();
-        }
-        self.waypoints.push_back(pos);
-        Some(MoveClickEffect { pos, timer: 0.45, duration: 0.45 })
+        super::bosses::BossMut::from(self).queue_waypoint(requested, append)
     }
 
     /// Reports applied HP loss to combat telemetry and the caller's match total.
     pub fn apply_damage(&mut self, amount: f32, damage_type: DamageType, source: DamageSourceKind) -> f32 {
-        let was_full = self.boss_health.current == self.boss_health.max;
-        let applied = self.boss_health.take_damage(amount);
-        if applied > 0.0 {
-            self.boss_inventory.record_damage_taken(applied, damage_type, source);
-            if was_full && !self.boss_health.is_alive() {
-                self.boss_inventory.damage_stats.full_health_lethal_hits += 1;
-            }
-            self.boss_damage_taken_timer = 3.0;
-            self.boss_still_time = 0.0;
-        }
-        applied
+        super::bosses::BossMut::from(self).apply_damage(amount, damage_type, source)
     }
 
     pub fn apply_poison_hazard(&mut self, dps: f32, dt: f32) -> f32 {
-        if self.boss_resistances.is_immune_to(DamageType::Poison) {
-            return 0.0;
-        }
-        let resistance = self.boss_resistances.poison_res.clamp(-0.5, 0.85);
-        self.apply_damage(dps * (1.0 - resistance) * dt, DamageType::Poison, DamageSourceKind::Hazard)
+        super::bosses::BossMut::from(self).apply_poison_hazard(dps, dt)
     }
 
     pub fn new(id: PlayerId, pos: Vec2, name: impl Into<String>, skin: u8) -> Self {
@@ -379,82 +341,7 @@ impl BossPlayerState {
 
 /// Packed iteration order is the primary Boss followed by players in join order.
 /// A guest projection places its focused Boss first for the local presentation.
-pub struct BossRoster(Vec<BossPlayerState>);
-
-impl BossRoster {
-    pub fn from_players(players: Vec<BossPlayerState>) -> Option<Self> {
-        if players.is_empty() || players.len() > MAX_BOSSES {
-            return None;
-        }
-        let mut seen = 0u16;
-        for player in &players {
-            if !valid_boss_id(player.id) {
-                return None;
-            }
-            let bit = 1u16 << player.id;
-            if seen & bit != 0 {
-                return None;
-            }
-            seen |= bit;
-        }
-        Some(Self(players))
-    }
-
-    pub fn index_of(&self, id: PlayerId) -> Option<usize> {
-        self.0.iter().position(|player| player.id == id)
-    }
-
-    pub fn iter(&self) -> std::slice::Iter<'_, BossPlayerState> {
-        self.0.iter()
-    }
-
-    pub fn iter_mut(&mut self) -> std::slice::IterMut<'_, BossPlayerState> {
-        self.0.iter_mut()
-    }
-
-    pub fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    pub fn others(&self) -> &[BossPlayerState] {
-        &self.0[1..]
-    }
-
-    pub fn others_mut(&mut self) -> &mut [BossPlayerState] {
-        &mut self.0[1..]
-    }
-
-    /// Retain the former ally traversal order for per-actor decisions and effects.
-    pub fn other_indices(&self, actor: usize) -> impl Iterator<Item = usize> + use<> {
-        (1..self.len()).map(move |slot| if slot == actor { 0 } else { slot })
-    }
-
-    pub fn others_in_context(&self, actor: usize) -> impl Iterator<Item = &BossPlayerState> {
-        self.other_indices(actor).map(move |slot| &self[slot])
-    }
-
-    fn insert(&mut self, player: BossPlayerState) -> bool {
-        if self.len() == MAX_BOSSES || !valid_boss_id(player.id) || self.index_of(player.id).is_some() {
-            return false;
-        }
-        self.0.push(player);
-        true
-    }
-}
-
-impl std::ops::Index<usize> for BossRoster {
-    type Output = BossPlayerState;
-
-    fn index(&self, index: usize) -> &Self::Output {
-        &self.0[index]
-    }
-}
-
-impl std::ops::IndexMut<usize> for BossRoster {
-    fn index_mut(&mut self, index: usize) -> &mut Self::Output {
-        &mut self.0[index]
-    }
-}
+pub use super::bosses::BossTable as BossRoster;
 
 /// Reusable storage owned by the simulation. Its contents are valid only in
 /// the phase that fills them and never belong to a render frame or snapshot.
@@ -492,15 +379,15 @@ impl Default for TickScratch {
 /// Borrowed match data visible to readers outside the simulation.
 pub struct MatchView<'a> {
     pub bosses: &'a BossRoster,
-    pub directors: &'a [DirectorState],
+    pub directors: &'a super::directors::DirectorTable,
     pub mobs: &'a VisibleMobs,
     pub mob_speeds: &'a [f32],
     pub mob_resistances: &'a [Resistances],
-    pub projectiles: &'a [ProjectileEntity],
-    pub gems: &'a [SoulGemEntity],
-    pub structures: &'a [StructureEntity],
-    pub acid_pools: &'a [AcidPoolEntity],
-    pub black_holes: &'a [BlackHoleEntity],
+    pub projectiles: &'a super::projectiles::ProjectileTable,
+    pub gems: &'a super::gems::GemTable,
+    pub structures: &'a super::structures::StructureTable,
+    pub acid_pools: &'a super::acid_pools::AcidPoolTable,
+    pub black_holes: &'a super::black_holes::BlackHoleTable,
     pub spatial_grid: &'a SpatialGrid,
     pub soul_link_tension: f32,
 }
@@ -552,14 +439,16 @@ pub struct World {
 
     // Мобы, снаряды, кристаллы (Data-Oriented плоские массивы)
     pub mobs: MobTable,
-    pub projectiles: Vec<ProjectileEntity>,
-    pub gems: Vec<SoulGemEntity>,
-    pub structures: Vec<StructureEntity>,
-    pub acid_pools: Vec<AcidPoolEntity>,
-    pub black_holes: Vec<BlackHoleEntity>,
+    pub projectiles: super::projectiles::ProjectileTable,
+    pub gems: super::gems::GemTable,
+    used_gem_ids: HashSet<usize>,
+    next_reward_gem_id: usize,
+    pub structures: super::structures::StructureTable,
+    pub acid_pools: super::acid_pools::AcidPoolTable,
+    pub black_holes: super::black_holes::BlackHoleTable,
 
     // Директор
-    pub directors: Vec<DirectorState>,
+    pub directors: super::directors::DirectorTable,
 
     /// Tick-local packets drained before combat compacts the mob array.
     pub(in crate::ecs) damage_queue: Vec<DamagePacket>,
@@ -586,8 +475,8 @@ impl World {
             return false;
         }
         let scale = self.boss_player_count() as f32 / old_count as f32;
-        for structure in &mut self.structures {
-            if structure.structure_type == crate::content::structures::STRUCTURE_OBELISK {
+        for structure in self.structures.iter_mut() {
+            if *structure.structure_type == crate::content::structures::STRUCTURE_OBELISK {
                 structure.health.max *= scale;
                 structure.health.current *= scale;
             }
@@ -595,13 +484,13 @@ impl World {
         true
     }
 
-    pub fn boss_by_id(&self, id: PlayerId) -> Option<&BossPlayerState> {
-        self.bosses.index_of(id).map(|index| &self.bosses[index])
+    pub fn boss_by_id(&self, id: PlayerId) -> Option<super::bosses::BossRef<'_>> {
+        self.bosses.index_of(id).map(|index| self.bosses.row(index))
     }
 
-    pub fn boss_by_id_mut(&mut self, id: PlayerId) -> Option<&mut BossPlayerState> {
+    pub fn boss_by_id_mut(&mut self, id: PlayerId) -> Option<super::bosses::BossMut<'_>> {
         let index = self.bosses.index_of(id)?;
-        Some(&mut self.bosses[index])
+        Some(self.bosses.row_mut(index))
     }
 
     pub fn boss_player_count(&self) -> usize {
@@ -617,13 +506,13 @@ impl World {
     }
 
     pub fn nearest_live_boss_pos(&self, from: Vec2) -> Vec2 {
-        let mut target = self.bosses[0].boss_pos;
-        let mut distance = if self.bosses[0].boss_health.is_alive() {
+        let mut target = self.bosses.boss_pos[0];
+        let mut distance = if self.bosses.boss_health[0].is_alive() {
             from.distance_squared(target)
         } else {
             f32::MAX
         };
-        for player in self.bosses.others().iter().filter(|player| player.boss_health.is_alive()) {
+        for player in self.bosses.others().filter(|player| player.boss_health.is_alive()) {
             let candidate_distance = from.distance_squared(player.boss_pos);
             if candidate_distance < distance {
                 target = player.boss_pos;
@@ -641,7 +530,7 @@ impl World {
     }
 
     pub fn record_structure_contribution(&mut self, structure_id: usize) {
-        self.record_structure_contribution_for(self.bosses[0].id, structure_id);
+        self.record_structure_contribution_for(self.bosses.id[0], structure_id);
     }
 
     pub fn record_obelisk_contribution_for(&mut self, boss_id: PlayerId, structure_id: usize) {
@@ -653,7 +542,7 @@ impl World {
     }
 
     pub fn record_obelisk_contribution(&mut self, structure_id: usize) {
-        self.record_obelisk_contribution_for(self.bosses[0].id, structure_id);
+        self.record_obelisk_contribution_for(self.bosses.id[0], structure_id);
     }
 
     #[inline]
@@ -663,7 +552,7 @@ impl World {
 
     #[inline]
     pub fn boss_inventory_by_id(&self, boss_id: PlayerId) -> Option<&BossInventory> {
-        self.boss_by_id(boss_id).map(|boss| &boss.boss_inventory)
+        self.boss_by_id(boss_id).map(|boss| boss.boss_inventory)
     }
 
     #[inline]
@@ -675,7 +564,7 @@ impl World {
 
     pub fn grant_boss_player_xp(&mut self, player_id: PlayerId, amount: f32) {
         if let Some(boss) = self.boss_by_id_mut(player_id) && boss.boss_health.is_alive() {
-            boss.pending_level_ups += boss.boss_inventory.add_xp(amount);
+            *boss.pending_level_ups += boss.boss_inventory.add_xp(amount);
         }
     }
 
@@ -690,7 +579,7 @@ impl World {
         }
         let share = total_xp / living_count as f32;
         for player in self.bosses.iter_mut().filter(|player| player.boss_health.is_alive()) {
-            player.pending_level_ups += player.boss_inventory.add_xp(share);
+            *player.pending_level_ups += player.boss_inventory.add_xp(share);
         }
     }
 
@@ -761,6 +650,28 @@ impl World {
         result
     }
 
+    #[cfg(feature = "state-observer")]
+    pub(crate) fn observer_stored_rng(&self) -> Pcg32 {
+        // Deliberately exhaustive shape guard. The visitor ledger classifies storage, logical
+        // derived witnesses and replicated presentation independently from physical scratch.
+        let Self {
+            bosses: _, obelisk_contributors: _, structure_contributors: _,
+            simulation_tick: _, game_time: _, match_rules: _, simulation_rng: _,
+            spatial_grid: _, crowd_grid: _, scratch: _, lightning_arcs: _,
+            mobs: _, projectiles: _, gems: _, used_gem_ids: _, next_reward_gem_id: _,
+            structures: _, acid_pools: _, black_holes: _, directors: _, damage_queue: _,
+            next_entity_id: _, total_damage_dealt_to_boss: _, boss_altars_destroyed_total: _,
+            boss_obelisks_deactivated_total: _, soul_link_tension: _, obelisk_cycle_timer: _,
+            boss_model: _, is_headless: _, is_network_paused: _, pause_initiator: _,
+        } = self;
+        self.simulation_rng
+    }
+
+    #[cfg(feature = "state-observer")]
+    pub(crate) fn observer_gem_allocator(&self) -> (usize, &HashSet<usize>) {
+        (self.next_reward_gem_id, &self.used_gem_ids)
+    }
+
     pub fn simulation_rng_preview(&self) -> u32 {
         let mut rng = self.simulation_rng;
         rng.next_u32()
@@ -768,12 +679,12 @@ impl World {
 
     fn with_rng(simulation_rng: Pcg32, is_headless: bool) -> Self {
         Self {
-            bosses: BossRoster(vec![BossPlayerState::new(
+            bosses: BossRoster::from_players(vec![BossPlayerState::new(
                 PRIMARY_BOSS_ID,
                 Vec2::new(crate::core::MAP_WIDTH * 0.5, crate::core::MAP_HEIGHT * 0.5),
                 "Игрок",
                 0,
-            )]),
+            )]).expect("primary Boss is valid"),
             obelisk_contributors: HashMap::new(),
             structure_contributors: HashMap::new(),
             simulation_tick: 0,
@@ -785,12 +696,14 @@ impl World {
             scratch: TickScratch::default(),
             lightning_arcs: Vec::new(),
             mobs: MobTable::with_capacity(3000),
-            projectiles: Vec::with_capacity(1500),
-            gems: Vec::with_capacity(3000),
-            structures: Vec::new(),
-            acid_pools: Vec::new(),
-            black_holes: Vec::new(),
-            directors: vec![DirectorState::new(1)],
+            projectiles: super::projectiles::ProjectileTable::with_capacity(1500),
+            gems: super::gems::GemTable::with_capacity(3000),
+            used_gem_ids: HashSet::new(),
+            next_reward_gem_id: usize::MAX,
+            structures: super::structures::StructureTable::new(),
+            acid_pools: super::acid_pools::AcidPoolTable::new(),
+            black_holes: super::black_holes::BlackHoleTable::new(),
+            directors: [DirectorState::new(1)].into_iter().collect(),
             damage_queue: Vec::new(),
             next_entity_id: 1,
             total_damage_dealt_to_boss: 0.0,
@@ -807,7 +720,57 @@ impl World {
     }
 
     pub fn queue_boss_waypoint(&mut self, requested: Vec2, append: bool) -> Option<MoveClickEffect> {
-        self.bosses[0].queue_waypoint(requested, append)
+        self.bosses.row_mut(0).queue_waypoint(requested, append)
+    }
+
+    pub fn insert_dropped_gem(&mut self, mut gem: SoulGemEntity) {
+        self.assign_drop_ids(std::slice::from_mut(&mut gem), None);
+        self.gems.push(gem);
+    }
+
+    pub(super) fn append_dropped_gems(
+        &mut self,
+        drops: &mut Vec<SoulGemEntity>,
+        external_ids: &mut Vec<usize>,
+    ) {
+        if drops.is_empty() {
+            return;
+        }
+        self.assign_drop_ids(drops, Some(external_ids));
+        external_ids.clear();
+        self.gems.append(drops);
+    }
+
+    /// Claim IDs in drop order before extending the columns. Earlier drops in this
+    /// batch are already in the ledger, so only the original rows need checking.
+    fn assign_drop_ids(&mut self, drops: &mut [SoulGemEntity], external_ids: Option<&mut Vec<usize>>) {
+        let live = &self.gems.id[..];
+        let issued = &mut self.used_gem_ids;
+        issued.reserve(drops.len());
+
+        // A direct GemTable::push (e.g. a fixture) can bypass the ledger. Index
+        // only those exceptions for large waves; normal play allocates no index.
+        let external = external_ids
+            .filter(|_| drops.len() >= 128 && live.len() >= 64)
+            .map(|index| {
+                index.clear();
+                index.extend(live.iter().copied().filter(|id| !issued.contains(id)));
+                index.sort_unstable();
+                index.as_slice()
+            });
+        let mut claim = |id| {
+            let occupied = external.map_or_else(|| live.contains(&id), |index| index.binary_search(&id).is_ok());
+            !occupied && issued.insert(id)
+        };
+        for gem in drops {
+            if !claim(gem.id) {
+                while !claim(self.next_reward_gem_id) {
+                    self.next_reward_gem_id -= 1;
+                }
+                gem.id = self.next_reward_gem_id;
+                self.next_reward_gem_id -= 1;
+            }
+        }
     }
 
     pub fn alloc_id(&mut self) -> usize {

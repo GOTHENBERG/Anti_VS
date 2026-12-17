@@ -119,7 +119,7 @@ mod tests {
             h.publish_snapshot(&world.replication_frame());
             drop(h);
             guest.lock().service_guest_frame(&mut view, &mut batch);
-            view.ready() && world.bosses[0].human_controlled
+            view.ready() && world.bosses.human_controlled[0]
         });
         let slot = guest.assigned_player_id().unwrap();
         let input = |direction: Vec2, dash_pressed| Command::BossInput {

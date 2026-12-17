@@ -9,6 +9,7 @@ use draft::DraftCache;
 
 #[derive(Default)]
 pub(crate) struct BossHudCache {
+    pub(super) vitals: super::vitals::Vitals,
     clock: super::data::HudClock,
     panels: PanelCache,
     hp: DisplayText<(u64, u64)>,
@@ -20,6 +21,11 @@ pub(crate) struct BossHudCache {
     weapon_levels: [DisplayText<(u32, bool, u8)>; 6],
     passive_levels: [DisplayText<u8>; 6],
     draft: DraftCache,
+}
+
+pub(super) fn feedback_top(width: f32) -> f32 {
+    let layout = BossLayout::new(width);
+    layout.panel.bottom().max(layout.controls[2].bottom()) + 3.
 }
 
 pub(crate) fn boss_hud_blocks_pointer(size: Vec2, mouse: Vec2, has_modal: bool) -> bool {
@@ -40,7 +46,7 @@ pub fn render_boss_ui(
 ) -> UiInteraction {
     let w = screen_width();
     let h = screen_height();
-    let (mx, my) = mouse_position();
+    let (mx, my) = crate::camera_input::hud_mouse();
     let mut interaction = UiInteraction::default();
     let mut hovered_weapon = None;
     let mut hovered_passive = None;
@@ -65,16 +71,16 @@ pub fn render_boss_ui(
         h: panel_h,
     } = layout.panel;
     let compact = layout.compact;
-    let boss = &world.bosses[0];
+    let boss = world.bosses.row(0);
 
-    draw_rectangle(panel_x, panel_y, panel_w, panel_h, Color::new(0.04, 0.045, 0.075, 0.95));
+    draw_rectangle(panel_x, panel_y, panel_w, panel_h, Color::from_rgba(15, 19, 35, 248));
     draw_rectangle_lines(
         panel_x,
         panel_y,
         panel_w,
         panel_h,
         1.5,
-        Color::new(0.45, 0.50, 0.65, 0.88),
+        Color::from_rgba(181, 133, 86, 230),
     );
 
     // Строка 1: Имя, Уровень, HP полоса, XP полоса
@@ -93,29 +99,19 @@ pub fn render_boss_ui(
     let hp_bar_w = layout.hp_bar.w;
     let hp_bar_x = layout.hp_bar.x;
     let hp_bar_y = layout.hp_bar.y;
-    let hp_frac = (boss.boss_health.current / boss.boss_health.max.max(1.0)).clamp(0.0, 1.0);
-    draw_rectangle(hp_bar_x, hp_bar_y, hp_bar_w, 13.0, Color::new(0.20, 0.06, 0.08, 0.95));
-    draw_rectangle(
-        hp_bar_x,
-        hp_bar_y,
-        hp_bar_w * hp_frac,
-        13.0,
-        Color::new(0.80, 0.18, 0.22, 1.0),
-    );
-    draw_rectangle_lines(hp_bar_x, hp_bar_y, hp_bar_w, 13.0, 1.0, Color::new(0.5, 0.2, 0.2, 0.9));
     let (hp, max_hp) = (boss.boss_health.current, boss.boss_health.max);
+    cache.vitals.draw(layout.hp_bar, boss.id, hp, max_hp, clock.time_remaining_secs());
     let hp_txt = cache.hp.get(
         (rounded_key(hp, 1.0), rounded_key(max_hp, 1.0)),
         format_args!("{hp:.0} / {max_hp:.0} HP"),
     );
-    let hp_tw = fonts.measure_text(hp_txt, 10.0).width;
-    fonts.draw_text(
-        hp_txt,
-        hp_bar_x + (hp_bar_w - hp_tw) / 2.0,
-        hp_bar_y + 10.0,
-        10.0,
-        WHITE,
-    );
+    let hp_size = 10. * ((hp_bar_w - 4.).max(1.) / fonts.measure_text(hp_txt, 10.).width.max(1.)).min(1.);
+    let hp_tw = fonts.measure_text(hp_txt, hp_size).width;
+    let left = hp_bar_x + (hp_bar_w - hp_tw) / 2.;
+    for (dx, dy) in [(0., -1.), (-1., 0.), (1., 0.), (0., 1.)] {
+        fonts.draw_text(hp_txt, left + dx, hp_bar_y + 10. + dy, hp_size, Color::from_hex(0x171322));
+    }
+    fonts.draw_text(hp_txt, left, hp_bar_y + 10., hp_size, WHITE);
 
     // XP полоса
     let xp_bar_w = layout.xp_bar.w;

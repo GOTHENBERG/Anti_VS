@@ -1,29 +1,44 @@
 use macroquad::prelude::*;
 use crate::ecs::mobs::VisibleMobRef;
 use crate::ecs::components::inventory::WeaponType;
-use crate::ecs::world::{BossPlayerState, MatchView, MoveClickEffect};
+use crate::ecs::world::{MatchView, MoveClickEffect};
 use crate::window_presentation::{RenderFrame};
 use crate::render::font::GameFonts;
+use crate::render::mob_hits::feedback::{Accents, Meter, MeterId};
 use crate::render::mob_culling::{HERO_LABEL_SIZE, ViewBounds, hero_enrage_label};
 #[cfg(feature = "allocation-profile")]
 use crate::render::mob_culling::{MobCullProfile, MobCullingMetrics};
 use crate::render::sprites::{
-    draw_blood_altar, draw_boss, draw_environment, draw_mob_details, draw_mob_sprite, draw_obelisk,
-    draw_projectile_sprite, draw_wall,
+    draw_blood_altar, draw_environment, draw_mob_details, draw_mob_sprite, draw_obelisk,
+    draw_projectile_sprite, draw_wall, WalkCycles,
 };
 use crate::render::textures::GameTextures;
+
+mod stage;
+use crate::render::sprites::paladin::Players;
 
 const ALTAR_TIER_LABELS: [&str; 16] = [
     "T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12", "T13", "T14", "T15", "T16",
 ];
 
 pub fn render_world(frame: &RenderFrame<'_>, fonts: &GameFonts, textures: &GameTextures, cam_pos: Vec2, cam_zoom: f32) {
+    render_world_with_walks(frame, fonts, textures, cam_pos, cam_zoom, None);
+}
+
+pub(crate) fn render_world_with_walks(
+    frame: &RenderFrame<'_>,
+    fonts: &GameFonts,
+    textures: &GameTextures,
+    cam_pos: Vec2,
+    cam_zoom: f32,
+    walks: Option<&WalkCycles>,
+) {
     let world = &frame.state;
-    render_world_inner(frame, fonts, textures, cam_pos, cam_zoom, |view, time, zoom| {
+    render_world_inner(frame, fonts, textures, cam_pos, cam_zoom, walks, |view, queue| {
         let visible = world.mobs.positions().iter().zip(world.mobs.radii()).enumerate()
             .filter(|&(_, (&pos, &radius))| view.submits(pos, radius))
-            .map(|(slot, _)| world.mobs.row(slot));
-        draw_visible_mobs(visible, time, textures, fonts, world.bosses[0].boss_pos, zoom);
+            .map(|(slot, _)| stage::Entry::mob(slot, world.mobs.row(slot)));
+        queue.extend(visible);
     });
 }
 
@@ -37,12 +52,36 @@ pub(crate) fn render_world_profiled(
     culling: &mut MobCullProfile<'_>,
 ) -> MobCullingMetrics {
     let world = &frame.state;
-    render_world_inner(frame, fonts, textures, cam_pos, cam_zoom, |view, time, zoom| {
+    render_world_inner(frame, fonts, textures, cam_pos, cam_zoom, None, |view, queue| {
         let metrics = culling.select(world, view);
-        let visible = culling.selected().iter().map(|&index| world.mobs.row(index));
-        draw_visible_mobs(visible, time, textures, fonts, world.bosses[0].boss_pos, zoom);
+        let visible = culling.selected().iter().map(|&index| stage::Entry::mob(index, world.mobs.row(index)));
+        queue.extend(visible);
         metrics
     })
+}
+
+// Slots are frame-local and are immediately resolved against the same immutable view.
+fn visible_layer_slots(
+    view: ViewBounds,
+    bounds: impl Iterator<Item = (Vec2, f32)>,
+) -> impl Iterator<Item = usize> {
+    bounds.enumerate().filter_map(move |(slot, (pos, radius))| {
+        view.overlaps_radius(pos, radius).then_some(slot)
+    })
+}
+
+fn visible_pool_slots<'a>(world: &MatchView<'a>, view: ViewBounds) -> impl Iterator<Item = usize> + use<'a> {
+    let pools = world.acid_pools;
+    visible_layer_slots(view, pools.pos.iter().copied().zip(pools.radius.iter().copied()))
+}
+
+fn visible_gem_slots<'a>(world: &MatchView<'a>, view: ViewBounds) -> impl Iterator<Item = usize> + use<'a> {
+    visible_layer_slots(view, world.gems.pos.iter().map(|&pos| (pos, 35.0)))
+}
+
+fn visible_projectile_slots<'a>(world: &MatchView<'a>, view: ViewBounds) -> impl Iterator<Item = usize> + use<'a> {
+    let shots = world.projectiles;
+    visible_layer_slots(view, shots.pos.iter().copied().zip(shots.radius.iter().map(|r| r + 15.0)))
 }
 
 fn render_world_inner<R>(
@@ -51,16 +90,23 @@ fn render_world_inner<R>(
     textures: &GameTextures,
     cam_pos: Vec2,
     cam_zoom: f32,
-    draw_mobs: impl FnOnce(ViewBounds, f32, f32) -> R,
+    walks: Option<&WalkCycles>,
+    draw_mobs: impl FnOnce(ViewBounds, &mut Vec<stage::Entry>) -> R,
 ) -> R {
     let world = &frame.state;
-    let time = get_time() as f32;
+    let now = get_time();
+    let time = now as f32;
+    let players = Players::new(world.bosses, walks, time, cam_pos, cam_zoom.max(0.15));
+    // One serial covers the full world pass (structures, mobs and players).
+    if let Some(store) = frame.mob_hits {
+        store.borrow_mut().begin(now);
+    }
 
     let zoom_clamped = cam_zoom.max(0.15);
     let view = ViewBounds::for_submission(cam_pos, cam_zoom, vec2(screen_width(), screen_height()));
     let in_view = |pos, radius| view.overlaps_radius(pos, radius);
 
-    // 1. Отрисовка большой арены (плиты, разломы, колонны с фрустум-куллингом)
+    // 1. Отрисовка большой арены (сцена, паркет, софиты с фрустум-куллингом)
     draw_environment(
         crate::core::MAP_WIDTH,
         crate::core::MAP_HEIGHT,
@@ -72,10 +118,8 @@ fn render_world_inner<R>(
     );
 
     // 2. Кислотные лужи (Poison Pools) — мягкий полупрозрачный токсичный туман
-    for pool in world.acid_pools {
-        if !in_view(pool.pos, pool.radius) {
-            continue;
-        }
+    for slot in visible_pool_slots(world, view) {
+        let pool = world.acid_pools.row(slot);
         let alpha = (pool.lifetime / 4.0).clamp(0.0, 1.0);
         let (color, border_color) = if pool.is_director_source {
             // Чумные споры Директора: ядовито-фиолетовая слизь (ранит босса)
@@ -113,100 +157,14 @@ fn render_world_inner<R>(
     }
 
     // 2.1 Инфернальные маркеры движения мыши (RTS Click Indicator) и очередь пути
-    draw_move_click_effects(&world.bosses[0], frame.effects.move_click_effects);
+    draw_move_click_effects(world.bosses.row(0), players[0].at, frame.effects.move_click_effects);
 
-    // 3. Разрушаемые структуры (Алтари Крови, Стены, Обелиски)
-    let pestilence_lvl = world.directors.first().map_or(0, |d| d.grade_pestilence);
-    for structure in world.structures {
-        let view_pad = if structure.structure_type == crate::content::structures::STRUCTURE_OBELISK { 220.0 } else { 180.0 };
-        if !in_view(structure.pos, view_pad) {
-            continue;
-        }
-
-        match structure.structure_type {
-            altar_type if crate::content::structures::is_altar_structure_type(altar_type) => {
-                let half = crate::content::structures::ALTAR_HALF_EXTENT;
-                draw_rectangle_lines(
-                    structure.pos.x - half,
-                    structure.pos.y - half,
-                    half * 2.0,
-                    half * 2.0,
-                    1.5,
-                    Color::new(1.0, 0.45, 0.35, 0.50),
-                );
-            }
-            crate::content::structures::STRUCTURE_WALL => {
-                let half = crate::content::structures::WALL_RADIUS;
-                draw_rectangle_lines(
-                    structure.pos.x - half,
-                    structure.pos.y - half,
-                    half * 2.0,
-                    half * 2.0,
-                    1.5,
-                    Color::new(0.6, 0.8, 1.0, 0.8),
-                );
-            }
-            crate::content::structures::STRUCTURE_OBELISK => {
-                let half = crate::content::structures::OBELISK_FOOTPRINT_HALF_EXTENT;
-                let border = if structure.is_active {
-                    Color::new(1.0, 0.2, 0.9, 0.95)
-                } else {
-                    Color::new(0.72, 0.58, 0.32, 0.55)
-                };
-                draw_rectangle_lines(
-                    structure.pos.x - half,
-                    structure.pos.y - half,
-                    half * 2.0,
-                    half * 2.0,
-                    1.5,
-                    border,
-                );
-                draw_circle_lines(
-                    structure.pos.x,
-                    structure.pos.y,
-                    crate::content::structures::OBELISK_RADIUS,
-                    1.4,
-                    Color::new(border.r, border.g, border.b, 0.72),
-                );
-            }
-            _ => {}
-        }
-
-        match structure.structure_type {
-            altar_type if crate::content::structures::is_altar_structure_type(altar_type) => {
-                if pestilence_lvl > 0 {
-                    let miasma_radius = 160.0f32;
-                    let pulse = (time * 2.5).sin() * 6.0;
-                    let r = miasma_radius + pulse;
-                    let alpha = 0.12 + (time * 2.0).sin().abs() * 0.06;
-                    draw_circle(structure.pos.x, structure.pos.y, r, Color::new(0.55, 0.10, 0.75, alpha));
-                    draw_circle_lines(structure.pos.x, structure.pos.y, r, 1.8, Color::new(0.75, 0.20, 0.95, alpha * 2.0));
-                }
-                let altar_tier = crate::content::structures::altar_tier_from_structure_type(structure.structure_type).unwrap_or(1);
-                draw_blood_altar(structure.pos, structure.health.current, structure.health.max, altar_tier, time, textures);
-                fonts.draw_heading(
-                    ALTAR_TIER_LABELS[usize::from(altar_tier - 1)],
-                    structure.pos.x - 10.0,
-                    structure.pos.y - 54.0,
-                    11.0,
-                    GOLD,
-                );
-            }
-            crate::content::structures::STRUCTURE_WALL => {
-                draw_wall(structure.pos, structure.health.current, structure.health.max, structure.lifetime, structure.max_lifetime, textures);
-            }
-            crate::content::structures::STRUCTURE_OBELISK => {
-                draw_obelisk(structure.pos, structure.health.current, structure.health.max, structure.is_active, structure.state_timer, time, textures, fonts);
-            }
-            _ => {}
-        }
-    }
+    // 3. Footprints, auras and shadows stay behind every standing object.
+    stage::footprints(world, view, time);
 
     // 4. Кристаллы душ (Soul Gems & Magnet Orbs)
-    for gem in world.gems {
-        if !in_view(gem.pos, 35.0) {
-            continue;
-        }
+    for slot in visible_gem_slots(world, view) {
+        let gem = world.gems.row(slot);
         if gem.is_magnet {
             if let Some(chest_tex) = textures.chest.as_ref() {
                 let pulse = (time * 6.0).sin() * 2.5;
@@ -275,13 +233,17 @@ fn render_world_inner<R>(
         }
     }
 
-    let culling_metrics = draw_mobs(view, time, zoom_clamped);
+    let culling_metrics = stage::QUEUE.with(|pool| {
+        let mut queue = pool.borrow_mut();
+        queue.clear();
+        let metrics = draw_mobs(view, &mut queue);
+        stage::paint(&mut queue, frame, fonts, textures, &players, view, time, zoom_clamped);
+        metrics
+    });
 
     // 6. Отрисовка снарядов (с обновленными эффектами для босса и мобов)
-    for proj in world.projectiles {
-        if !in_view(proj.pos, proj.radius + 15.0) {
-            continue;
-        }
+    for slot in visible_projectile_slots(world, view) {
+        let proj = world.projectiles.row(slot);
         draw_projectile_sprite(proj, textures);
     }
 
@@ -306,14 +268,14 @@ fn render_world_inner<R>(
     draw_black_holes(world, time, fonts);
 
     // 7.3 Связующая Энергетическая цепь (Soul Link) между живыми боссами
-    draw_soul_link(world, time);
+    draw_soul_link(world, &players, time);
 
     // 8. Отрисовка Босса (Соло-героя)
-    let bx = world.bosses[0].boss_pos.x;
-    let by = world.bosses[0].boss_pos.y;
+    let bx = players[0].at.x;
+    let by = players[0].at.y;
 
     // Аура медитации (если отдыхает и восстанавливается)
-    if world.bosses[0].boss_still_time >= 1.2 {
+    if world.bosses.boss_still_time[0] >= 1.2 {
         let pulse = (time * 5.0).sin() * 6.0;
         draw_circle_lines(bx, by, 45.0 + pulse, 3.5, Color::new(0.2, 1.0, 0.4, 0.95));
         draw_circle_lines(bx, by, 65.0 + pulse * 1.5, 2.0, Color::new(0.3, 1.0, 0.5, 0.6));
@@ -321,8 +283,8 @@ fn render_world_inner<R>(
     }
 
     // Аура Спорового Мицелия (Исцеляющие грибы и командная аура под ногами босса при остановке)
-    let mush_lvl = world.bosses[0].boss_inventory.get_passive_level(crate::ecs::components::inventory::PassiveType::SporeMushroom);
-    if world.bosses[0].boss_mushroom_still_time >= 0.4 && mush_lvl > 0 {
+    let mush_lvl = world.bosses.boss_inventory[0].get_passive_level(crate::ecs::components::inventory::PassiveType::SporeMushroom);
+    if world.bosses.boss_mushroom_still_time[0] >= 0.4 && mush_lvl > 0 {
         let aura_radius = 160.0 + (mush_lvl as f32) * 50.0;
         let pulse = (time * 4.0).sin() * 5.0;
         let ring_radius = aura_radius + pulse;
@@ -348,8 +310,8 @@ fn render_world_inner<R>(
     }
 
     // Способность: Огненная Аура / Пекло Преисподней (Fire Aura & Nether Blaze)
-    let has_fire_aura = world.bosses[0].boss_inventory.has_weapon(WeaponType::FireAura);
-    let has_nether_blaze = world.bosses[0].boss_inventory.has_weapon(WeaponType::NetherBlaze);
+    let has_fire_aura = world.bosses.boss_inventory[0].has_weapon(WeaponType::FireAura);
+    let has_nether_blaze = world.bosses.boss_inventory[0].has_weapon(WeaponType::NetherBlaze);
     if has_fire_aura || has_nether_blaze {
         let aura_radius = if has_nether_blaze { 150.0 } else { 110.0 };
         let flame_count = if has_nether_blaze { 12 } else { 8 };
@@ -372,7 +334,7 @@ fn render_world_inner<R>(
     }
 
     // Способность: Ледниковая Буря (Blizzard Storm)
-    if world.bosses[0].boss_inventory.has_weapon(WeaponType::BlizzardStorm) {
+    if world.bosses.boss_inventory[0].has_weapon(WeaponType::BlizzardStorm) {
         let blizzard_radius = 160.0;
         let pulse = (time * 4.0).sin() * 5.0;
         draw_circle(bx, by, blizzard_radius + pulse, Color::new(0.2, 0.65, 1.0, 0.12));
@@ -388,8 +350,8 @@ fn render_world_inner<R>(
     }
 
     // Эволюция: Шквал Лезвий (BladeSquall) — вращающийся вихрь клинков
-    if world.bosses[0].boss_inventory.has_weapon(WeaponType::BladeSquall) {
-        let blade_count = (8 + world.bosses[0].boss_inventory.get_twin_prism_projectiles()).min(16) as usize;
+    if world.bosses.boss_inventory[0].has_weapon(WeaponType::BladeSquall) {
+        let blade_count = (8 + world.bosses.boss_inventory[0].get_twin_prism_projectiles()).min(16) as usize;
         let radius = 78.0;
         for i in 0..blade_count {
             let angle = (time * 5.5) + (i as f32) * std::f32::consts::TAU / (blade_count as f32);
@@ -418,9 +380,9 @@ fn render_world_inner<R>(
     }
 
     // Святой Молот (HolyHammer) — вращающиеся освященные молоты
-    if world.bosses[0].boss_inventory.has_weapon(WeaponType::HolyHammer) {
-        let extra_proj = world.bosses[0].boss_inventory.get_weapon(WeaponType::HolyHammer).map(|w| w.bonus_projectiles as usize).unwrap_or(0);
-        let hammer_count = (2 + extra_proj + world.bosses[0].boss_inventory.get_twin_prism_projectiles()).clamp(2, 6);
+    if world.bosses.boss_inventory[0].has_weapon(WeaponType::HolyHammer) {
+        let extra_proj = world.bosses.boss_inventory[0].get_weapon(WeaponType::HolyHammer).map(|w| w.bonus_projectiles as usize).unwrap_or(0);
+        let hammer_count = (2 + extra_proj + world.bosses.boss_inventory[0].get_twin_prism_projectiles()).clamp(2, 6);
         let radius = 86.0;
         for i in 0..hammer_count {
             let angle = (time * 3.8) + (i as f32) * std::f32::consts::TAU / (hammer_count as f32);
@@ -449,8 +411,8 @@ fn render_world_inner<R>(
     }
 
     // Эволюция: Бастион Света (LightBastion) — вращающиеся священные щиты
-    if world.bosses[0].boss_inventory.has_weapon(WeaponType::LightBastion) {
-        let shield_count = (3 + world.bosses[0].boss_inventory.get_twin_prism_projectiles()).min(6) as usize;
+    if world.bosses.boss_inventory[0].has_weapon(WeaponType::LightBastion) {
+        let shield_count = (3 + world.bosses.boss_inventory[0].get_twin_prism_projectiles()).min(6) as usize;
         let radius = 98.0;
         for i in 0..shield_count {
             let angle = (time * 3.5) + (i as f32) * std::f32::consts::TAU / (shield_count as f32);
@@ -479,8 +441,8 @@ fn render_world_inner<R>(
     }
 
     // Орбитальные Бастионы (AegisOrbiters) — защитные кристаллы-барьеры
-    if world.bosses[0].boss_inventory.has_weapon(WeaponType::AegisOrbiters) {
-        let bastion_count = (3 + world.bosses[0].boss_inventory.get_twin_prism_projectiles()).clamp(3, 7) as usize;
+    if world.bosses.boss_inventory[0].has_weapon(WeaponType::AegisOrbiters) {
+        let bastion_count = (3 + world.bosses.boss_inventory[0].get_twin_prism_projectiles()).clamp(3, 7) as usize;
         let radius = 106.0;
         for i in 0..bastion_count {
             let angle = (-time * 2.8) + (i as f32) * std::f32::consts::TAU / (bastion_count as f32);
@@ -507,8 +469,8 @@ fn render_world_inner<R>(
     }
 
     // Эволюция: Несокрушимая Крепость (InvincibleBastion) — сверхпрочное силовое поле и крепости
-    if world.bosses[0].boss_inventory.has_weapon(WeaponType::InvincibleBastion) {
-        let bastion_count = (4 + world.bosses[0].boss_inventory.get_twin_prism_projectiles()).clamp(4, 8) as usize;
+    if world.bosses.boss_inventory[0].has_weapon(WeaponType::InvincibleBastion) {
+        let bastion_count = (4 + world.bosses.boss_inventory[0].get_twin_prism_projectiles()).clamp(4, 8) as usize;
         let radius = 125.0;
         let pulse = (time * 4.0).sin() * 3.0;
 
@@ -541,10 +503,10 @@ fn render_world_inner<R>(
     }
 
     // Орбитальный Гримуар / Инфернальная Литургия: вращающиеся книги/скрижали
-    let has_scriptures = world.bosses[0].boss_inventory.has_weapon(WeaponType::SacredScriptures);
-    let has_liturgy = world.bosses[0].boss_inventory.has_weapon(WeaponType::InfernalLiturgy);
+    let has_scriptures = world.bosses.boss_inventory[0].has_weapon(WeaponType::SacredScriptures);
+    let has_liturgy = world.bosses.boss_inventory[0].has_weapon(WeaponType::InfernalLiturgy);
     if has_scriptures || has_liturgy {
-        let book_count = (if has_liturgy { 4 } else { 2 }) + world.bosses[0].boss_inventory.get_twin_prism_projectiles() as usize;
+        let book_count = (if has_liturgy { 4 } else { 2 }) + world.bosses.boss_inventory[0].get_twin_prism_projectiles() as usize;
         let radius = if has_liturgy { 114.0 } else { 90.0 };
         let book_col = if has_liturgy { ORANGE } else { GOLD };
         let speed = if has_liturgy { 5.0 } else { 4.2 };
@@ -572,9 +534,9 @@ fn render_world_inner<R>(
     }
 
     // Защитный барьер Астрального Савана / Савана Кровавого Императора
-    if world.bosses[0].boss_inventory.astral_cloak_charges > 0 {
-        let charges = world.bosses[0].boss_inventory.astral_cloak_charges;
-        let is_shroud = world.bosses[0].boss_inventory.has_weapon(WeaponType::BloodEmperorShroud);
+    if world.bosses.boss_inventory[0].astral_cloak_charges > 0 {
+        let charges = world.bosses.boss_inventory[0].astral_cloak_charges;
+        let is_shroud = world.bosses.boss_inventory[0].has_weapon(WeaponType::BloodEmperorShroud);
         let ring_col = if is_shroud {
             Color::new(0.9, 0.15, 0.25, 0.75 + (time * 4.0).sin() * 0.2)
         } else {
@@ -585,49 +547,32 @@ fn render_world_inner<R>(
         draw_circle_lines(bx, by, barrier_rad + 4.0, 1.0, Color::new(ring_col.r, ring_col.g, ring_col.b, 0.35));
     }
 
-    // Тело и экипировка Босса
-    if world.bosses[0].boss_health.is_alive() {
-        draw_boss(
-            world.bosses[0].boss_pos,
-            world.bosses[0].boss_vel,
-            world.bosses[0].boss_facing,
-            world.bosses[0].boss_invulnerable_timer > 0.0,
-            world.bosses[0].boss_skin,
-            time,
-            textures,
-        );
-        draw_boss_name(&world.bosses[0].boss_name, world.bosses[0].boss_pos, fonts, Color::new(0.95, 0.88, 0.68, 0.96));
+    // Name and halo are navigation markers, not part of the depth-sorted body.
+    if world.bosses.boss_health[0].is_alive() {
+        crate::render::sprites::paladin::nimbus(players[0].at, world.bosses.boss_invulnerable_timer[0] > 0., time);
+        draw_boss_name(&world.bosses.boss_name[0], players[0].at, fonts, Color::new(0.95, 0.88, 0.68, 0.96));
     } else {
         draw_downed_boss(
-            world.bosses[0].boss_pos,
-            world.bosses[0].revive_progress,
-            &world.bosses[0].boss_name,
+            players[0].at,
+            world.bosses.revive_progress[0],
+            &world.bosses.boss_name[0],
             textures,
             fonts,
         );
     }
 
-    for player in world.bosses.others() {
-        if !in_view(player.boss_pos, 72.0) {
+    for (slot, player) in world.bosses.iter().enumerate().skip(1) {
+        if !in_view(players[slot].at, 72.0) {
             continue;
         }
         if player.boss_health.is_alive() {
-            draw_boss(
-                player.boss_pos,
-                player.boss_vel,
-                player.boss_facing,
-                player.boss_invulnerable_timer > 0.0,
-                player.boss_skin,
-                time,
-                textures,
-            );
-            draw_boss_name(&player.boss_name, player.boss_pos, fonts, Color::new(0.55, 0.85, 1.0, 0.98));
-            let hp_ratio = (player.boss_health.current / player.boss_health.max.max(1.0)).clamp(0.0, 1.0);
-            draw_rectangle(player.boss_pos.x - 24.0, player.boss_pos.y + 35.0, 48.0, 4.0, DARKGRAY);
-            draw_rectangle(player.boss_pos.x - 24.0, player.boss_pos.y + 35.0, 48.0 * hp_ratio, 4.0, SKYBLUE);
+            crate::render::sprites::paladin::nimbus(players[slot].at, player.boss_invulnerable_timer > 0., time);
+            draw_boss_name(&player.boss_name, players[slot].at, fonts, Color::new(0.55, 0.85, 1.0, 0.98));
+            let hp = Meter::observe(frame.mob_hits, MeterId::Player(player.id), player.boss_health.current, player.boss_health.max);
+            hp.draw(Rect::new(players[slot].at.x - 24., players[slot].at.y + 35., 48., 4.), SKYBLUE);
         } else {
             draw_downed_boss(
-                player.boss_pos,
+                players[slot].at,
                 player.revive_progress,
                 &player.boss_name,
                 textures,
@@ -646,26 +591,27 @@ fn render_world_inner<R>(
         color.a = alpha;
         draw_circle(p.pos.x, p.pos.y, p.radius, color);
     }
+    if let Some(store) = frame.mob_hits {
+        store.borrow().draw_finishes(zoom_clamped, in_view);
+    }
+    stage::captions(frame, view, fonts, zoom_clamped);
     culling_metrics
 }
 
-fn draw_visible_mobs<'a>(
+fn draw_details<'a>(
     visible_mobs: impl Iterator<Item = VisibleMobRef<'a>> + Clone,
     time: f32,
     textures: &GameTextures,
     fonts: &GameFonts,
     boss_pos: Vec2,
     zoom: f32,
+    hits: Option<&crate::render::mob_hits::HitStore>,
 ) {
-    // Спрайты и тени используют один атлас. Цветные примитивы рисуются после него,
-    // чтобы каждый моб не создавал отдельные буферы для двух состояний текстуры.
-    for mob in visible_mobs.clone() {
-        draw_mob_sprite(mob, time, textures, boss_pos);
-    }
-
     let status_sides = if zoom < 0.5 { 6 } else { 12 };
     for mob in visible_mobs {
-        draw_mob_details(mob, time, textures, boss_pos, zoom);
+        let meter = || Meter::observe(hits, MeterId::Mob(mob.id, mob.tier), mob.health.current, mob.health.max);
+        let small = (!mob.is_hero && matches!(mob.tier, 4 | 8)).then(meter);
+        draw_mob_details(mob, time, textures, boss_pos, zoom, small);
 
         // Наложение статусных эффектов (заморозка, горение, яд)
         if mob.status.is_frozen() {
@@ -679,15 +625,12 @@ fn draw_visible_mobs<'a>(
         }
 
         if mob.is_hero {
-            let hp_pct = (mob.health.current / mob.health.max).clamp(0.0, 1.0);
             let bar_w = 110.0;
             let bar_h = 7.0;
             let bar_x = mob.pos.x - bar_w / 2.0;
             let bar_y = mob.pos.y - mob.radius - 22.0;
 
-            draw_rectangle(bar_x - 1.0, bar_y - 1.0, bar_w + 2.0, bar_h + 2.0, Color::new(0.05, 0.05, 0.08, 0.95));
-            draw_rectangle(bar_x, bar_y, bar_w * hp_pct, bar_h, if mob.tier == 17 { Color::new(0.65, 0.25, 0.95, 1.0) } else { RED });
-            draw_rectangle_lines(bar_x, bar_y, bar_w, bar_h, 1.5, GOLD);
+            meter().draw(Rect::new(bar_x, bar_y, bar_w, bar_h), if mob.tier == 17 { VIOLET } else { GOLD });
 
             let label = hero_enrage_label(mob);
             let enrage_color = if mob.hero_enrage_timer > 0.0 {
@@ -750,11 +693,11 @@ fn draw_downed_boss(pos: Vec2, revive_progress: f32, name: &str, textures: &Game
     fonts.draw_heading(&format!("ВОСКРЕШЕНИЕ {:.1}с", remaining), pos.x - 50.0, pos.y + 63.0, 10.0, SKYBLUE);
 }
 
-fn draw_move_click_effects(boss: &BossPlayerState, effects: &[MoveClickEffect]) {
+fn draw_move_click_effects(boss: crate::ecs::bosses::BossRef<'_>, origin: Vec2, effects: &[MoveClickEffect]) {
     // 1. Отрисовка очереди маршрута (Shift-waypoint path)
     if !boss.waypoints.is_empty() {
-        let mut prev = boss.boss_pos;
-        for &wp in &boss.waypoints {
+        let mut prev = origin;
+        for &wp in boss.waypoints {
             draw_line(prev.x, prev.y, wp.x, wp.y, 2.0, Color::new(0.92, 0.28, 0.16, 0.45));
             draw_circle(wp.x, wp.y, 4.0, Color::new(1.0, 0.60, 0.18, 0.75));
             draw_circle_lines(wp.x, wp.y, 6.5, 1.2, Color::new(0.92, 0.22, 0.12, 0.85));
@@ -799,11 +742,11 @@ fn draw_move_click_effects(boss: &BossPlayerState, effects: &[MoveClickEffect]) 
 
 /// Отрисовка связующей Энергетической цепи (Soul Link) между живыми боссами.
 /// Кольцевая топология, электрические струны, бегущие плазменные импульсы и нити воссоединения.
-fn draw_soul_link(world: &MatchView<'_>, time: f32) {
+fn draw_soul_link(world: &MatchView<'_>, players: &Players, time: f32) {
     let ring = crate::ecs::systems::coop::SoulLinkRing::from_bosses(world.bosses);
     for (a_slot, b_slot) in ring.edges() {
-        let a = world.bosses[a_slot].boss_pos;
-        let b = world.bosses[b_slot].boss_pos;
+        let a = players[a_slot].at;
+        let b = players[b_slot].at;
         let diff = b - a;
         let dist = diff.length();
         if dist <= 0.01 { continue; }
@@ -852,7 +795,7 @@ fn draw_soul_link(world: &MatchView<'_>, time: f32) {
         if rev_prog > 0.0 {
             let prog = (rev_prog / crate::ecs::systems::coop::REVIVE_SECONDS).clamp(0.0, 1.0);
             for &slot in ring.boss_slots() {
-                let bp = world.bosses[slot].boss_pos;
+                let bp = players[slot].at;
                 let diff = pos - bp;
                 let d = diff.length();
                 if d <= 1200.0 {
@@ -865,8 +808,8 @@ fn draw_soul_link(world: &MatchView<'_>, time: f32) {
         }
     };
 
-    if !world.bosses[0].boss_health.is_alive() {
-        check_revive(world.bosses[0].boss_pos, world.bosses[0].revive_progress);
+    if !world.bosses.boss_health[0].is_alive() {
+        check_revive(players[0].at, world.bosses.revive_progress[0]);
     }
     for coop in world.bosses.others() {
         if !coop.boss_health.is_alive() {
@@ -877,7 +820,7 @@ fn draw_soul_link(world: &MatchView<'_>, time: f32) {
 
 /// Отрисовка чёрных дыр: предупреждение (1с красный круг и руна) и активный вращающийся космический вихрь
 fn draw_black_holes(world: &MatchView<'_>, time: f32, fonts: &GameFonts) {
-    for bh in world.black_holes {
+    for bh in world.black_holes.iter() {
         let cp = bh.center_pos;
         if !bh.is_active {
             // 1с красное предупреждение
@@ -925,5 +868,70 @@ fn draw_black_holes(world: &MatchView<'_>, time: f32, fonts: &GameFonts) {
             draw_circle_lines(cp.x, cp.y, bh.radius * 0.65, 2.5, Color::new(0.85, 0.35, 1.0, 0.95));
             draw_circle_lines(cp.x, cp.y, bh.radius * 0.68, 1.2, WHITE);
         }
+    }
+}
+
+#[cfg(test)]
+mod layer_selection_tests {
+    use super::*;
+    use crate::ecs::components::combat::{DamageType, Faction};
+    use crate::ecs::world::{AcidPoolEntity, ProjectileEntity, SoulGemEntity, World};
+
+    #[test]
+    fn wide_presentation_selects_same_order_and_only_builds_visible_rows() {
+        let mut state = World::seeded(81, true);
+        let view = ViewBounds { min: vec2(1000.0, 1000.0), max: vec2(1100.0, 1100.0) };
+        // Per layer: interior, just touching left, just outside left, and touching bottom-right.
+        // Most entries of a large frame are off-screen and must not construct display rows.
+        for i in 0..1024 {
+            let (pool, gem, shot) = match i {
+                11 => (vec2(1050.0, 1050.0), vec2(1050.0, 1050.0), vec2(1050.0, 1050.0)),
+                77 => (vec2(992.0, 1050.0), vec2(965.0, 1050.0), vec2(980.0, 1050.0)),
+                78 => (vec2(991.0, 1050.0), vec2(964.0, 1050.0), vec2(979.0, 1050.0)),
+                902 => (vec2(1108.0, 1108.0), vec2(1135.0, 1135.0), vec2(1120.0, 1120.0)),
+                _ => (vec2(400.0, 400.0), vec2(400.0, 400.0), vec2(400.0, 400.0)),
+            };
+            state.acid_pools.push(AcidPoolEntity {
+                id: 0, pos: pool, radius: 8.0, lifetime: 1.0, dps: 10.0, corrosive: true,
+                is_director_source: true, owner_boss_id: None,
+            });
+            state.gems.push(SoulGemEntity { id: i + 2000, pos: gem, xp_value: 1.0, is_magnet: false });
+            state.projectiles.push(ProjectileEntity {
+                id: i + 4000, pos: shot, prev_pos: shot, vel: vec2(2.0, 0.0),
+                radius: 5.0, damage: 10.0, damage_type: DamageType::Physical, armor_penetration: 0.0,
+                pierce: 1, lifetime: 1.0, faction: Faction::Director, owner_boss_id: None,
+                homing_strength: 0.0, source_weapon: None,
+            });
+        }
+        let world = state.match_view();
+        let mut old_rows = 0;
+        let old_pools: Vec<_> = world.acid_pools.iter().filter_map(|p| {
+            old_rows += 1;
+            view.overlaps_radius(p.pos, p.radius).then_some(p.id)
+        }).collect();
+        let old_gems: Vec<_> = world.gems.iter().filter_map(|g| {
+            old_rows += 1;
+            view.overlaps_radius(g.pos, 35.0).then_some(g.id)
+        }).collect();
+        let old_shots: Vec<_> = world.projectiles.iter().filter_map(|p| {
+            old_rows += 1;
+            view.overlaps_radius(p.pos, p.radius + 15.0).then_some(p.id)
+        }).collect();
+
+        let mut new_rows = 0;
+        let new_pools: Vec<_> = visible_pool_slots(&world, view).map(|i| {
+            new_rows += 1;
+            world.acid_pools.row(i).id
+        }).collect();
+        let new_gems: Vec<_> = visible_gem_slots(&world, view).map(|i| {
+            new_rows += 1;
+            world.gems.row(i).id
+        }).collect();
+        let new_shots: Vec<_> = visible_projectile_slots(&world, view).map(|i| {
+            new_rows += 1;
+            world.projectiles.row(i).id
+        }).collect();
+        assert_eq!((new_pools, new_gems, new_shots), (old_pools, old_gems, old_shots));
+        assert_eq!((old_rows, new_rows), (3072, 9));
     }
 }

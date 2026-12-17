@@ -206,8 +206,8 @@ impl From<wire::StatusEffects> for combat::StatusEffects {
     }
 }
 
-impl From<&DirectorState> for wire::Director {
-    fn from(value: &DirectorState) -> Self {
+impl From<crate::ecs::directors::DirectorRef<'_>> for wire::Director {
+    fn from(value: crate::ecs::directors::DirectorRef<'_>) -> Self {
         Self {
             id: value.id,
             points: value.points,
@@ -477,7 +477,7 @@ impl From<wire::Structure> for StructureEntity {
 
 impl From<wire::Acid> for AcidPoolEntity {
     fn from(pool: wire::Acid) -> Self {
-        Self {
+        Self { id: 0,
             pos: pool.pos.into(),
             radius: pool.radius,
             lifetime: pool.lifetime,

@@ -14,6 +14,8 @@ path = "headless.rs"
 [features]
 allocation-profile = []
 sensor-ablation = []
+state-observer = []
+architecture-audit = []
 
 [dependencies]
 glam = { version = "0.27", features = ["scalar-math"] }

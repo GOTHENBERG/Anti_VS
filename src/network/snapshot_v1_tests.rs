@@ -175,7 +175,7 @@ fn validates_id_namespaces_and_numeric_boundaries() {
     });
     valid.gems.push(Gem {
         id: 1,
-        pos: game.bosses[0].boss_pos.into(),
+        pos: game.bosses.boss_pos[0].into(),
         xp_value: 0.0,
         is_magnet: true,
     });

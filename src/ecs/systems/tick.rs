@@ -3,6 +3,8 @@ use glam::Vec2;
 
 use crate::core::time::{FIXED_SIM_DT, MatchRules, ticks_to_seconds};
 use crate::ecs::world::{PlayerId, World};
+#[cfg(feature = "state-observer")]
+use crate::ecs::observer::{Barrier, FileObserver};
 
 use super::{boss_ai, coop, director};
 
@@ -85,7 +87,21 @@ pub fn step_match_with_presentation(
     if world.is_network_paused || match_finished(world) {
         return None;
     }
-    Some(world.run_authoritative(|world| advance_tick(presentation, world, boss_input, director_decision)))
+    Some(world.run_authoritative(|world| advance_tick(presentation, world, boss_input, director_decision,
+        #[cfg(feature = "state-observer")]
+        None,
+    )))
+}
+
+#[cfg(feature = "state-observer")]
+pub(crate) fn step_match_observed(world: &mut World, observer: &mut FileObserver) -> Option<TickSummary> {
+    if world.is_network_paused || match_finished(world) { return None; }
+    observer.stored(world, Barrier::BeforeTick);
+    let result = world.run_authoritative(|world| {
+        advance_tick(&mut NoPresentation, world, None, |_, _| {}, Some(observer))
+    });
+    observer.stored(world, Barrier::TickCommitted);
+    Some(result)
 }
 
 fn advance_tick(
@@ -93,6 +109,8 @@ fn advance_tick(
     world: &mut World,
     boss_input: Option<BossInput>,
     director_decision: impl FnOnce(&mut World, &mut dyn PresentationSink),
+    #[cfg(feature = "state-observer")]
+    mut observer: Option<&mut FileObserver>,
 ) -> TickSummary {
     world.simulation_tick += 1;
     world.game_time = ticks_to_seconds(world.simulation_tick);
@@ -106,16 +124,16 @@ fn advance_tick(
 
     let mut summary = TickSummary::default();
     for actor in 0..world.bosses.len() {
-        let player = &mut world.bosses[actor];
+        let player = world.bosses.row_mut(actor);
         let input = if actor == 0 { boss_input } else { None }
-            .map(|input| input.sanitized(player.boss_facing))
+            .map(|input| input.sanitized(*player.boss_facing))
             .or_else(|| player.human_controlled.then(|| BossInput {
-                movement: player.input_move_dir,
-                aim: player.input_aim_dir,
-                dash: std::mem::take(&mut player.input_dash_pressed),
+                movement: *player.input_move_dir,
+                aim: *player.input_aim_dir,
+                dash: std::mem::take(&mut *player.input_dash_pressed),
             }));
         let pending_dash = player.accepted_remote_dash.take();
-        let player_id = player.id;
+        let player_id = *player.id;
         let input = pending_dash.map(|dash| dash.input).or(input);
         let motion = update_boss(presentation, world, actor, input);
         if let Some(dash) = pending_dash {
@@ -125,11 +143,18 @@ fn advance_tick(
         summary.record_motion(motion);
     }
 
+    #[cfg(feature = "state-observer")]
+    if let Some(obs) = observer.as_deref_mut() { obs.active(world, Barrier::DecisionsDone); }
     #[cfg(feature = "allocation-profile")]
     crate::allocation_profile::begin_phase(crate::allocation_profile::Phase::Skills);
     coop::update_all_boss_effects_with_presentation(presentation, world, dt);
     summary.meditating_bosses = world.bosses.iter().filter(|player| player.boss_still_time >= 1.2).count();
-    coop::update_post_effects_tick_with_presentation(presentation, world, dt);
+    #[cfg(feature = "state-observer")]
+    if let Some(obs) = observer.as_deref_mut() { obs.active(world, Barrier::SkillsDone); }
+    coop::update_post_effects_tick_inner(presentation, world, dt,
+        #[cfg(feature = "state-observer")]
+        observer,
+    );
     summary
 }
 
@@ -157,8 +182,8 @@ mod tests {
 
             for tick in 1..=17 {
                 step_match(&mut world, None, |world| director_ticks.push(world.simulation_tick)).unwrap();
-                assert!(world.bosses[0].boss_policy_has_cached_action);
-                assert_eq!(world.bosses[0].boss_policy_think_ticks, (tick - 1) % interval.ticks());
+                assert!(world.bosses.boss_policy_has_cached_action[0]);
+                assert_eq!(world.bosses.boss_policy_think_ticks[0], (tick - 1) % interval.ticks());
             }
             assert_eq!(director_ticks, [1, 9, 17]);
         }
@@ -168,7 +193,7 @@ mod tests {
     fn paused_tick_runs_no_decisions_and_match_ends_on_exact_tick() {
         let mut world = World::new();
         world.is_headless = true;
-        world.bosses[0].human_controlled = true;
+        world.bosses.human_controlled[0] = true;
         for duration in [30.0, 60.0, 300.0, 1020.0] {
             world.match_rules = MatchRules::with_cap_seconds(duration);
             let last_tick = world.match_rules.cap_ticks();

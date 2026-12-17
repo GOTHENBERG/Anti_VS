@@ -347,7 +347,7 @@ fn lan_v5_projectile_budget_keeps_earliest_threats() {
                 -Vec2::X * 400.0,
                 Faction::Director,
             ),
-        ];
+        ].into_iter().collect();
         world.projectiles.extend(
             (FIRST_URGENT..FIRST_URGENT + cap)
                 .map(|id| projectile(id, farther, -Vec2::X * 3000.0, Faction::Director)),
@@ -404,9 +404,9 @@ fn lan_v5_projectile_at_budget_boundary_returns_at_current_position() {
         (75.0, CHALLENGER),
         (130.0, INCUMBENT),
     ] {
-        world.projectiles[CAP].pos = origin + Vec2::X * distance;
+        world.projectiles.pos[CAP] = origin + Vec2::X * distance;
         if distance == 130.0 {
-            world.projectiles[CAP - 1].pos = origin + Vec2::X * 80.0;
+            world.projectiles.pos[CAP - 1] = origin + Vec2::X * 80.0;
         }
         world.simulation_tick += 2;
         now += SNAPSHOT_INTERVAL;
@@ -450,8 +450,8 @@ fn lan_v5_lost_interest_change_resumes_from_current_positions() {
         .projectiles
         .push(projectile(tracked_id, start, Vec2::ZERO, Faction::Boss));
     world.mobs.push(MobEntity::new_test(tracked_id, start, 1));
-    world.projectiles[0].pos = origin + Vec2::X * 200.0;
-    world.mobs.positions_mut()[0] = world.projectiles[0].pos;
+    world.projectiles.pos[0] = origin + Vec2::X * 200.0;
+    world.mobs.positions_mut()[0] = world.projectiles.pos[0];
     let SessionMode::Host(server) = &mut host.mode else {
         unreachable!()
     };
@@ -473,7 +473,7 @@ fn lan_v5_lost_interest_change_resumes_from_current_positions() {
     // Drop the complete update in which both IDs are outside this guest's budget.
     now += SNAPSHOT_INTERVAL;
     world.simulation_tick += 2;
-    world.projectiles[0].pos = origin;
+    world.projectiles.pos[0] = origin;
     world.mobs.positions_mut()[0] = origin;
     let SessionMode::Host(server) = &mut host.mode else {
         unreachable!()
@@ -497,12 +497,12 @@ fn lan_v5_lost_interest_change_resumes_from_current_positions() {
 
     // Four ticks and a short displacement would otherwise interpolate from the old position.
     let returned = origin + Vec2::X * 60.0;
-    world.projectiles[0].pos = origin + Vec2::X * 200.0;
-    world.mobs.positions_mut()[0] = world.projectiles[0].pos;
-    world.projectiles.last_mut().unwrap().pos = returned;
+    world.projectiles.pos[0] = origin + Vec2::X * 200.0;
+    world.mobs.positions_mut()[0] = world.projectiles.pos[0];
+    *world.projectiles.last_mut().unwrap().pos = returned;
     *world.mobs.positions_mut().last_mut().unwrap() = returned;
     let boss_destination = origin + Vec2::Y * 10.0;
-    world.boss_by_id_mut(slot).unwrap().boss_pos = boss_destination;
+    *world.boss_by_id_mut(slot).unwrap().boss_pos = boss_destination;
     now += SNAPSHOT_INTERVAL;
     world.simulation_tick += 2;
     assert_eq!(
@@ -510,10 +510,10 @@ fn lan_v5_lost_interest_change_resumes_from_current_positions() {
         GuestUpdate::Snapshot
     );
     assert_eq!(positions(&view), (returned, returned));
-    assert_eq!(view.bosses[0].boss_pos, origin);
+    assert_eq!(view.bosses.boss_pos[0], origin);
 
     let next = returned + Vec2::X * 20.0;
-    world.projectiles.last_mut().unwrap().pos = next;
+    *world.projectiles.last_mut().unwrap().pos = next;
     *world.mobs.positions_mut().last_mut().unwrap() = next;
     now += SNAPSHOT_INTERVAL;
     world.simulation_tick += 2;
@@ -524,5 +524,5 @@ fn lan_v5_lost_interest_change_resumes_from_current_positions() {
     assert_eq!(positions(&view), (returned, returned));
     view.advance(now + SNAPSHOT_INTERVAL);
     assert_eq!(positions(&view), (next, next));
-    assert_eq!(view.bosses[0].boss_pos, boss_destination);
+    assert_eq!(view.bosses.boss_pos[0], boss_destination);
 }

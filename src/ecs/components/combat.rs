@@ -255,6 +255,9 @@ pub struct StatusEffects {
 }
 
 impl StatusEffects {
+    #[cfg(feature = "state-observer")]
+    pub(crate) fn observer_owners(&self) -> (Option<u8>, Option<u8>) { (self.burn_boss_id, self.poison_boss_id) }
+
     pub fn is_slowed(&self) -> bool {
         self.slow_timer > 0.0
     }

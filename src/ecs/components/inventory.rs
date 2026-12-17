@@ -726,17 +726,17 @@ mod tests {
         world.projectiles.push(proj);
 
         // Проверяем, что при первом пробитии homing сбрасывается в 0, а pierce уменьшается до 1
-        let p = &mut world.projectiles[0];
-        p.pierce = p.pierce.saturating_sub(1);
-        if p.pierce > 0 {
-            p.homing_strength = 0.0;
+        let p = world.projectiles.row_mut(0);
+        *p.pierce = p.pierce.saturating_sub(1);
+        if *p.pierce > 0 {
+            *p.homing_strength = 0.0;
         }
-        assert_eq!(p.pierce, 1);
-        assert_eq!(p.homing_strength, 0.0); // Траектория зафиксирована по прямой!
+        assert_eq!(*p.pierce, 1);
+        assert_eq!(*p.homing_strength, 0.0); // Траектория зафиксирована по прямой!
 
         // При втором попадании pierce истощается
-        p.pierce = p.pierce.saturating_sub(1);
-        assert_eq!(p.pierce, 0);
+        *p.pierce = p.pierce.saturating_sub(1);
+        assert_eq!(*p.pierce, 0);
     }
 
     #[test]
@@ -744,24 +744,24 @@ mod tests {
         use crate::ecs::world::World;
 
         let mut world = World::new();
-        assert!(world.bosses[0].waypoints.is_empty());
+        assert!(world.bosses.waypoints[0].is_empty());
 
         // Shift-очередь приказов: точка 1, затем точка 2
-        world.bosses[0].waypoints.push_back(Vec2::new(100.0, 100.0));
-        world.bosses[0].waypoints.push_back(Vec2::new(200.0, 200.0));
-        assert_eq!(world.bosses[0].waypoints.len(), 2);
+        world.bosses.waypoints[0].push_back(Vec2::new(100.0, 100.0));
+        world.bosses.waypoints[0].push_back(Vec2::new(200.0, 200.0));
+        assert_eq!(world.bosses.waypoints[0].len(), 2);
 
         // Босс подошел к точке 1 (в пределах 12px)
-        world.bosses[0].boss_pos = Vec2::new(105.0, 102.0);
-        let dist = (*world.bosses[0].waypoints.front().unwrap() - world.bosses[0].boss_pos).length();
+        world.bosses.boss_pos[0] = Vec2::new(105.0, 102.0);
+        let dist = (*world.bosses.waypoints[0].front().unwrap() - world.bosses.boss_pos[0]).length();
         assert!(dist <= 12.0);
-        world.bosses[0].waypoints.pop_front();
-        assert_eq!(world.bosses[0].waypoints.len(), 1);
-        assert_eq!(world.bosses[0].waypoints.front().copied(), Some(Vec2::new(200.0, 200.0)));
+        world.bosses.waypoints[0].pop_front();
+        assert_eq!(world.bosses.waypoints[0].len(), 1);
+        assert_eq!(world.bosses.waypoints[0].front().copied(), Some(Vec2::new(200.0, 200.0)));
 
         // Приказ "Стоп" (клавиша S) мгновенно очищает очередь
-        world.bosses[0].waypoints.clear();
-        assert!(world.bosses[0].waypoints.is_empty());
+        world.bosses.waypoints[0].clear();
+        assert!(world.bosses.waypoints[0].is_empty());
     }
 
     #[test]

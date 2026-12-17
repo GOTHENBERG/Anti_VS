@@ -147,6 +147,19 @@ pub struct NeuralNet {
 }
 
 impl NeuralNet {
+    #[cfg(feature = "state-observer")]
+    pub(crate) fn observer_layers(&self) -> ([usize; 4], [(usize, &[f32], &[f32]); 3]) {
+        let Self { input_size, hidden1_size, hidden2_size, output_size, w1, b1, w2, b2, w3, b3 } = self;
+        let parts = |w: &DenseWeights| { let DenseWeights { columns, data } = w; (*columns, data.len()) };
+        let (c1, _) = parts(w1);
+        let (c2, _) = parts(w2);
+        let (c3, _) = parts(w3);
+        ([*input_size, *hidden1_size, *hidden2_size, *output_size], [
+            (c1, &w1.data, b1),
+            (c2, &w2.data, b2),
+            (c3, &w3.data, b3),
+        ])
+    }
     /// Создаёт нейронную сеть с инициализацией весов по методу Хе (He / Kaiming init)
     pub fn new() -> Self {
         let scale1 = (2.0 / INPUT_SIZE as f32).sqrt();

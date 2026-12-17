@@ -217,9 +217,9 @@ fn populate_bench_world(
     world.spatial_grid.set_backend(backend);
 
     let center = Vec2::new(MAP_WIDTH * 0.5, MAP_HEIGHT * 0.5);
-    world.bosses[0].boss_pos = center;
-    world.bosses[0].boss_health = Health::new(50_000.0);
-    equip_benchmark_boss(&mut world.bosses[0].boss_inventory);
+    world.bosses.boss_pos[0] = center;
+    world.bosses.boss_health[0] = Health::new(50_000.0);
+    equip_benchmark_boss(&mut world.bosses.boss_inventory[0]);
 
     let mut boss_centers = vec![center];
     for p_idx in 1..boss_count {
@@ -227,9 +227,9 @@ fn populate_bench_world(
         let pos = center + Vec2::new(angle.cos(), angle.sin()) * 420.0;
         let id = (p_idx + 1) as u8;
         world.add_coop_boss(id, pos, format!("Coop-{}", id), p_idx as u8);
-        if let Some(player) = world.bosses.others_mut().last_mut() {
-            player.boss_health = Health::new(50_000.0);
-            equip_benchmark_boss(&mut player.boss_inventory);
+        if let Some(player) = world.bosses.others_mut().last() {
+            *player.boss_health = Health::new(50_000.0);
+            equip_benchmark_boss(player.boss_inventory);
         }
         boss_centers.push(pos);
     }
@@ -280,7 +280,7 @@ fn populate_bench_world(
     for i in 0..16 {
         let ang = (i as f32) * 0.39;
         let origin = boss_centers[i % boss_centers.len()];
-        world.acid_pools.push(AcidPoolEntity {
+        world.acid_pools.push(AcidPoolEntity { id: 0,
             pos: origin + Vec2::new(ang.cos(), ang.sin()) * 210.0,
             radius: 65.0,
             lifetime: 4.0,
@@ -474,10 +474,10 @@ fn workload_fingerprint(world: &World) -> u64 {
         hash = (hash ^ value).wrapping_mul(0x100000001b3);
     };
     mix(u64::from(world.simulation_tick));
-    mix(world.bosses[0].boss_health.current.to_bits().into());
-    mix(world.bosses[0].boss_pos.x.to_bits().into());
-    mix(world.bosses[0].boss_pos.y.to_bits().into());
-    mix(world.bosses[0].boss_inventory.current_xp.to_bits().into());
+    mix(world.bosses.boss_health[0].current.to_bits().into());
+    mix(world.bosses.boss_pos[0].x.to_bits().into());
+    mix(world.bosses.boss_pos[0].y.to_bits().into());
+    mix(world.bosses.boss_inventory[0].current_xp.to_bits().into());
     for boss in world.bosses.others() {
         mix(u64::from(boss.id));
         mix(boss.boss_health.current.to_bits().into());
@@ -495,14 +495,14 @@ fn workload_fingerprint(world: &World) -> u64 {
         mix(mob.status.poison_timer.to_bits().into());
     }
     mix(world.projectiles.len() as u64);
-    for projectile in &world.projectiles {
+    for projectile in world.projectiles.iter() {
         mix(projectile.id as u64);
         mix(projectile.pos.x.to_bits().into());
         mix(projectile.pos.y.to_bits().into());
         mix(u64::from(projectile.pierce));
     }
     mix(world.gems.len() as u64);
-    for gem in &world.gems {
+    for gem in world.gems.iter() {
         mix(gem.id as u64);
         mix(gem.xp_value.to_bits().into());
     }
@@ -931,7 +931,7 @@ pub async fn run_live_frame_profile(fonts: &GameFonts, textures: &GameTextures) 
         );
         let mut clock = GameClock::from_world(&world);
         let mut hud = crate::render::ui::DirectorHudCache::default();
-        let cam_pos = world.bosses[0].boss_pos;
+        let cam_pos = world.bosses.boss_pos[0];
 
         let mut sim_samples = Vec::new();
         let mut rworld_samples = Vec::with_capacity(40);

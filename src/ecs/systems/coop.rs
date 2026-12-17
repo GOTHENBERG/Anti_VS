@@ -3,9 +3,9 @@ use glam::Vec2;
 
 #[cfg(feature = "allocation-profile")]
 use crate::audit_timing::{Section, scope};
-use crate::ecs::mobs::MobMut;
+use crate::ecs::mobs::MobHealthGeometry;
 use crate::ecs::world::{
-    BossPlayerState, BossRoster, MAX_BOSSES, PRIMARY_BOSS_ID, PlayerId, World,
+    BossRoster, MAX_BOSSES, PRIMARY_BOSS_ID, PlayerId, World,
 };
 use crate::ecs::systems::boss_ai::handle_boss_level_up_with_presentation;
 
@@ -21,40 +21,40 @@ pub fn apply_pending_level_ups(world: &mut World, actor: usize) {
 pub fn apply_pending_level_ups_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, actor: usize) {
     use crate::ecs::systems::boss_ai::{apply_perk_choice_with_presentation, generate_perk_choices, generate_relic_choices};
 
-    let player = &mut world.bosses[actor];
-    if player.human_controlled {
+    let mut player = world.bosses.row_mut(actor);
+    if *player.human_controlled {
         if player.level_up_options.is_some() {
             return;
         }
-        if player.pending_relic_choices > 0 {
+        if *player.pending_relic_choices > 0 {
             let options = generate_relic_choices(&player.boss_inventory);
             if options.is_empty() {
-                player.pending_relic_choices -= 1;
+                *player.pending_relic_choices -= 1;
                 player.boss_health.max += 250.0;
                 player.boss_health.heal(250.0);
                 player.boss_resistances.flat_armor += 3.0;
             } else {
-                player.perk_offer_id = player.perk_offer_id.wrapping_add(1);
-                player.level_up_options = Some(options);
+                *player.perk_offer_id = player.perk_offer_id.wrapping_add(1);
+                *player.level_up_options = Some(options);
             }
-        } else if player.pending_level_ups > 0 {
+        } else if *player.pending_level_ups > 0 {
             let options = generate_perk_choices(&player.boss_inventory);
             if options.is_empty() {
-                player.pending_level_ups -= 1;
-                if !apply_level_up_bonus(player) {
+                *player.pending_level_ups -= 1;
+                if !apply_level_up_bonus(&mut player) {
                     player.boss_health.current = 0.0;
                 }
             } else {
-                player.perk_offer_id = player.perk_offer_id.wrapping_add(1);
-                player.level_up_options = Some(options);
+                *player.perk_offer_id = player.perk_offer_id.wrapping_add(1);
+                *player.level_up_options = Some(options);
             }
         }
         return;
     }
 
-    while world.bosses[actor].pending_relic_choices > 0 {
-        let player = &mut world.bosses[actor];
-        player.pending_relic_choices -= 1;
+    while world.bosses.pending_relic_choices[actor] > 0 {
+        let player = world.bosses.row_mut(actor);
+        *player.pending_relic_choices -= 1;
         let options = generate_relic_choices(&player.boss_inventory);
         if let Some(first) = options.first().cloned() {
             apply_perk_choice_with_presentation(presentation, world, actor, first);
@@ -65,18 +65,18 @@ pub fn apply_pending_level_ups_with_presentation(presentation: &mut dyn Presenta
         }
     }
 
-    while world.bosses[actor].pending_level_ups > 0 {
-        let player = &mut world.bosses[actor];
-        player.pending_level_ups -= 1;
-        let was_alive = apply_level_up_bonus(player);
+    while world.bosses.pending_level_ups[actor] > 0 {
+        let mut player = world.bosses.row_mut(actor);
+        *player.pending_level_ups -= 1;
+        let was_alive = apply_level_up_bonus(&mut player);
         handle_boss_level_up_with_presentation(presentation, world, actor);
         if !was_alive {
-            world.bosses[actor].boss_health.current = 0.0;
+            world.bosses.boss_health[actor].current = 0.0;
         }
     }
 }
 
-fn apply_level_up_bonus(player: &mut BossPlayerState) -> bool {
+fn apply_level_up_bonus(player: &mut crate::ecs::bosses::BossMut<'_>) -> bool {
     let was_alive = player.boss_health.is_alive();
     player.boss_health.max += 40.0;
     if was_alive {
@@ -95,28 +95,28 @@ pub fn apply_player_perk_choice_by_index_with_presentation(presentation: &mut dy
     let Some(actor) = world.bosses.index_of(player_id) else {
         return false;
     };
-    let player = &mut world.bosses[actor];
+    let mut player = world.bosses.row_mut(actor);
     let Some(choice) = player.level_up_options.as_ref()
         .and_then(|options| options.get(usize::from(choice_index))).cloned()
     else {
         return false;
     };
 
-    let keep_downed = if player.pending_relic_choices > 0 {
-        player.pending_relic_choices -= 1;
+    let keep_downed = if *player.pending_relic_choices > 0 {
+        *player.pending_relic_choices -= 1;
         false
-    } else if player.pending_level_ups > 0 {
-        player.pending_level_ups -= 1;
-        !apply_level_up_bonus(player)
+    } else if *player.pending_level_ups > 0 {
+        *player.pending_level_ups -= 1;
+        !apply_level_up_bonus(&mut player)
     } else {
         false
     };
     crate::ecs::systems::boss_ai::apply_perk_choice_with_presentation(presentation, world, actor, choice);
-    let player = &mut world.bosses[actor];
+    let player = world.bosses.row_mut(actor);
     if keep_downed {
         player.boss_health.current = 0.0;
     }
-    player.level_up_options = None;
+    *player.level_up_options = None;
     true
 }
 
@@ -133,7 +133,7 @@ impl SoulLinkRing {
         let mut ring = Self { slots: [0; MAX_BOSSES], len: 0 };
         let first = bosses.index_of(PRIMARY_BOSS_ID).unwrap_or(0);
         for slot in (first..bosses.len()).chain(0..first) {
-            if bosses[slot].boss_health.is_alive() {
+            if bosses.boss_health[slot].is_alive() {
                 ring.slots[ring.len] = slot;
                 ring.len += 1;
             }
@@ -188,7 +188,7 @@ pub fn update_soul_link_with_presentation(presentation: &mut dyn PresentationSin
     let xpbd_timing = scope(Section::Xpbd);
     let mut positions = [Vec2::ZERO; MAX_BOSSES];
     for &slot in ring.boss_slots() {
-        positions[slot] = world.bosses[slot].boss_pos;
+        positions[slot] = world.bosses.boss_pos[slot];
     }
 
     // 1. XPBD. The multipliers start fresh each tick and are shared across solver passes.
@@ -227,7 +227,7 @@ pub fn update_soul_link_with_presentation(presentation: &mut dyn PresentationSin
     world.soul_link_tension = (max_tension / 200000.0).clamp(0.0, 2.0);
 
     for &slot in ring.boss_slots() {
-        world.bosses[slot].boss_pos = positions[slot];
+        world.bosses.boss_pos[slot] = positions[slot];
     }
 
     #[cfg(feature = "allocation-profile")]
@@ -237,66 +237,74 @@ pub fn update_soul_link_with_presentation(presentation: &mut dyn PresentationSin
     #[cfg(feature = "allocation-profile")]
     let _timing = scope(Section::SoulLinkDamage);
     let damage_slice = 260.0 * dt;
-    let use_spatial = !world.spatial_grid.is_empty() && world.spatial_grid.len() == world.mobs.len();
+    let spatial_grid = &world.spatial_grid;
+    let use_spatial = !spatial_grid.is_empty() && spatial_grid.len() == world.mobs.len();
+    let mut mobs = world.mobs.health_geometry();
+    let mob_positions = mobs.positions;
 
+    let mut touched = false;
     for (ia, ib) in ring.edges() {
         let pos_a = positions[ia];
         let pos_b = positions[ib];
 
         if use_spatial {
-            let spatial_grid = &world.spatial_grid;
-            let mobs = &mut world.mobs;
-            // Запас толщины 176 px покрывает даже максимально разросшегося яростного Героя (радиус 160 + 14)
-            spatial_grid.query_segment_thick(pos_a, pos_b, 176.0, |mob_idx| {
-                if let Some(mob) = mobs.get_mut(mob_idx) {
-                    slice_mob_on_soul_link(presentation, mob, pos_a, pos_b, damage_slice);
+            // Include even a fully enraged Hero (radius 160 + 14).
+            spatial_grid.query_segment_thick(pos_a, pos_b, 176.0, |slot| {
+                if let Some(&pos) = mob_positions.get(slot) {
+                    touched |= slice_mob_on_soul_link(presentation, &mut mobs, slot, pos, pos_a, pos_b, damage_slice);
                 }
             });
         } else {
-            // Запасной путь для изолированных юнит-тестов, добавляющих мобов без rebuild_spatial_grid()
+            // An altar wave may have appended mobs since the last grid rebuild.
+            // Keep the original slot order and bounds without rebuilding here.
             let min_x = pos_a.x.min(pos_b.x) - 180.0;
             let max_x = pos_a.x.max(pos_b.x) + 180.0;
             let min_y = pos_a.y.min(pos_b.y) - 180.0;
             let max_y = pos_a.y.max(pos_b.y) + 180.0;
 
-            for slot in 0..world.mobs.len() {
-                let mob = world.mobs.row_mut(slot);
-                if mob.pos.x < min_x || mob.pos.x > max_x || mob.pos.y < min_y || mob.pos.y > max_y {
+            for (slot, &pos) in mob_positions.iter().enumerate() {
+                if pos.x < min_x || pos.x > max_x || pos.y < min_y || pos.y > max_y {
                     continue;
                 }
-                slice_mob_on_soul_link(presentation, mob, pos_a, pos_b, damage_slice);
+                touched |= slice_mob_on_soul_link(presentation, &mut mobs, slot, pos, pos_a, pos_b, damage_slice);
             }
         }
     }
+    if touched { presentation.push_audio(AudioEvent::LinkContact); }
 }
 
 fn slice_mob_on_soul_link(
     presentation: &mut dyn PresentationSink,
-    mob: MobMut<'_>,
+    mobs: &mut MobHealthGeometry<'_>,
+    slot: usize,
+    pos: Vec2,
     a: Vec2,
     b: Vec2,
     damage: f32,
-) {
-    if !mob.health.is_alive() {
-        return;
+) -> bool {
+    // Read live HP for each edge: an earlier contact may have killed this mob.
+    if !mobs.health[slot].is_alive() {
+        return false;
     }
-    let (distance, hit_point) = dist_to_segment(mob.pos, a, b);
-    if distance <= *mob.radius + 14.0 {
+    let (distance, hit_point) = dist_to_segment(pos, a, b);
+    if distance <= mobs.radii[slot] + 14.0 {
         // Link XP is shared via the gem. Personal effects retain the last positive Boss hit.
-        mob.health.take_damage(damage);
-        presentation.cue(Cue::SoulLinkSpark { pos: hit_point, toward: mob.pos });
+        mobs.health[slot].take_damage(damage);
+        presentation.cue(Cue::SoulLinkSpark { pos: hit_point, toward: pos });
+        return damage > 0.0;
     }
+    false
 }
 
 /// Ticks cooldowns and per-player damage telemetry for AI co-op Bosses when callers
 /// advance actions directly (`apply_boss_action`) without calling `update_boss_ai`/`update_player_boss`.
 pub fn tick_coop_boss_timers(world: &mut World, dt: f32) {
     for player in world.bosses.others_mut() {
-        if player.human_controlled {
+        if *player.human_controlled {
             continue;
         }
-        player.boss_dash_cooldown = (player.boss_dash_cooldown - dt).max(0.0);
-        player.boss_invulnerable_timer = (player.boss_invulnerable_timer - dt).max(0.0);
+        *player.boss_dash_cooldown = (*player.boss_dash_cooldown - dt).max(0.0);
+        *player.boss_invulnerable_timer = (*player.boss_invulnerable_timer - dt).max(0.0);
         player.boss_inventory.perk_announcement_timer =
             (player.boss_inventory.perk_announcement_timer - dt).max(0.0);
         player.boss_inventory.update_damage_decay(dt);
@@ -311,14 +319,14 @@ pub fn update_all_boss_effects(world: &mut World, dt: f32) {
 pub fn update_all_boss_effects_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, dt: f32) {
     for actor in 0..world.bosses.len() {
         apply_pending_level_ups_with_presentation(presentation, world, actor);
-        let boss = &mut world.bosses[actor];
-        if let Some((_, _, timer)) = &mut boss.death_ray_active {
+        let boss = world.bosses.row_mut(actor);
+        if let Some((_, _, timer)) = &mut *boss.death_ray_active {
             *timer -= dt;
             if *timer <= 0.0 {
-                boss.death_ray_active = None;
+                *boss.death_ray_active = None;
             }
         }
-        if world.bosses[actor].boss_health.is_alive() {
+        if world.bosses.boss_health[actor].is_alive() {
             crate::ecs::systems::meditation::update_meditation_with_presentation(presentation, world, actor, dt);
             crate::ecs::systems::skills::update_skills_with_presentation(presentation, world, actor, dt);
         }
@@ -326,24 +334,24 @@ pub fn update_all_boss_effects_with_presentation(presentation: &mut dyn Presenta
             crate::ecs::systems::skills::update_world_structures_with_presentation(presentation, world, dt);
         }
     }
-    crate::ecs::systems::skills::update_enemy_mob_attacks(world, dt);
+    crate::ecs::systems::skills::update_enemy_mob_attacks_with_presentation(presentation, world, dt);
     update_soul_link_with_presentation(presentation, world, dt);
-    crate::ecs::systems::skills::update_black_holes(world, dt);
-    crate::ecs::systems::skills::update_heroes_and_clones(world, dt);
+    crate::ecs::systems::skills::update_black_holes_with_presentation(presentation, world, dt);
+    crate::ecs::systems::skills::update_heroes_and_clones_with_presentation(presentation, world, dt);
 }
 
 #[cfg(test)]
 #[test]
 fn death_ray_counts_down_after_its_boss_is_downed() {
     let mut world = World::seeded(7, true);
-    let boss = &mut world.bosses[0];
+    let boss = world.bosses.row_mut(0);
     boss.boss_health.current = 0.0;
-    boss.death_ray_active = Some((Vec2::ZERO, Vec2::X, 0.075));
+    *boss.death_ray_active = Some((Vec2::ZERO, Vec2::X, 0.075));
 
     update_all_boss_effects(&mut world, 0.05);
-    assert!(world.bosses[0].death_ray_active.is_some());
+    assert!(world.bosses.death_ray_active[0].is_some());
     update_all_boss_effects(&mut world, 0.05);
-    assert!(world.bosses[0].death_ray_active.is_none());
+    assert!(world.bosses.death_ray_active[0].is_none());
 }
 
 /// Applies queued level-ups across the roster.
@@ -381,7 +389,7 @@ fn terminal_combat_discards_tick_local_hits() {
     let mut world = World::seeded(7, true);
     world.mobs.push(MobEntity::new_test(101, Vec2::new(100.0, 100.0), 1));
     world.damage_queue.push(DamagePacket::mob(None, 0, 101, 25.0, DamageType::True, 1.0));
-    world.bosses[0].boss_health.current = 0.0;
+    world.bosses.boss_health[0].current = 0.0;
     let queue_capacity = world.damage_queue.capacity();
     let mob_health = world.mobs.row(0).health.current;
 
@@ -398,16 +406,33 @@ pub fn update_post_effects_tick(world: &mut World, dt: f32) {
 }
 
 pub fn update_post_effects_tick_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, dt: f32) {
+    update_post_effects_tick_inner(presentation, world, dt,
+        #[cfg(feature = "state-observer")]
+        None,
+    );
+}
+
+pub(super) fn update_post_effects_tick_inner(
+    presentation: &mut dyn PresentationSink, world: &mut World, dt: f32,
+    #[cfg(feature = "state-observer")]
+    mut observer: Option<&mut crate::ecs::observer::FileObserver>,
+) {
     #[cfg(feature = "allocation-profile")]
     crate::allocation_profile::begin_phase(crate::allocation_profile::Phase::Movement);
     crate::ecs::systems::movement::update_movement_with_presentation(presentation, world, dt);
     update_coop_boss_environment(world, dt);
+    #[cfg(feature = "state-observer")]
+    if let Some(obs) = observer.as_deref_mut() { obs.active(world, crate::ecs::observer::Barrier::MovementDone); }
     #[cfg(feature = "allocation-profile")]
     crate::allocation_profile::begin_phase(crate::allocation_profile::Phase::Combat);
     update_all_boss_combat_with_presentation(presentation, world, dt);
+    #[cfg(feature = "state-observer")]
+    if let Some(obs) = observer.as_deref_mut() { obs.active(world, crate::ecs::observer::Barrier::CombatDone); }
     #[cfg(feature = "allocation-profile")]
     crate::allocation_profile::begin_phase(crate::allocation_profile::Phase::Revives);
     update_revives_with_presentation(presentation, world, dt);
+    #[cfg(feature = "state-observer")]
+    if let Some(obs) = observer { obs.active(world, crate::ecs::observer::Barrier::RevivesDone); }
 }
 
 /// Applies the same Director poison, altar miasma and wall collision to each additional player.
@@ -415,32 +440,28 @@ pub fn update_coop_boss_environment(world: &mut World, dt: f32) {
     let pestilence = world.directors.first().map_or(0, |director| director.grade_pestilence);
     let miasma_rad_sq = 160.0 * 160.0;
 
-    for player in world.bosses.others_mut() {
+    for mut player in world.bosses.others_mut() {
         if !player.boss_health.is_alive() { continue; }
-        if player.boss_poison_timer > 0.0 {
-            player.boss_poison_timer = (player.boss_poison_timer - dt).max(0.0);
-            world.total_damage_dealt_to_boss += player.apply_poison_hazard(player.boss_poison_dps, dt);
-            if player.boss_poison_timer <= 0.0 { player.boss_poison_dps = 0.0; }
+        if *player.boss_poison_timer > 0.0 {
+            *player.boss_poison_timer = (*player.boss_poison_timer - dt).max(0.0);
+            world.total_damage_dealt_to_boss += player.apply_poison_hazard(*player.boss_poison_dps, dt);
+            if *player.boss_poison_timer <= 0.0 { *player.boss_poison_dps = 0.0; }
         }
+        let structures = &world.structures;
         if pestilence > 0 {
-            let in_altar_miasma = world.structures.iter().any(|st| {
-                st.health.is_alive()
-                    && crate::content::structures::is_altar_structure_type(st.structure_type)
-                    && st.pos.distance_squared(player.boss_pos) < miasma_rad_sq
+            let in_altar_miasma = structures.structure_type.iter().enumerate().any(|(slot, &kind)| {
+                crate::content::structures::is_altar_structure_type(kind)
+                    && structures.health[slot].is_alive()
+                    && structures.pos[slot].distance_squared(*player.boss_pos) < miasma_rad_sq
             });
             if in_altar_miasma {
                 let dps = 10.0 + pestilence as f32 * 2.5;
                 world.total_damage_dealt_to_boss += player.apply_poison_hazard(dps, dt);
             }
         }
-        for st in &world.structures {
-            if st.health.is_alive() && st.structure_type == crate::content::structures::STRUCTURE_WALL {
-                let diff = player.boss_pos - st.pos;
-                let min_dist = 18.0 + st.radius;
-                let dist_sq = diff.length_squared();
-                if dist_sq < min_dist * min_dist && dist_sq > 0.001 {
-                    player.boss_pos = st.pos + diff / dist_sq.sqrt() * min_dist;
-                }
+        for slot in super::arena::living_wall_slots(structures) {
+            if let Some((pos, _)) = super::arena::separate(*player.boss_pos, structures.pos[slot], structures.radius[slot]) {
+                *player.boss_pos = pos;
             }
         }
     }
@@ -463,24 +484,33 @@ pub fn update_revives_with_presentation(presentation: &mut dyn PresentationSink,
     let alive_slice = &alive_positions[..alive_count];
 
     for actor in 0..world.bosses.len() {
-        let player = &mut world.bosses[actor];
+        let player = world.bosses.row_mut(actor);
         if player.boss_health.is_alive()
-            || !alive_slice.iter().any(|pos| pos.distance_squared(player.boss_pos) <= REVIVE_RADIUS * REVIVE_RADIUS)
+            || !alive_slice.iter().any(|pos| pos.distance_squared(*player.boss_pos) <= REVIVE_RADIUS * REVIVE_RADIUS)
         {
-            player.revive_progress = 0.0;
+            if *player.revive_progress > 0.0 && !player.boss_health.is_alive() {
+                presentation.push_audio(AudioEvent::ReviveBreak);
+            }
+            *player.revive_progress = 0.0;
             continue;
         }
 
-        player.revive_progress += dt;
-        if player.revive_progress >= REVIVE_SECONDS {
+        if *player.revive_progress == 0.0 && dt > 0.0 { presentation.push_audio(AudioEvent::ReviveStart); }
+        *player.revive_progress += dt;
+        if *player.revive_progress >= REVIVE_SECONDS {
             player.boss_health.current = (player.boss_health.max * REVIVE_HEALTH_FRACTION).max(1.0);
-            player.boss_invulnerable_timer = 1.0;
-            player.revive_progress = 0.0;
-            let pos = player.boss_pos;
+            *player.boss_invulnerable_timer = 1.0;
+            presentation.push_audio(AudioEvent::ReviveDone);
+            *player.revive_progress = 0.0;
+            let pos = *player.boss_pos;
             presentation.add_floating_text(pos, format_args!("СОЮЗНИК ВОСКРЕШЁН"), Tint::SkyBlue, 1.5);
         }
     }
 }
+
+#[cfg(test)]
+#[path = "coop/soul_link_tests.rs"]
+mod soul_link_tests;
 
 #[cfg(test)]
 mod tests {
@@ -492,24 +522,24 @@ mod tests {
     #[test]
     fn newly_revived_boss_can_help_on_the_next_tick_with_stable_ids() {
         let mut world = World::seeded(9, true);
-        world.bosses[0].boss_pos = Vec2::new(1000.0, 1000.0);
+        world.bosses.boss_pos[0] = Vec2::new(1000.0, 1000.0);
         world.add_coop_boss(7, Vec2::new(1040.0, 1000.0), "downed", 0);
         world.add_coop_boss(3, Vec2::new(1080.0, 1000.0), "helper", 0);
-        world.bosses[0].boss_health.current = 0.0;
+        world.bosses.boss_health[0].current = 0.0;
         let downed = world.boss_by_id_mut(7).unwrap();
         downed.boss_health.current = 0.0;
-        downed.revive_progress = REVIVE_SECONDS - 0.01;
-        downed.pending_level_ups = 2;
+        *downed.revive_progress = REVIVE_SECONDS - 0.01;
+        *downed.pending_level_ups = 2;
 
         update_revives(&mut world, 0.05);
         let recovered = world.boss_by_id(7).unwrap();
         assert!(recovered.boss_health.is_alive());
         assert_eq!(recovered.boss_invulnerable_timer, 1.0);
         assert_eq!(recovered.pending_level_ups, 2);
-        assert_eq!(world.bosses[0].revive_progress, 0.0);
+        assert_eq!(world.bosses.revive_progress[0], 0.0);
 
         update_revives(&mut world, 0.05);
-        assert_eq!(world.bosses[0].revive_progress, 0.05);
+        assert_eq!(world.bosses.revive_progress[0], 0.05);
         assert_eq!(world.bosses.index_of(7), Some(1));
         assert_eq!(world.bosses.index_of(3), Some(2));
     }
@@ -540,7 +570,7 @@ mod tests {
         let mut world = World::new();
         world.is_headless = true;
         // Boss 1 at (0, 0)
-        world.bosses[0].boss_pos = Vec2::new(0.0, 0.0);
+        world.bosses.boss_pos[0] = Vec2::new(0.0, 0.0);
 
         // Boss 2 at (1200, 0) -> distance 1200 > MAX_SOUL_LINK_LENGTH (1000)
         world.add_coop_boss(2, Vec2::new(1200.0, 0.0), "Boss2".to_string(), 0);
@@ -556,9 +586,9 @@ mod tests {
         update_soul_link(&mut world, 0.1);
 
         // 1. Bosses should be pulled closer together
-        assert!(world.bosses[0].boss_pos.x > 0.0, "Boss 1 should be pulled towards Boss 2");
-        assert!(world.bosses[1].boss_pos.x < 1200.0, "Boss 2 should be pulled towards Boss 1");
-        let new_dist = (world.bosses[1].boss_pos - world.bosses[0].boss_pos).length();
+        assert!(world.bosses.boss_pos[0].x > 0.0, "Boss 1 should be pulled towards Boss 2");
+        assert!(world.bosses.boss_pos[1].x < 1200.0, "Boss 2 should be pulled towards Boss 1");
+        let new_dist = (world.bosses.boss_pos[1] - world.bosses.boss_pos[0]).length();
         assert!(new_dist < 1200.0, "Distance between bosses should decrease due to tether");
 
         // 2. Mob on the link line should take slicing damage (260 * 0.1 = 26 damage)
@@ -571,7 +601,7 @@ mod tests {
     fn test_soul_link_ring_topology_closes_on_boss_death() {
         let mut world = World::new();
         world.is_headless = true;
-        world.bosses[0].boss_pos = Vec2::new(0.0, 0.0);
+        world.bosses.boss_pos[0] = Vec2::new(0.0, 0.0);
         world.add_coop_boss(2, Vec2::new(500.0, 0.0), "Boss2".to_string(), 0);
         world.add_coop_boss(3, Vec2::new(250.0, 400.0), "Boss3".to_string(), 0);
 
@@ -579,11 +609,11 @@ mod tests {
         assert_eq!(world.living_boss_count(), 3);
 
         // Kill Boss 2
-        world.bosses[1].boss_health.current = 0.0;
+        world.bosses.boss_health[1].current = 0.0;
         assert_eq!(world.living_boss_count(), 2);
 
         // Place mob on segment between Boss 1 (0,0) and Boss 3 (250, 400)
-        let mid = (world.bosses[0].boss_pos + world.bosses[2].boss_pos) * 0.5;
+        let mid = (world.bosses.boss_pos[0] + world.bosses.boss_pos[2]) * 0.5;
         let mob_id = world.alloc_id();
         let mut mob = MobEntity::new_test(mob_id, mid, 1);
         mob.health = Health::new(100.0);
@@ -603,10 +633,10 @@ mod tests {
         for assisted in [false, true] {
             for rebuilt_grid in [false, true] {
                 let mut world = World::seeded(42, true);
-                world.bosses[0].boss_pos = Vec2::new(1000.0, 1000.0);
+                world.bosses.boss_pos[0] = Vec2::new(1000.0, 1000.0);
                 assert!(world.add_coop_boss(7, Vec2::new(1500.0, 1000.0), "ally", 0));
-                world.bosses[1].boss_health.current = 100.0;
-                world.bosses[1].boss_inventory.weapons.push(WeaponSlot {
+                world.bosses.boss_health[1].current = 100.0;
+                world.bosses.boss_inventory[1].weapons.push(WeaponSlot {
                     kind: WeaponType::SoulFeast,
                     level: 1,
                     cooldown_timer: 99.0,
@@ -638,7 +668,7 @@ mod tests {
                 for boss in world.bosses.iter() {
                     assert_eq!(boss.boss_inventory.current_xp, expected_share);
                 }
-                assert_eq!(world.bosses[1].boss_health.current, if assisted { 103.5 } else { 100.0 });
+                assert_eq!(world.bosses.boss_health[1].current, if assisted { 103.5 } else { 100.0 });
             }
         }
     }
@@ -655,7 +685,7 @@ mod tests {
         fn max_extension(bosses: &BossRoster) -> f32 {
             SoulLinkRing::from_bosses(bosses)
                 .edges()
-                .map(|(a, b)| bosses[a].boss_pos.distance(bosses[b].boss_pos) - MAX_SOUL_LINK_LENGTH)
+                .map(|(a, b)| bosses.boss_pos[a].distance(bosses.boss_pos[b]) - MAX_SOUL_LINK_LENGTH)
                 .fold(0.0, f32::max)
         }
 
@@ -669,7 +699,7 @@ mod tests {
                     let (sin, cos) = (angle_step * slot as f32).sin_cos();
                     let pos = Vec2::splat(5000.0) + Vec2::new(cos, sin) * polygon_radius;
                     if slot == 0 {
-                        world.bosses[0].boss_pos = pos;
+                        world.bosses.boss_pos[0] = pos;
                     } else {
                         assert!(world.add_coop_boss((slot + 1) as PlayerId, pos, "ally", 0));
                     }
@@ -712,8 +742,8 @@ mod tests {
         use crate::ecs::components::inventory::{PassiveType, WeaponType};
 
         let mut world = World::new();
-        world.bosses[0].pending_level_ups = 1;
-        world.bosses[0].level_up_options = Some(vec![
+        world.bosses.pending_level_ups[0] = 1;
+        world.bosses.level_up_options[0] = Some(vec![
             PerkChoice::UpgradeWeapon(WeaponType::ChainLightning),
             PerkChoice::UpgradePassive(PassiveType::FrenzyIchor),
             PerkChoice::UpgradePassive(PassiveType::MartyrVanguard),
@@ -723,21 +753,21 @@ mod tests {
         assert!(!apply_player_perk_choice_by_index(&mut world, 1, 99));
         assert!(apply_player_perk_choice_by_index(&mut world, 1, 1));
 
-        assert_eq!(world.bosses[0].pending_level_ups, 0);
-        assert!(world.bosses[0].level_up_options.is_none());
-        assert!(world.bosses[0].boss_inventory.has_passive(PassiveType::FrenzyIchor));
+        assert_eq!(world.bosses.pending_level_ups[0], 0);
+        assert!(world.bosses.level_up_options[0].is_none());
+        assert!(world.bosses.boss_inventory[0].has_passive(PassiveType::FrenzyIchor));
 
         // Test for co-op player (player_id 2)
         world.add_coop_boss(2, Vec2::new(100.0, 100.0), "CoopPlayer".to_string(), 0);
-        world.bosses[1].pending_level_ups = 1;
-        world.bosses[1].level_up_options = Some(vec![
+        world.bosses.pending_level_ups[1] = 1;
+        world.bosses.level_up_options[1] = Some(vec![
             PerkChoice::UpgradePassive(PassiveType::MartyrVanguard),
         ]);
 
         assert!(apply_player_perk_choice_by_index(&mut world, 2, 0));
-        assert_eq!(world.bosses[1].pending_level_ups, 0);
-        assert!(world.bosses[1].level_up_options.is_none());
-        assert!(world.bosses[1].boss_inventory.has_passive(PassiveType::MartyrVanguard));
+        assert_eq!(world.bosses.pending_level_ups[1], 0);
+        assert!(world.bosses.level_up_options[1].is_none());
+        assert!(world.bosses.boss_inventory[1].has_passive(PassiveType::MartyrVanguard));
     }
 
     #[test]
@@ -803,7 +833,7 @@ mod tests {
     fn test_soul_link_xpbd_lag_stability_and_thick_dda() {
         let mut world = World::new();
         world.is_headless = true;
-        world.bosses[0].boss_pos = Vec2::new(5000.0, 5000.0);
+        world.bosses.boss_pos[0] = Vec2::new(5000.0, 5000.0);
         world.add_coop_boss(2, Vec2::new(6400.0, 5000.0), "Boss2".to_string(), 0); // dist = 1400 > 1000
 
         // Моб 0 прямо на луче (в центре, x=5700, y=5008)
@@ -824,7 +854,7 @@ mod tests {
         // Огромный спайк dt = 1.0 сек: XPBD НЕ должен перелететь и взорвать позиции!
         update_soul_link(&mut world, 1.0);
 
-        let new_dist = (world.bosses[1].boss_pos - world.bosses[0].boss_pos).length();
+        let new_dist = (world.bosses.boss_pos[1] - world.bosses.boss_pos[0]).length();
         assert!(
             new_dist >= MAX_SOUL_LINK_LENGTH - 1.0 && new_dist <= 1010.0,
             "XPBD must stably clamp near MAX_SOUL_LINK_LENGTH without overshoot on large dt, got {}",
@@ -843,11 +873,11 @@ mod tests {
         // 1. Слабые / ненатянутые звенья (dist < MAX_SOUL_LINK_LENGTH) не должны расталкивать боссов
         let mut world = World::new();
         world.is_headless = true;
-        world.bosses[0].boss_pos = Vec2::new(1000.0, 1000.0);
+        world.bosses.boss_pos[0] = Vec2::new(1000.0, 1000.0);
         world.add_coop_boss(2, Vec2::new(1400.0, 1000.0), "SlackBoss".to_string(), 0);
         update_soul_link(&mut world, 0.05);
-        assert_eq!(world.bosses[0].boss_pos, Vec2::new(1000.0, 1000.0));
-        assert_eq!(world.bosses[1].boss_pos, Vec2::new(1400.0, 1000.0));
+        assert_eq!(world.bosses.boss_pos[0], Vec2::new(1000.0, 1000.0));
+        assert_eq!(world.bosses.boss_pos[1], Vec2::new(1400.0, 1000.0));
         assert_eq!(world.soul_link_tension, 0.0);
 
         // 2. Кольцо из 3 боссов, где ребро (0, 1) изначально чуть натянуто (1040 > 1000),
@@ -856,14 +886,14 @@ mod tests {
         // ослабленное ребро (0, 1), вернув B0 ровно в (0, 0), и сойтись на следующих тиках.
         let mut ring = World::new();
         ring.is_headless = true;
-        ring.bosses[0].boss_pos = Vec2::new(0.0, 0.0);
+        ring.bosses.boss_pos[0] = Vec2::new(0.0, 0.0);
         ring.add_coop_boss(2, Vec2::new(1040.0, 0.0), "B1".to_string(), 0);
         ring.add_coop_boss(3, Vec2::new(-460.0, 0.0), "B2".to_string(), 0);
         update_soul_link(&mut ring, 0.05);
 
-        let p0 = ring.bosses[0].boss_pos;
-        let p1 = ring.bosses[1].boss_pos;
-        let p2 = ring.bosses[2].boss_pos;
+        let p0 = ring.bosses.boss_pos[0];
+        let p1 = ring.bosses.boss_pos[1];
+        let p2 = ring.bosses.boss_pos[2];
         assert!(p0.is_finite() && p1.is_finite() && p2.is_finite());
         assert!(
             p0.distance(Vec2::ZERO) < 1e-3,
@@ -878,9 +908,9 @@ mod tests {
         for _ in 0..4 {
             update_soul_link(&mut ring, 0.05);
         }
-        let f0 = ring.bosses[0].boss_pos;
-        let f1 = ring.bosses[1].boss_pos;
-        let f2 = ring.bosses[2].boss_pos;
+        let f0 = ring.bosses.boss_pos[0];
+        let f1 = ring.bosses.boss_pos[1];
+        let f2 = ring.bosses.boss_pos[2];
         assert!(f1.distance(f2) <= MAX_SOUL_LINK_LENGTH + 1.0, "Edge (1,2) did not converge: {}", f1.distance(f2));
         assert!(f0.distance(f1) > 400.0, "Relaxed edge should not over-collapse: {}", f0.distance(f1));
     }
@@ -894,18 +924,18 @@ mod tests {
         world.is_headless = true;
 
         // Boss 1 далеко, БЕЗ оружия, но с максимальным критом и OccultPrism
-        world.bosses[0].boss_pos = Vec2::new(1000.0, 1000.0);
-        world.bosses[0].boss_health.current = 500.0;
-        world.bosses[0].boss_inventory.weapons.clear();
-        world.bosses[0].boss_inventory.passives.push(PassiveSlot { kind: PassiveType::FortuneCoin, level: 5 });
-        world.bosses[0].boss_inventory.passives.push(PassiveSlot { kind: PassiveType::GoldenSeal, level: 1 });
-        world.bosses[0].boss_inventory.passives.push(PassiveSlot { kind: PassiveType::FateWeaver, level: 1 });
-        world.bosses[0].boss_inventory.passives.push(PassiveSlot { kind: PassiveType::OccultPrism, level: 1 });
+        world.bosses.boss_pos[0] = Vec2::new(1000.0, 1000.0);
+        world.bosses.boss_health[0].current = 500.0;
+        world.bosses.boss_inventory[0].weapons.clear();
+        world.bosses.boss_inventory[0].passives.push(PassiveSlot { kind: PassiveType::FortuneCoin, level: 5 });
+        world.bosses.boss_inventory[0].passives.push(PassiveSlot { kind: PassiveType::GoldenSeal, level: 1 });
+        world.bosses.boss_inventory[0].passives.push(PassiveSlot { kind: PassiveType::FateWeaver, level: 1 });
+        world.bosses.boss_inventory[0].passives.push(PassiveSlot { kind: PassiveType::OccultPrism, level: 1 });
 
         // Boss 2 (id = 2) стреляет BloodHarvest (100 физ. урона, 20% вампиризма), БЕЗ крита и БЕЗ OccultPrism
         world.add_coop_boss(2, Vec2::new(5000.0, 5000.0), "Boss2".to_string(), 0);
-        world.bosses[1].boss_health.current = 500.0;
-        world.bosses[1].boss_inventory.weapons = vec![WeaponSlot {
+        world.bosses.boss_health[1].current = 500.0;
+        world.bosses.boss_inventory[1].weapons = vec![WeaponSlot {
             kind: WeaponType::BloodHarvest,
             level: 1,
             cooldown_timer: 0.0,
@@ -938,14 +968,14 @@ mod tests {
             mob_dmg_taken
         );
         assert!(
-            (world.bosses[0].boss_health.current - 500.0).abs() < 1e-3,
+            (world.bosses.boss_health[0].current - 500.0).abs() < 1e-3,
             "Boss 1 did not fire anything and must NOT heal from Boss 2's projectile, got HP {}",
-            world.bosses[0].boss_health.current
+            world.bosses.boss_health[0].current
         );
         assert!(
-            (world.bosses[1].boss_health.current - 520.0).abs() < 1e-3,
+            (world.bosses.boss_health[1].current - 520.0).abs() < 1e-3,
             "Boss 2 must receive 20% BloodHarvest lifesteal (+20 HP), got HP {}",
-            world.bosses[1].boss_health.current
+            world.bosses.boss_health[1].current
         );
     }
 
@@ -958,9 +988,9 @@ mod tests {
         world.is_headless = true;
 
         // Boss 1: ArcaneScepter (32 True dmg), 0% крита, OccultPrism (6% lifesteal -> 1.92 HP)
-        world.bosses[0].boss_pos = Vec2::new(1000.0, 1000.0);
-        world.bosses[0].boss_health.current = 500.0;
-        world.bosses[0].boss_inventory.weapons = vec![WeaponSlot {
+        world.bosses.boss_pos[0] = Vec2::new(1000.0, 1000.0);
+        world.bosses.boss_health[0].current = 500.0;
+        world.bosses.boss_inventory[0].weapons = vec![WeaponSlot {
             kind: WeaponType::ArcaneScepter,
             level: 1,
             cooldown_timer: 0.0,
@@ -970,12 +1000,12 @@ mod tests {
             limit_break_level: 0,
             bonus_projectiles: 0,
         }];
-        world.bosses[0].boss_inventory.passives.push(PassiveSlot { kind: PassiveType::OccultPrism, level: 1 });
+        world.bosses.boss_inventory[0].passives.push(PassiveSlot { kind: PassiveType::OccultPrism, level: 1 });
 
         // Boss 2: BloodHarvest (100 Phys dmg, 20% lifesteal), max crit + FateWeaver, NO OccultPrism
         world.add_coop_boss(2, Vec2::new(5000.0, 5000.0), "Boss2".to_string(), 0);
-        world.bosses[1].boss_health.current = 500.0;
-        world.bosses[1].boss_inventory.weapons = vec![WeaponSlot {
+        world.bosses.boss_health[1].current = 500.0;
+        world.bosses.boss_inventory[1].weapons = vec![WeaponSlot {
             kind: WeaponType::BloodHarvest,
             level: 1,
             cooldown_timer: 0.0,
@@ -985,9 +1015,9 @@ mod tests {
             limit_break_level: 0,
             bonus_projectiles: 0,
         }];
-        world.bosses[1].boss_inventory.passives.push(PassiveSlot { kind: PassiveType::FortuneCoin, level: 5 });
-        world.bosses[1].boss_inventory.passives.push(PassiveSlot { kind: PassiveType::GoldenSeal, level: 1 });
-        world.bosses[1].boss_inventory.passives.push(PassiveSlot { kind: PassiveType::FateWeaver, level: 1 });
+        world.bosses.boss_inventory[1].passives.push(PassiveSlot { kind: PassiveType::FortuneCoin, level: 5 });
+        world.bosses.boss_inventory[1].passives.push(PassiveSlot { kind: PassiveType::GoldenSeal, level: 1 });
+        world.bosses.boss_inventory[1].passives.push(PassiveSlot { kind: PassiveType::FateWeaver, level: 1 });
 
         let id_a = world.alloc_id();
         let mut mob_a = MobEntity::new_test(id_a, Vec2::new(1086.0, 1000.0), 1);
@@ -1019,14 +1049,14 @@ mod tests {
             dmg_b
         );
         assert!(
-            (world.bosses[0].boss_health.current - (500.0 + 32.0 * 0.06)).abs() < 1e-2,
+            (world.bosses.boss_health[0].current - (500.0 + 32.0 * 0.06)).abs() < 1e-2,
             "Boss 1 must heal only 6% of its own 32 dmg (501.92), got {}",
-            world.bosses[0].boss_health.current
+            world.bosses.boss_health[0].current
         );
         assert!(
-            (world.bosses[1].boss_health.current - (500.0 + dmg_b * 0.20)).abs() < 1e-2,
+            (world.bosses.boss_health[1].current - (500.0 + dmg_b * 0.20)).abs() < 1e-2,
             "Boss 2 must heal 20% of its own crit dmg, got {}",
-            world.bosses[1].boss_health.current
+            world.bosses.boss_health[1].current
         );
     }
 
@@ -1038,14 +1068,14 @@ mod tests {
         world.is_headless = true;
 
         // Boss 1 далеко без оружия и без SoulFeast
-        world.bosses[0].boss_pos = Vec2::new(1000.0, 1000.0);
-        world.bosses[0].boss_health.current = 500.0;
-        world.bosses[0].boss_inventory.weapons.clear();
+        world.bosses.boss_pos[0] = Vec2::new(1000.0, 1000.0);
+        world.bosses.boss_health[0].current = 500.0;
+        world.bosses.boss_inventory[0].weapons.clear();
 
         // Boss 2 рядом с Алтарём и слабым мобом: наносит урон FireAura (очередь урона) и SoulFeast
         world.add_coop_boss(2, Vec2::new(5000.0, 5000.0), "Boss2".to_string(), 0);
-        world.bosses[1].boss_health.current = 500.0;
-        world.bosses[1].boss_inventory.weapons = vec![
+        world.bosses.boss_health[1].current = 500.0;
+        world.bosses.boss_inventory[1].weapons = vec![
             WeaponSlot {
                 kind: WeaponType::FireAura,
                 level: 1,
@@ -1069,7 +1099,7 @@ mod tests {
         ];
 
         crate::content::structures::spawn_blood_altar(&mut world, Vec2::new(5080.0, 5000.0));
-        let altar_id = world.structures[0].id;
+        let altar_id = world.structures.id[0];
 
         let mob_id = world.alloc_id();
         let mut mob = MobEntity::new_test(mob_id, Vec2::new(5050.0, 5000.0), 1);
@@ -1088,14 +1118,14 @@ mod tests {
         assert!(contributors.contains(&2), "Co-op Boss 2 must be recorded as contributor");
         assert!(!contributors.contains(&1), "Idle Boss 1 must NOT steal Boss 2's structure contribution");
         assert!(
-            (world.bosses[0].boss_health.current - 500.0).abs() < 1e-3,
+            (world.bosses.boss_health[0].current - 500.0).abs() < 1e-3,
             "Idle Boss 1 must NOT gain Boss 2's SoulFeast kill heal, got {}",
-            world.bosses[0].boss_health.current
+            world.bosses.boss_health[0].current
         );
         assert!(
-            (world.bosses[1].boss_health.current - 503.5).abs() < 1e-3,
+            (world.bosses.boss_health[1].current - 503.5).abs() < 1e-3,
             "Boss 2 must receive its own SoulFeast +3.5 HP on kill, got {}",
-            world.bosses[1].boss_health.current
+            world.bosses.boss_health[1].current
         );
     }
 
@@ -1107,8 +1137,8 @@ mod tests {
 
         let mut world = World::new();
         world.is_headless = true;
-        world.bosses[0].boss_pos = Vec2::new(1000.0, 1000.0);
-        world.bosses[0].boss_inventory.weapons = vec![WeaponSlot {
+        world.bosses.boss_pos[0] = Vec2::new(1000.0, 1000.0);
+        world.bosses.boss_inventory[0].weapons = vec![WeaponSlot {
             kind: WeaponType::NetherBlaze,
             level: 1,
             cooldown_timer: 99.0,
@@ -1187,8 +1217,8 @@ mod tests {
 
         let mut world = World::new();
         world.is_headless = true;
-        world.bosses[0].boss_pos = Vec2::new(500.0, 500.0);
-        world.bosses[0].boss_facing = Vec2::X;
+        world.bosses.boss_pos[0] = Vec2::new(500.0, 500.0);
+        world.bosses.boss_facing[0] = Vec2::X;
 
         // 1. Freeze (0.15s = ровно 3 тика по 0.05s) должен замораживать моба на 3 тика и отпускать на 4-й
         let mob_id = world.alloc_id();
@@ -1200,8 +1230,8 @@ mod tests {
 
         // 2. Co-op AI Boss 2: единичный шаг update_boss_ai (runtime путь без повторного tick_coop_boss_timers)
         world.add_coop_boss(2, Vec2::new(3000.0, 3000.0), "Bot2".to_string(), 0);
-        world.bosses[1].boss_dash_cooldown = 1.0;
-        world.bosses[1].boss_invulnerable_timer = 0.25;
+        world.bosses.boss_dash_cooldown[1] = 1.0;
+        world.bosses.boss_invulnerable_timer[1] = 0.25;
 
         // 3. Рывок Primary Boss очищает вражеский снаряд, чтобы тот не нанес swept-урон на том же тике
         let proj_id = world.alloc_id();
@@ -1222,9 +1252,9 @@ mod tests {
             homing_strength: 0.0,
         });
         crate::ecs::systems::boss_ai::resolve_boss_dash(&mut world, 0, Vec2::X);
-        assert!(world.projectiles[0].lifetime <= 0.0 && world.projectiles[0].pierce == 0);
-        world.bosses[0].boss_invulnerable_timer = 0.0; // снимаем i-frames, чтобы проверить очистку именно самого снаряда
-        let hp_before = world.bosses[0].boss_health.current;
+        assert!(world.projectiles.lifetime[0] <= 0.0 && world.projectiles.pierce[0] == 0);
+        world.bosses.boss_invulnerable_timer[0] = 0.0; // снимаем i-frames, чтобы проверить очистку именно самого снаряда
+        let hp_before = world.bosses.boss_health[0].current;
 
         for tick in 0..4 {
             if tick == 0 {
@@ -1249,18 +1279,18 @@ mod tests {
         }
 
         assert!(
-            (world.bosses[0].boss_health.current - hp_before).abs() < 1e-4,
+            (world.bosses.boss_health[0].current - hp_before).abs() < 1e-4,
             "Director projectile cleared by dash must not hit on that tick"
         );
         assert!(
-            (world.bosses[1].boss_dash_cooldown - 0.95).abs() < 1e-4,
+            (world.bosses.boss_dash_cooldown[1] - 0.95).abs() < 1e-4,
             "AI co-op dash cooldown must tick once by 0.05s (got {})",
-            world.bosses[1].boss_dash_cooldown
+            world.bosses.boss_dash_cooldown[1]
         );
         assert!(
-            (world.bosses[1].boss_invulnerable_timer - 0.20).abs() < 1e-4,
+            (world.bosses.boss_invulnerable_timer[1] - 0.20).abs() < 1e-4,
             "AI co-op invulnerability must tick once by 0.05s (got {})",
-            world.bosses[1].boss_invulnerable_timer
+            world.bosses.boss_invulnerable_timer[1]
         );
     }
 }

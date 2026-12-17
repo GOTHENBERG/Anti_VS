@@ -241,7 +241,7 @@ struct Guest {
 fn scenario_world(impairment_seed: Option<u64>) -> World {
     let mut world = World::new();
     world.is_headless = true;
-    let center = world.bosses[0].boss_pos;
+    let center = world.bosses.boss_pos[0];
     // Spread varying fractional coordinates, live statuses and health values across a wide horde.
     let mut rng = fastrand::Rng::with_seed(impairment_seed.unwrap_or(0x5581));
     let mob_count = if impairment_seed.is_some() { 600 } else { 20_000 };

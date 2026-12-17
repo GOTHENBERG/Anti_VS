@@ -193,10 +193,10 @@ impl Match {
     }
 
     fn offer(&mut self) {
-        let boss = &mut self.world.bosses[0];
-        boss.perk_offer_id += 1;
-        boss.pending_level_ups = 1;
-        boss.level_up_options = Some(vec![PerkChoice::LimitBreakPredatorSpeed; 3]);
+        let boss = self.world.bosses.row_mut(0);
+        *boss.perk_offer_id += 1;
+        *boss.pending_level_ups = 1;
+        *boss.level_up_options = Some(vec![PerkChoice::LimitBreakPredatorSpeed; 3]);
         let stamp = crate::network::snapshot::perk_offer_stamp(&self.world, SLOT).unwrap();
         self.until("guest sees perk offer", |m| {
             m.client().local_offer == Some(stamp)
@@ -246,7 +246,7 @@ fn action12_channel_latency() {
             for _ in 0..12 {
                 m.offer();
                 let id = m.client().next_action;
-                let speed = m.world.bosses[0].boss_inventory.bonus_move_speed_multiplier;
+                let speed = m.world.bosses.boss_inventory[0].bonus_move_speed_multiplier;
                 m.guest_audit.fault(
                     ACTION,
                     if ordered {
@@ -273,7 +273,7 @@ fn action12_channel_latency() {
                 m.assert_batch(id, &[true, true, true]);
                 assert!(!m.world.is_network_paused);
                 assert_eq!(
-                    m.world.bosses[0].boss_inventory.bonus_move_speed_multiplier,
+                    m.world.bosses.boss_inventory[0].bonus_move_speed_multiplier,
                     speed + 0.08
                 );
                 assert_eq!(
@@ -413,7 +413,7 @@ fn action12_dash_direction() {
             };
             m.queue(input(Vec2::Y, false));
             m.until("old aim at authority", |m| {
-                m.world.bosses[0].input_aim_dir == Vec2::Y
+                m.world.bosses.input_aim_dir[0] == Vec2::Y
             });
             if blocked {
                 m.guest_audit.fault(INPUT, 64, 0);
@@ -421,17 +421,17 @@ fn action12_dash_direction() {
                 m.until("new aim datagram lost", |m| {
                     m.guest_audit.hits.load(Ordering::Relaxed) > 0
                 });
-                assert_eq!(m.world.bosses[0].input_aim_dir, Vec2::Y);
+                assert_eq!(m.world.bosses.input_aim_dir[0], Vec2::Y);
             }
-            let origin = m.world.bosses[0].boss_pos;
+            let origin = m.world.bosses.boss_pos[0];
             let id = m.client().next_action;
             m.reset_batch();
             m.queue(input(Vec2::X, true));
             m.assert_batch(id, &[true]);
             m.until("authoritative dash", |m| m.dashes > 0);
-            let delta = m.world.bosses[0].boss_pos - origin;
+            let delta = m.world.bosses.boss_pos[0] - origin;
             if blocked {
-                assert_eq!(m.world.bosses[0].input_aim_dir, Vec2::Y);
+                assert_eq!(m.world.bosses.input_aim_dir[0], Vec2::Y);
             }
             assert!((delta.x - 180.).abs() < 0.01 && delta.y.abs() < 0.01);
             assert_eq!(m.dashes, 1);

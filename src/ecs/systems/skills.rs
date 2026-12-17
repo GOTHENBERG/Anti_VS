@@ -7,7 +7,13 @@ use crate::ecs::components::combat::{DamagePacket, DamageType, Faction};
 use crate::ecs::components::inventory::{DamageSourceKind, WeaponType};
 use crate::ecs::world::{AcidPoolEntity, ProjectileEntity, QueuedDamageDrain, World};
 
-type EnemyShot = (Vec2, Vec2, Vec2, f32, DamageType, f32, f32, Option<WeaponType>);
+// A spatial cell is a broad phase: read only its position before touching mutable combat columns.
+#[inline]
+fn radial_position(mobs: &crate::ecs::mobs::VisibleMobs, slot: usize, center: Vec2, radius_sq: f32) -> Option<Vec2> {
+    mobs.positions().get(slot).copied().filter(|pos| pos.distance_squared(center) < radius_sq)
+}
+
+type EnemyShot = (Vec2, usize, f32, DamageType, f32, f32, Option<WeaponType>);
 
 #[derive(Default)]
 pub(crate) struct SkillScratch {
@@ -73,12 +79,16 @@ pub fn select_nearest_target(world: &World, boss_pos: Vec2, max_range: f32) -> O
     });
 
     // 2. Разрушаемые структуры (Алтари, Стены, Обелиски), если они ближе или рядом нет мобов
-    for st in &world.structures {
-        if st.health.is_alive() && crate::content::structures::boss_can_damage_structure(st) {
-            let d_sq = st.pos.distance_squared(boss_pos);
+    let structures = &world.structures;
+    for (slot, health) in structures.health.iter().enumerate() {
+        if health.is_alive()
+            && crate::content::structures::boss_can_damage_kind(structures.structure_type[slot], structures.is_active[slot])
+        {
+            let pos = structures.pos[slot];
+            let d_sq = pos.distance_squared(boss_pos);
             if d_sq < min_dist_sq {
                 min_dist_sq = d_sq;
-                nearest_target = Some(st.pos);
+                nearest_target = Some(pos);
             }
         }
     }
@@ -154,32 +164,33 @@ pub fn update_skills(world: &mut World, actor: usize, dt: f32) {
 pub fn update_skills_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, actor: usize, dt: f32) {
     #[cfg(feature = "allocation-profile")]
     let _timing = scope(Section::Skills);
-    let boss_pos = world.bosses[actor].boss_pos;
-    let cd_multiplier = world.bosses[actor].boss_inventory.get_cooldown_multiplier();
-    let armor_pen = world.bosses[actor].boss_inventory.get_armor_penetration();
-    let dmg_mult = world.bosses[actor].boss_inventory.get_damage_multiplier();
-    let spd_mult = world.bosses[actor].boss_inventory.get_projectile_speed_multiplier();
-    let aoe_mult = world.bosses[actor].boss_inventory.get_aoe_multiplier();
-    let extra_proj = world.bosses[actor].boss_inventory.get_twin_prism_projectiles();
-    let owner = world.bosses[actor].id;
+    let boss_pos = world.bosses.boss_pos[actor];
+    let cd_multiplier = world.bosses.boss_inventory[actor].get_cooldown_multiplier();
+    let armor_pen = world.bosses.boss_inventory[actor].get_armor_penetration();
+    let dmg_mult = world.bosses.boss_inventory[actor].get_damage_multiplier();
+    let spd_mult = world.bosses.boss_inventory[actor].get_projectile_speed_multiplier();
+    let aoe_mult = world.bosses.boss_inventory[actor].get_aoe_multiplier();
+    let extra_proj = world.bosses.boss_inventory[actor].get_twin_prism_projectiles();
+    let owner = world.bosses.id[actor];
     let owner_boss_id = Some(owner);
 
     // Вращение орбит для Шквала Лезвий, Бастиона Света и Орбитального Гримуара
-    world.bosses[actor].blade_squall_angle = (world.bosses[actor].blade_squall_angle + dt * 6.0) % (std::f32::consts::PI * 2.0);
-    world.bosses[actor].light_bastion_angle = (world.bosses[actor].light_bastion_angle + dt * 4.0) % (std::f32::consts::PI * 2.0);
-    world.bosses[actor].boss_inventory.scriptures_orbit_angle = (world.bosses[actor].boss_inventory.scriptures_orbit_angle + dt * 4.5) % (std::f32::consts::PI * 2.0);
+    world.bosses.blade_squall_angle[actor] = (world.bosses.blade_squall_angle[actor] + dt * 6.0) % (std::f32::consts::PI * 2.0);
+    world.bosses.light_bastion_angle[actor] = (world.bosses.light_bastion_angle[actor] + dt * 4.0) % (std::f32::consts::PI * 2.0);
+    world.bosses.boss_inventory[actor].scriptures_orbit_angle = (world.bosses.boss_inventory[actor].scriptures_orbit_angle + dt * 4.5) % (std::f32::consts::PI * 2.0);
 
     // Пассивная перезарядка зарядов Астрального Савана / Савана Кровавого Императора
-    let has_cloak = world.bosses[actor].boss_inventory.has_weapon(WeaponType::AstralCloak);
-    let has_shroud = world.bosses[actor].boss_inventory.has_weapon(WeaponType::BloodEmperorShroud);
+    let has_cloak = world.bosses.boss_inventory[actor].has_weapon(WeaponType::AstralCloak);
+    let has_shroud = world.bosses.boss_inventory[actor].has_weapon(WeaponType::BloodEmperorShroud);
     if has_cloak || has_shroud {
         let max_charges = if has_shroud { 4 } else { 3 };
         let recharge_cd = if has_shroud { 6.0 } else { 10.0 };
-        world.bosses[actor].boss_inventory.astral_cloak_timer += dt;
-        if world.bosses[actor].boss_inventory.astral_cloak_timer >= recharge_cd {
-            world.bosses[actor].boss_inventory.astral_cloak_timer = 0.0;
-            if world.bosses[actor].boss_inventory.astral_cloak_charges < max_charges {
-                world.bosses[actor].boss_inventory.astral_cloak_charges += 1;
+        world.bosses.boss_inventory[actor].astral_cloak_timer += dt;
+        if world.bosses.boss_inventory[actor].astral_cloak_timer >= recharge_cd {
+            world.bosses.boss_inventory[actor].astral_cloak_timer = 0.0;
+            if world.bosses.boss_inventory[actor].astral_cloak_charges < max_charges {
+                world.bosses.boss_inventory[actor].astral_cloak_charges += 1;
+                presentation.push_audio(if has_shroud { AudioEvent::BloodEmperorShroud } else { AudioEvent::AstralCloak });
             }
         }
     }
@@ -196,7 +207,7 @@ pub fn update_skills_with_presentation(presentation: &mut dyn PresentationSink, 
     let mut death_ray_damage = 95.0 * dmg_mult;
 
     // This pass owns the weapon timers until it returns the inventory's buffer.
-    let mut weapons = std::mem::take(&mut world.bosses[actor].boss_inventory.weapons);
+    let mut weapons = std::mem::take(&mut world.bosses.boss_inventory[actor].weapons);
 
     // 1. Обработка всех оружий в инвентаре босса
     for weapon in &mut weapons {
@@ -205,75 +216,9 @@ pub fn update_skills_with_presentation(presentation: &mut dyn PresentationSink, 
             weapon.cooldown_timer = weapon.base_cooldown * cd_multiplier;
             let effective_damage = weapon.damage * dmg_mult;
 
-            // Звуковой эффект применения способности босса
-            let sfx = match weapon.kind {
-                WeaponType::WindBlade | WeaponType::BladeSquall | WeaponType::ExecutionerAxe |
-                WeaponType::WhirlwindCleaver | WeaponType::BloodDaggers | WeaponType::BloodHarvest => {
-                    Some(AudioEvent::BladeSlash)
-                }
-                WeaponType::FireAura | WeaponType::NetherBlaze | WeaponType::PoisonOrbs | WeaponType::ToxicPestilence => {
-                    Some(AudioEvent::FireBlast)
-                }
-                WeaponType::ArcaneScepter | WeaponType::HolyHammer | WeaponType::LightBastion |
-                WeaponType::CelestialBow | WeaponType::StarfallBarrage => {
-                    Some(AudioEvent::ArcaneScepter)
-                }
-                WeaponType::DeathRay | WeaponType::BrimstoneRay | WeaponType::InfernalCataclysm => {
-                    Some(AudioEvent::LaserBeam)
-                }
-                WeaponType::ThunderOrb | WeaponType::ThunderstormWrath | WeaponType::SingularityOrb | WeaponType::EventHorizon => {
-                    Some(AudioEvent::LightningStrike)
-                }
-                WeaponType::IceShards | WeaponType::BlizzardStorm | WeaponType::ChainFrost | WeaponType::AbsoluteZero => {
-                    Some(AudioEvent::IceFreeze)
-                }
-                WeaponType::MissileSwarm | WeaponType::DoomsdayBarrage => {
-                    Some(AudioEvent::RocketSwarm)
-                }
-                WeaponType::ChainLightning | WeaponType::StormGodWrath => {
-                    Some(AudioEvent::LightningStrike)
-                }
-                WeaponType::DivineBell | WeaponType::CathedralAura | WeaponType::AegisOrbiters | WeaponType::InvincibleBastion => {
-                    Some(AudioEvent::BladeSlash)
-                }
-                WeaponType::SoulPhantoms | WeaponType::BansheeWail => {
-                    Some(AudioEvent::ArcaneScepter)
-                }
-                WeaponType::FallingLuminary | WeaponType::ArmageddonStorm => {
-                    Some(AudioEvent::FireBlast)
-                }
-                WeaponType::VoidRift | WeaponType::SingularityCollapse => {
-                    Some(AudioEvent::LaserBeam)
-                }
-                WeaponType::SacredScriptures | WeaponType::InfernalLiturgy => {
-                    Some(AudioEvent::ArcaneScepter)
-                }
-                WeaponType::FaithBoomerang | WeaponType::HeavenlyJudgment => {
-                    Some(AudioEvent::BladeSlash)
-                }
-                WeaponType::CursedChalice | WeaponType::BloodDeluge => {
-                    Some(AudioEvent::FireBlast)
-                }
-                WeaponType::VampiricAura | WeaponType::SoulFeast => {
-                    Some(AudioEvent::ArcaneScepter)
-                }
-                WeaponType::RunicPrism | WeaponType::SpatialShatter => {
-                    Some(AudioEvent::LaserBeam)
-                }
-                WeaponType::AbyssalBeam | WeaponType::ApocalypseCascade => {
-                    Some(AudioEvent::LaserBeam)
-                }
-                WeaponType::ChronoStasis | WeaponType::InfiniteDilation => {
-                    Some(AudioEvent::IceFreeze)
-                }
-                WeaponType::AstralCloak | WeaponType::BloodEmperorShroud => {
-                    Some(AudioEvent::BladeSlash)
-                }
-            };
-            if let Some(ev) = sfx {
-                presentation.push_audio(ev);
-            }
-
+            // A full cooldown is not proof of an action. Ordinary casts
+            // materialise a volley, pool or area pulse below. Deferred, charged
+            // and continuous effects report at their real boundary instead.
             match weapon.kind {
                 // 1.1 Клинок Ветра: веер из 4-6 клинков
                 WeaponType::WindBlade => {
@@ -308,29 +253,29 @@ pub fn update_skills_with_presentation(presentation: &mut dyn PresentationSink, 
                     let aura_radius = 125.0 + (weapon.level as f32 * 5.0);
                     world.spatial_grid.query_nearby_into(boss_pos, aura_radius, &mut nearby_mobs);
                     for &idx in &nearby_mobs {
-                        if let Some(mob) = world.mobs.get_mut(idx) {
-                            if mob.pos.distance_squared(boss_pos) < aura_radius * aura_radius {
-                                if !mob.resistances.is_immune_to(DamageType::Fire) {
-                                    mob.status.apply_burn_from(3.0, effective_damage * 0.4, owner_boss_id);
-                                }
-                                world.damage_queue.push(DamagePacket::mob(
-                                    Some(0),
-                                    idx,
-                                    mob.id,
-                                    effective_damage,
-                                    DamageType::Fire,
-                                    armor_pen,
-                                ).with_owner(owner_boss_id));
+                        if radial_position(world.mobs.visible(), idx, boss_pos, aura_radius * aura_radius).is_some() {
+                            let mob = world.mobs.row_mut(idx);
+                            if !mob.resistances.is_immune_to(DamageType::Fire) {
+                                mob.status.apply_burn_from(3.0, effective_damage * 0.4, owner_boss_id);
                             }
+                            world.damage_queue.push(DamagePacket::mob(
+                                Some(0),
+                                idx,
+                                mob.id,
+                                effective_damage,
+                                DamageType::Fire,
+                                armor_pen,
+                            ).with_owner(owner_boss_id));
                         }
                     }
 
                     // Аура наносит урон и разрушаемым Алтарям Крови
-                    for st in &world.structures {
-                        if st.pos.distance_squared(boss_pos) < (aura_radius + st.radius).powi(2) {
+                    let structures = &world.structures;
+                    for (slot, pos) in structures.pos.iter().enumerate() {
+                        if pos.distance_squared(boss_pos) < (aura_radius + structures.radius[slot]).powi(2) {
                             world.damage_queue.push(DamagePacket::structure(
                                 Some(0),
-                                st.id,
+                                structures.id[slot],
                                 effective_damage * 0.8,
                                 DamageType::Fire,
                                 armor_pen,
@@ -346,29 +291,31 @@ pub fn update_skills_with_presentation(presentation: &mut dyn PresentationSink, 
                     let aura_radius = 175.0;
                     world.spatial_grid.query_nearby_into(boss_pos, aura_radius, &mut nearby_mobs);
                     for &idx in &nearby_mobs {
-                        if let Some(mob) = world.mobs.get_mut(idx) {
-                            if mob.pos.distance_squared(boss_pos) < aura_radius * aura_radius {
-                                let percent_dmg = mob.health.max * 0.10 + effective_damage;
-                                if !mob.resistances.is_immune_to(DamageType::Fire) {
-                                    mob.status.apply_burn_from(4.0, effective_damage * 0.6, owner_boss_id);
-                                }
-                                world.damage_queue.push(DamagePacket::mob(
-                                    Some(0),
-                                    idx,
-                                    mob.id,
-                                    percent_dmg,
-                                    DamageType::Fire,
-                                    armor_pen + 0.25,
-                                ).with_owner(owner_boss_id));
+                        if radial_position(world.mobs.visible(), idx, boss_pos, aura_radius * aura_radius).is_some() {
+                            let mob = world.mobs.row_mut(idx);
+                            let percent_dmg = mob.health.max * 0.10 + effective_damage;
+                            if !mob.resistances.is_immune_to(DamageType::Fire) {
+                                mob.status.apply_burn_from(4.0, effective_damage * 0.6, owner_boss_id);
                             }
+                            world.damage_queue.push(DamagePacket::mob(
+                                Some(0),
+                                idx,
+                                mob.id,
+                                percent_dmg,
+                                DamageType::Fire,
+                                armor_pen + 0.25,
+                            ).with_owner(owner_boss_id));
                         }
                     }
 
-                    for st in &world.structures {
-                        if st.pos.distance_squared(boss_pos) < (aura_radius + st.radius).powi(2) {
+                    let structures = &world.structures;
+
+                    for (slot, pos) in structures.pos.iter().enumerate() {
+
+                        if pos.distance_squared(boss_pos) < (aura_radius + structures.radius[slot]).powi(2) {
                             world.damage_queue.push(DamagePacket::structure(
                                 Some(0),
-                                st.id,
+                                structures.id[slot],
                                 effective_damage * 1.3,
                                 DamageType::Fire,
                                 armor_pen + 0.25,
@@ -457,28 +404,30 @@ pub fn update_skills_with_presentation(presentation: &mut dyn PresentationSink, 
                     let radius = 220.0;
                     world.spatial_grid.query_nearby_into(boss_pos, radius, &mut nearby_mobs);
                     for &idx in &nearby_mobs {
-                        if let Some(mob) = world.mobs.get_mut(idx) {
-                            if mob.pos.distance_squared(boss_pos) < radius * radius {
-                                if !mob.resistances.is_immune_to(DamageType::Ice) {
-                                    mob.status.apply_freeze(2.0);
-                                }
-                                world.damage_queue.push(DamagePacket::mob(
-                                    Some(0),
-                                    idx,
-                                    mob.id,
-                                    effective_damage,
-                                    DamageType::Ice,
-                                    armor_pen,
-                                ).with_owner(owner_boss_id));
+                        if radial_position(world.mobs.visible(), idx, boss_pos, radius * radius).is_some() {
+                            let mob = world.mobs.row_mut(idx);
+                            if !mob.resistances.is_immune_to(DamageType::Ice) {
+                                mob.status.apply_freeze(2.0);
                             }
+                            world.damage_queue.push(DamagePacket::mob(
+                                Some(0),
+                                idx,
+                                mob.id,
+                                effective_damage,
+                                DamageType::Ice,
+                                armor_pen,
+                            ).with_owner(owner_boss_id));
                         }
                     }
 
-                    for st in &world.structures {
-                        if st.pos.distance_squared(boss_pos) < (radius + st.radius).powi(2) {
+                    let structures = &world.structures;
+
+                    for (slot, pos) in structures.pos.iter().enumerate() {
+
+                        if pos.distance_squared(boss_pos) < (radius + structures.radius[slot]).powi(2) {
                             world.damage_queue.push(DamagePacket::structure(
                                 Some(0),
-                                st.id,
+                                structures.id[slot],
                                 effective_damage,
                                 DamageType::Ice,
                                 armor_pen,
@@ -496,7 +445,7 @@ pub fn update_skills_with_presentation(presentation: &mut dyn PresentationSink, 
                     } else {
                         Vec2::new(rand::gen_range(-100.0, 100.0), rand::gen_range(-100.0, 100.0))
                     };
-                    new_acid_pools.push(AcidPoolEntity {
+                    new_acid_pools.push(AcidPoolEntity { id: 0,
                         pos: boss_pos + offset,
                         radius: 70.0,
                         lifetime: 4.5,
@@ -511,7 +460,7 @@ pub fn update_skills_with_presentation(presentation: &mut dyn PresentationSink, 
                 WeaponType::ToxicPestilence => {
                     for _ in 0..2 {
                         let offset = Vec2::new(rand::gen_range(-160.0, 160.0), rand::gen_range(-160.0, 160.0));
-                        new_acid_pools.push(AcidPoolEntity {
+                        new_acid_pools.push(AcidPoolEntity { id: 0,
                             pos: boss_pos + offset,
                             radius: 100.0,
                             lifetime: 6.0,
@@ -678,18 +627,17 @@ pub fn update_skills_with_presentation(presentation: &mut dyn PresentationSink, 
 
                         world.spatial_grid.query_nearby_into(strike_pos, 120.0, &mut nearby_mobs);
                         for &idx in &nearby_mobs {
-                            if let Some(mob) = world.mobs.get_mut(idx) {
-                                if mob.pos.distance_squared(strike_pos) < 120.0 * 120.0 {
-                                    mob.status.apply_freeze(1.0); // шоковый стан
-                                    world.damage_queue.push(DamagePacket::mob(
-                                        Some(0),
-                                        idx,
-                                        mob.id,
-                                        effective_damage,
-                                        DamageType::True,
-                                        1.0,
-                                    ).with_owner(owner_boss_id));
-                                }
+                            if radial_position(world.mobs.visible(), idx, strike_pos, 120.0 * 120.0).is_some() {
+                                let mob = world.mobs.row_mut(idx);
+                                mob.status.apply_freeze(1.0); // шоковый стан
+                                world.damage_queue.push(DamagePacket::mob(
+                                    Some(0),
+                                    idx,
+                                    mob.id,
+                                    effective_damage,
+                                    DamageType::True,
+                                    1.0,
+                                ).with_owner(owner_boss_id));
                             }
                         }
                     }
@@ -1040,22 +988,20 @@ pub fn update_skills_with_presentation(presentation: &mut dyn PresentationSink, 
                     let radius = 240.0;
                     world.spatial_grid.query_nearby_into(boss_pos, radius, &mut nearby_mobs);
                     for &idx in &nearby_mobs {
-                        if let Some(mob) = world.mobs.get_mut(idx) {
-                            let d_sq = mob.pos.distance_squared(boss_pos);
-                            if d_sq < radius * radius {
-                                let push_dir = (mob.pos - boss_pos).normalize_or_zero();
-                                if !mob.knockback_immune {
-                                    *mob.knockback_vel += push_dir * 180.0;
-                                }
-                                world.damage_queue.push(DamagePacket::mob(
-                                    Some(0),
-                                    idx,
-                                    mob.id,
-                                    effective_damage,
-                                    DamageType::Holy,
-                                    armor_pen + 0.35,
-                                ).with_owner(owner_boss_id));
+                        if let Some(pos) = radial_position(world.mobs.visible(), idx, boss_pos, radius * radius) {
+                            let mob = world.mobs.row_mut(idx);
+                            let push_dir = (pos - boss_pos).normalize_or_zero();
+                            if !mob.knockback_immune {
+                                *mob.knockback_vel += push_dir * 180.0;
                             }
+                            world.damage_queue.push(DamagePacket::mob(
+                                Some(0),
+                                idx,
+                                mob.id,
+                                effective_damage,
+                                DamageType::Holy,
+                                armor_pen + 0.35,
+                            ).with_owner(owner_boss_id));
                         }
                     }
                     presentation.spawn_particles(boss_pos, 25, Tint::Gold, 200.0);
@@ -1066,17 +1012,15 @@ pub fn update_skills_with_presentation(presentation: &mut dyn PresentationSink, 
                     let radius = 340.0;
                     world.spatial_grid.query_nearby_into(boss_pos, radius, &mut nearby_mobs);
                     for &idx in &nearby_mobs {
-                        if let Some(mob) = world.mobs.get_mut(idx) {
-                            if mob.pos.distance_squared(boss_pos) < radius * radius {
-                                world.damage_queue.push(DamagePacket::mob(
-                                    Some(0),
-                                    idx,
-                                    mob.id,
-                                    effective_damage,
-                                    DamageType::Holy,
-                                    armor_pen + 0.60,
-                                ).with_owner(owner_boss_id));
-                            }
+                        if radial_position(world.mobs.visible(), idx, boss_pos, radius * radius).is_some() {
+                            world.damage_queue.push(DamagePacket::mob(
+                                Some(0),
+                                idx,
+                                world.mobs.visible().ids()[idx],
+                                effective_damage,
+                                DamageType::Holy,
+                                armor_pen + 0.60,
+                            ).with_owner(owner_boss_id));
                         }
                     }
                     presentation.spawn_particles(boss_pos, 35, Tint::CathedralAura, 300.0);
@@ -1320,7 +1264,7 @@ pub fn update_skills_with_presentation(presentation: &mut dyn PresentationSink, 
                         } else {
                             Vec2::new(crate::core::rand::gen_range(-140.0, 140.0), crate::core::rand::gen_range(-140.0, 140.0))
                         };
-                        new_acid_pools.push(AcidPoolEntity {
+                        new_acid_pools.push(AcidPoolEntity { id: 0,
                             pos: boss_pos + offset,
                             radius: 65.0 * aoe_mult,
                             lifetime: 4.5,
@@ -1342,7 +1286,7 @@ pub fn update_skills_with_presentation(presentation: &mut dyn PresentationSink, 
                         } else {
                             Vec2::new(crate::core::rand::gen_range(-180.0, 180.0), crate::core::rand::gen_range(-180.0, 180.0))
                         };
-                        new_acid_pools.push(AcidPoolEntity {
+                        new_acid_pools.push(AcidPoolEntity { id: 0,
                             pos: boss_pos + offset,
                             radius: 110.0 * aoe_mult,
                             lifetime: 6.5,
@@ -1352,7 +1296,7 @@ pub fn update_skills_with_presentation(presentation: &mut dyn PresentationSink, 
                             owner_boss_id,
                         });
                     }
-                    world.bosses[actor].boss_health.heal(effective_damage * 0.15);
+                    world.bosses.boss_health[actor].heal(effective_damage * 0.15);
                     presentation.spawn_particles(boss_pos, 30, Tint::Red, 200.0);
                 }
 
@@ -1367,18 +1311,17 @@ pub fn update_skills_with_presentation(presentation: &mut dyn PresentationSink, 
                     let aura_radius = radius * aoe_mult;
                     world.spatial_grid.query_nearby_into(boss_pos, aura_radius, &mut nearby_mobs);
                     let start = world.damage_queue.len();
+                    let mobs = world.mobs.visible();
                     for &idx in &nearby_mobs {
-                        if let Some(mob) = world.mobs.get(idx) {
-                            if mob.pos.distance_squared(boss_pos) < aura_radius * aura_radius {
-                                world.damage_queue.push(DamagePacket::mob(
-                                    Some(0),
-                                    idx,
-                                    mob.id,
-                                    damage,
-                                    DamageType::True,
-                                    1.0,
-                                ).with_owner(owner_boss_id));
-                            }
+                        if radial_position(mobs, idx, boss_pos, aura_radius * aura_radius).is_some() {
+                            world.damage_queue.push(DamagePacket::mob(
+                                Some(0),
+                                idx,
+                                mobs.ids()[idx],
+                                damage,
+                                DamageType::True,
+                                1.0,
+                            ).with_owner(owner_boss_id));
                         }
                     }
                     let end = world.damage_queue.len();
@@ -1453,24 +1396,23 @@ pub fn update_skills_with_presentation(presentation: &mut dyn PresentationSink, 
                         let beam_rad = 60.0 * aoe_mult;
                         world.spatial_grid.query_nearby_into(target, beam_rad, &mut nearby_mobs);
                         for &idx in &nearby_mobs {
-                            if let Some(mob) = world.mobs.get_mut(idx) {
-                                if mob.pos.distance_squared(target) < beam_rad * beam_rad {
-                                    world.damage_queue.push(DamagePacket::mob(
-                                        Some(0),
-                                        idx,
-                                        mob.id,
-                                        effective_damage,
-                                        DamageType::True,
-                                        1.0,
-                                    ).with_owner(owner_boss_id));
-                                }
+                            if radial_position(world.mobs.visible(), idx, target, beam_rad * beam_rad).is_some() {
+                                world.damage_queue.push(DamagePacket::mob(
+                                    Some(0),
+                                    idx,
+                                    world.mobs.visible().ids()[idx],
+                                    effective_damage,
+                                    DamageType::True,
+                                    1.0,
+                                ).with_owner(owner_boss_id));
                             }
                         }
-                        for st in &world.structures {
-                            if st.pos.distance_squared(target) < (st.radius + beam_rad).powi(2) {
+                        let structures = &world.structures;
+                        for (slot, pos) in structures.pos.iter().enumerate() {
+                            if pos.distance_squared(target) < (structures.radius[slot] + beam_rad).powi(2) {
                                 world.damage_queue.push(DamagePacket::structure(
                                     Some(0),
-                                    st.id,
+                                    structures.id[slot],
                                     effective_damage * 1.5,
                                     DamageType::True,
                                     1.0,
@@ -1491,24 +1433,23 @@ pub fn update_skills_with_presentation(presentation: &mut dyn PresentationSink, 
                         let beam_rad = 85.0 * aoe_mult;
                         world.spatial_grid.query_nearby_into(strike_pt, beam_rad, &mut nearby_mobs);
                         for &idx in &nearby_mobs {
-                            if let Some(mob) = world.mobs.get_mut(idx) {
-                                if mob.pos.distance_squared(strike_pt) < beam_rad * beam_rad {
-                                    world.damage_queue.push(DamagePacket::mob(
-                                        Some(0),
-                                        idx,
-                                        mob.id,
-                                        effective_damage * 1.5,
-                                        DamageType::True,
-                                        1.0,
-                                    ).with_owner(owner_boss_id));
-                                }
+                            if radial_position(world.mobs.visible(), idx, strike_pt, beam_rad * beam_rad).is_some() {
+                                world.damage_queue.push(DamagePacket::mob(
+                                    Some(0),
+                                    idx,
+                                    world.mobs.visible().ids()[idx],
+                                    effective_damage * 1.5,
+                                    DamageType::True,
+                                    1.0,
+                                ).with_owner(owner_boss_id));
                             }
                         }
-                        for st in &world.structures {
-                            if st.pos.distance_squared(strike_pt) < (st.radius + beam_rad).powi(2) {
+                        let structures = &world.structures;
+                        for (slot, pos) in structures.pos.iter().enumerate() {
+                            if pos.distance_squared(strike_pt) < (structures.radius[slot] + beam_rad).powi(2) {
                                 world.damage_queue.push(DamagePacket::structure(
                                     Some(0),
-                                    st.id,
+                                    structures.id[slot],
                                     effective_damage * 2.0,
                                     DamageType::True,
                                     1.0,
@@ -1529,10 +1470,10 @@ pub fn update_skills_with_presentation(presentation: &mut dyn PresentationSink, 
                     };
                     world.spatial_grid.query_nearby_into(boss_pos, radius, &mut nearby_mobs);
                     for &idx in &nearby_mobs {
-                        if let Some(mob) = world.mobs.get_mut(idx)
-                            && (!evolved || mob.health.is_alive())
-                            && mob.pos.distance_squared(boss_pos) < radius * radius
+                        if radial_position(world.mobs.visible(), idx, boss_pos, radius * radius).is_some()
+                            && (!evolved || world.mobs.visible().health()[idx].is_alive())
                         {
+                            let mob = world.mobs.row_mut(idx);
                             let damage = if evolved { (mob.health.current * 0.35).max(effective_damage) } else { effective_damage };
                             mob.status.apply_freeze(freeze);
                             world.damage_queue.push(DamagePacket::mob(
@@ -1545,34 +1486,45 @@ pub fn update_skills_with_presentation(presentation: &mut dyn PresentationSink, 
 
                 // 1.55 Астральный Саван: генерация защитных барьеров
                 WeaponType::AstralCloak => {
-                    if world.bosses[actor].boss_inventory.astral_cloak_charges < 3 {
-                        world.bosses[actor].boss_inventory.astral_cloak_charges += 1;
+                    if world.bosses.boss_inventory[actor].astral_cloak_charges < 3 {
+                        world.bosses.boss_inventory[actor].astral_cloak_charges += 1;
+                        presentation.push_audio(AudioEvent::AstralCloak);
                         presentation.spawn_particles(boss_pos, 25, Tint::Blank, 60.0);
                     }
                 }
 
                 // 1.56 Саван Кровавого Императора (ЭВОЛЮЦИЯ): до 4 барьеров и усиленная защита
                 WeaponType::BloodEmperorShroud => {
-                    if world.bosses[actor].boss_inventory.astral_cloak_charges < 4 {
-                        world.bosses[actor].boss_inventory.astral_cloak_charges += 1;
+                    if world.bosses.boss_inventory[actor].astral_cloak_charges < 4 {
+                        world.bosses.boss_inventory[actor].astral_cloak_charges += 1;
+                        presentation.push_audio(AudioEvent::BloodEmperorShroud);
                         presentation.spawn_particles(boss_pos, 35, Tint::Maroon, 80.0);
                     }
+                }
+            }
+            if presentation.enabled() {
+                match weapon.kind {
+                    WeaponType::ArcaneScepter if tactical_target_pos.is_none() => {}
+                    WeaponType::DeathRay | WeaponType::AstralCloak | WeaponType::BloodEmperorShroud
+                    | WeaponType::BladeSquall | WeaponType::HolyHammer | WeaponType::LightBastion
+                    | WeaponType::AegisOrbiters | WeaponType::InvincibleBastion
+                    | WeaponType::SacredScriptures | WeaponType::InfernalLiturgy => {}
+                    kind => presentation.push_audio(AudioEvent::weapon(kind)),
                 }
             }
         }
     }
 
-    world.bosses[actor].boss_inventory.weapons = weapons;
+    world.bosses.boss_inventory[actor].weapons = weapons;
 
     // Пассивная регенерация здоровья от CrimsonHeartstone и др.
-    let hp_regen = world.bosses[actor].boss_inventory.get_hp_regen();
+    let hp_regen = world.bosses.boss_inventory[actor].get_hp_regen();
     if hp_regen > 0.0 {
-        world.bosses[actor].boss_health.heal(hp_regen * dt);
+        world.bosses.boss_health[actor].heal(hp_regen * dt);
     }
 
     // Применение Луча Смерти по тактической цели
     if death_ray_fire {
-        presentation.push_audio(AudioEvent::LaserBeam);
         let target_dir = if let Some(target_pos) = tactical_target_pos {
             (target_pos - boss_pos).normalize_or_zero()
         } else {
@@ -1581,104 +1533,83 @@ pub fn update_skills_with_presentation(presentation: &mut dyn PresentationSink, 
 
         let beam_len = 450.0;
         let beam_end = boss_pos + target_dir * beam_len;
-        world.bosses[actor].death_ray_active = Some((boss_pos, beam_end, crate::ecs::world::DEATH_RAY_LIFETIME));
+        world.bosses.death_ray_active[actor] = Some((boss_pos, beam_end, crate::ecs::world::DEATH_RAY_LIFETIME));
+        presentation.push_audio(AudioEvent::DeathRay);
 
-        let ray_norm = target_dir;
+        let in_beam = |pos: Vec2, padded_radius: f32| {
+            let projection = (pos - boss_pos).dot(target_dir);
+            if projection > 0.0 && projection < beam_len {
+                let closest_pt = boss_pos + target_dir * projection;
+                pos.distance_squared(closest_pt) < padded_radius.powi(2)
+            } else {
+                false
+            }
+        };
+        let mobs = world.mobs.visible();
+        let damage_queue = &mut world.damage_queue;
+        let mut try_mob = |mob_idx: usize| {
+            if let Some(&pos) = mobs.positions().get(mob_idx)
+                && mobs.health()[mob_idx].is_alive()
+                && in_beam(pos, mobs.radii()[mob_idx] + 28.0)
+            {
+                damage_queue.push(DamagePacket::mob(
+                    Some(0),
+                    mob_idx,
+                    mobs.ids()[mob_idx],
+                    death_ray_damage,
+                    DamageType::True,
+                    1.0,
+                ).with_owner(owner_boss_id));
+            }
+        };
         if !world.spatial_grid.is_empty() && world.spatial_grid.len() == world.mobs.len() {
-            let spatial_grid = &world.spatial_grid;
-            let mobs = &world.mobs;
-            let damage_queue = &mut world.damage_queue;
-            spatial_grid.query_segment_thick(boss_pos, beam_end, 188.0, |mob_idx| {
-                if let Some(mob) = mobs.get(mob_idx) {
-                    if !mob.health.is_alive() {
-                        return;
-                    }
-                    let to_mob = mob.pos - boss_pos;
-                    let projection = to_mob.dot(ray_norm);
-                    if projection > 0.0 && projection < beam_len {
-                        let closest_pt = boss_pos + ray_norm * projection;
-                        if mob.pos.distance_squared(closest_pt) < (mob.radius + 28.0).powi(2) {
-                            damage_queue.push(DamagePacket::mob(
-                                Some(0),
-                                mob_idx,
-                                mob.id,
-                                death_ray_damage,
-                                DamageType::True,
-                                1.0,
-                            ).with_owner(owner_boss_id));
-                        }
-                    }
-                }
-            });
+            world.spatial_grid.query_segment_thick(boss_pos, beam_end, 188.0, try_mob);
         } else {
-            for (mob_idx, mob) in world.mobs.iter().enumerate() {
-                if !mob.health.is_alive() {
-                    continue;
-                }
-                let to_mob = mob.pos - boss_pos;
-                let projection = to_mob.dot(ray_norm);
-                if projection > 0.0 && projection < beam_len {
-                    let closest_pt = boss_pos + ray_norm * projection;
-                    if mob.pos.distance_squared(closest_pt) < (mob.radius + 28.0).powi(2) {
-                        world.damage_queue.push(DamagePacket::mob(
-                            Some(0),
-                            mob_idx,
-                            mob.id,
-                            death_ray_damage,
-                            DamageType::True,
-                            1.0,
-                        ).with_owner(owner_boss_id));
-                    }
-                }
+            for mob_idx in 0..mobs.len() {
+                try_mob(mob_idx);
             }
         }
 
-        // Луч Смерти прожигает и Алтари Крови
-        for st in &world.structures {
-            let to_st = st.pos - boss_pos;
-            let projection = to_st.dot(ray_norm);
-            if projection > 0.0 && projection < beam_len {
-                let closest_pt = boss_pos + ray_norm * projection;
-                if st.pos.distance_squared(closest_pt) < (st.radius + 30.0).powi(2) {
-                    world.damage_queue.push(DamagePacket::structure(
-                        Some(0),
-                        st.id,
-                        death_ray_damage * 1.5,
-                        DamageType::True,
-                        1.0,
-                    ).with_owner(owner_boss_id));
-                }
+        // Walls deliberately have no alive/faction filtering at this stage.
+        let structures = &world.structures;
+        for (slot, (&pos, &radius)) in structures.pos.iter().zip(structures.radius.iter()).enumerate() {
+            if in_beam(pos, radius + 30.0) {
+                damage_queue.push(DamagePacket::structure(
+                    Some(0),
+                    structures.id[slot],
+                    death_ray_damage * 1.5,
+                    DamageType::True,
+                    1.0,
+                ).with_owner(owner_boss_id));
             }
         }
     }
 
     // Модификаторы снарядов от пассивок и реликвий
-    let has_colossal_eye = world.bosses[actor].boss_inventory.has_passive(crate::ecs::components::inventory::PassiveType::ColossalEye);
-    let has_elder_mage_shard = world.bosses[actor].boss_inventory.has_passive(crate::ecs::components::inventory::PassiveType::ElderMageShard);
-    let has_solar_relic = world.bosses[actor].boss_inventory.has_passive(crate::ecs::components::inventory::PassiveType::SolarRelic);
+    let has_colossal_eye = world.bosses.boss_inventory[actor].has_passive(crate::ecs::components::inventory::PassiveType::ColossalEye);
+    let has_elder_mage_shard = world.bosses.boss_inventory[actor].has_passive(crate::ecs::components::inventory::PassiveType::ElderMageShard);
+    let has_solar_relic = world.bosses.boss_inventory[actor].has_passive(crate::ecs::components::inventory::PassiveType::SolarRelic);
 
     // Аура Солнечного Венца (SolarRelic): наносит 40 святого урона/сек вокруг босса
     if has_solar_relic {
         let solar_rad = 180.0;
         world.spatial_grid.query_nearby_into(boss_pos, solar_rad, &mut nearby_mobs);
         for &idx in &nearby_mobs {
-            if let Some(mob) = world.mobs.get_mut(idx) {
-                if mob.pos.distance_squared(boss_pos) < solar_rad * solar_rad {
-                    world.damage_queue.push(DamagePacket::mob(
-                        Some(0),
-                        idx,
-                        mob.id,
-                        40.0 * dt,
-                        DamageType::Holy,
-                        0.3,
-                    ).with_owner(owner_boss_id));
-                }
+            if radial_position(world.mobs.visible(), idx, boss_pos, solar_rad * solar_rad).is_some() {
+                world.damage_queue.push(DamagePacket::mob(
+                    Some(0),
+                    idx,
+                    world.mobs.visible().ids()[idx],
+                    40.0 * dt,
+                    DamageType::Holy,
+                    0.3,
+                ).with_owner(owner_boss_id));
             }
         }
     }
 
     // Присваиваем ID и применяем эффекты реликвий и автонаведения
-    let has_blessed_heart = world.bosses[actor].boss_inventory.has_passive(crate::ecs::components::inventory::PassiveType::BlessedHeart);
+    let has_blessed_heart = world.bosses.boss_inventory[actor].has_passive(crate::ecs::components::inventory::PassiveType::BlessedHeart);
 
     for proj in &mut new_projectiles {
         proj.id = world.alloc_id();
@@ -1720,64 +1651,72 @@ pub fn update_skills_with_presentation(presentation: &mut dyn PresentationSink, 
 
 /// Updates ranged attacks once per world tick and aims each squad at its assigned Boss.
 /// Altar-spawned units have no assigned player and choose the nearest living Boss.
-pub fn update_enemy_mob_attacks(world: &mut World, _dt: f32) {
+pub fn update_enemy_mob_attacks(world: &mut World, dt: f32) {
+    update_enemy_mob_attacks_with_presentation(&mut NoPresentation, world, dt)
+}
+
+pub fn update_enemy_mob_attacks_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, _dt: f32) {
     let bosses = &world.bosses;
+    let mut fired = 0u32;
     let mut enemy_shots = std::mem::take(&mut world.scratch.skills.enemy_shots);
 
-    for slot in 0..world.mobs.len() {
-        if !crate::content::mobs::is_ranged_tier(world.mobs.visible().tiers()[slot]) {
-            continue;
-        }
-        let mob = world.mobs.row_mut(slot);
-        if !mob.health.is_alive() { continue; }
-        let assigned_target = mob.target_boss_id.and_then(|id| bosses.index_of(id))
-            .map(|index| &bosses[index]).filter(|player| player.boss_health.is_alive())
-            .map(|player| (player.boss_pos, player.boss_vel));
-        let mut nearest_target = None;
-        for player in bosses.iter().filter(|player| player.boss_health.is_alive()) {
-            let distance = player.boss_pos.distance_squared(mob.pos);
-            if nearest_target.as_ref().map_or(true, |(best, _, _)| distance < *best) {
-                nearest_target = Some((distance, player.boss_pos, player.boss_vel));
-            }
-        }
-        let Some((target_pos, target_vel)) = assigned_target.or_else(|| nearest_target.map(|(_, pos, vel)| (pos, vel))) else {
+    let mobs = world.mobs.attack_columns();
+    for (slot, &tier) in mobs.tiers.iter().enumerate() {
+        let Some(range) = crate::content::mobs::cast_range(tier) else {
             continue;
         };
-        let dist_sq = mob.pos.distance_squared(target_pos);
-        let shot = if mob.tier == 3 || mob.tier == 11 {
-            let range = if mob.tier == 11 { 380.0 } else { 310.0 };
-            if dist_sq < range * range && *mob.attack_timer <= 0.0 {
-                *mob.attack_timer = if mob.tier == 11 { 1.6 } else { 2.0 };
-                let (damage, damage_type, speed) = if mob.tier == 11 {
-                    (48.0, DamageType::True, 260.0)
-                } else {
-                    (18.0, DamageType::Physical, 230.0)
-                };
-                Some((mob.pos, target_pos, target_vel, damage, damage_type, speed, 9.0, None))
-            } else { None }
-        } else if mob.tier == 7 || mob.tier == 15 {
-            let range = if mob.tier == 15 { 440.0 } else { 360.0 };
-            if dist_sq < range * range && *mob.attack_timer <= 0.0 {
-                *mob.attack_timer = if mob.tier == 15 { 1.8 } else { 2.2 };
-                let (damage, speed) = if mob.tier == 15 { (110.0, 300.0) } else { (35.0, 260.0) };
-                Some((mob.pos, target_pos, target_vel, damage, DamageType::Fire, speed, 14.0, None))
-            } else { None }
-        } else if mob.tier == 8 || mob.tier == 16 {
-            let range = if mob.tier == 16 { 500.0 } else { 420.0 };
-            if dist_sq < range * range && *mob.attack_timer <= 0.0 {
-                *mob.attack_timer = if mob.tier == 16 { 2.4 } else { 2.8 };
-                let (damage, speed) = if mob.tier == 16 { (160.0, 320.0) } else { (70.0, 280.0) };
-                Some((mob.pos, target_pos, target_vel, damage, DamageType::True, speed, 20.0, Some(WeaponType::ExecutionerAxe)))
-            } else { None }
-        } else { None };
+        if !mobs.health[slot].is_alive() {
+            continue;
+        }
+        let timer = mobs.timers[slot];
+        // A shot previously required timer <= 0. Reject an unordered timer too.
+        if timer > 0.0 || timer.is_nan() {
+            continue;
+        }
 
-        if let Some(shot) = shot { enemy_shots.push(shot); }
+        let pos = mobs.positions[slot];
+        let assigned = mobs.targets[slot].and_then(|id| bosses.index_of(id))
+            .filter(|&i| bosses.boss_health[i].is_alive());
+        let Some(target_slot) = assigned.or_else(|| {
+            bosses.iter().enumerate().filter(|(_, b)| b.boss_health.is_alive())
+                .min_by(|(_, a), (_, b)| a.boss_pos.distance_squared(pos)
+                    .total_cmp(&b.boss_pos.distance_squared(pos)))
+                .map(|(i, _)| i)
+        }) else { continue };
+
+        if pos.distance_squared(bosses.boss_pos[target_slot]) < range * range {
+            let (cooldown, damage, kind, speed, radius, weapon) = match tier {
+                3 => (2.0, 18.0, DamageType::Physical, 230.0, 9.0, None),
+                7 => (2.2, 35.0, DamageType::Fire, 260.0, 14.0, None),
+                8 => (2.8, 70.0, DamageType::True, 280.0, 20.0, Some(WeaponType::ExecutionerAxe)),
+                11 => (1.6, 48.0, DamageType::True, 260.0, 9.0, None),
+                15 => (1.8, 110.0, DamageType::Fire, 300.0, 14.0, None),
+                16 => (2.4, 160.0, DamageType::True, 320.0, 20.0, Some(WeaponType::ExecutionerAxe)),
+                _ => continue,
+            };
+            mobs.timers[slot] = cooldown;
+            fired |= 1u32 << tier;
+            enemy_shots.push((pos, target_slot, damage, kind, speed, radius, weapon));
+        }
     }
 
-    for (pos, target_pos, target_vel, damage, damage_type, speed, radius, source_weapon) in enemy_shots.drain(..) {
+    if enemy_shots.is_empty() {
+        world.scratch.skills.enemy_shots = enemy_shots;
+        return;
+    }
+    // Outer Option: sampled this cast batch. Inner: actually constrained.
+    let mut paths = [const { None }; crate::ecs::world::MAX_BOSSES];
+    for (pos, target_slot, damage, damage_type, speed, radius, source_weapon) in enemy_shots.drain(..) {
         let id = world.alloc_id();
-        let direction = crate::core::math::calculate_lead_direction(pos, target_pos, target_vel, speed)
-            .unwrap_or_else(|| (target_pos - pos).normalize_or_zero());
+        let target = world.bosses.boss_pos[target_slot];
+        let intent = world.bosses.boss_vel[target_slot];
+        let path = paths[target_slot].get_or_insert_with(||
+            super::arena::WalkPreview::sample(target, intent, &world.structures));
+        let direction = match path {
+            Some(path) => path.direction(pos, target, intent, speed),
+            None => crate::core::math::calculate_lead_direction(pos, target, intent, speed)
+                .unwrap_or_else(|| (target - pos).normalize_or_zero()),
+        };
         world.projectiles.push(ProjectileEntity {
             id,
             pos,
@@ -1786,7 +1725,7 @@ pub fn update_enemy_mob_attacks(world: &mut World, _dt: f32) {
             damage,
             damage_type,
             armor_penetration: 0.20,
-            lifetime: 2.5,
+            lifetime: super::arena::CAST_LIFETIME,
             radius,
             pierce: 1,
             faction: Faction::Director,
@@ -1796,6 +1735,13 @@ pub fn update_enemy_mob_attacks(world: &mut World, _dt: f32) {
         });
     }
     world.scratch.skills.enemy_shots = enemy_shots;
+    if presentation.enabled() {
+        use AudioEvent::*;
+        for (tier, event) in [(3, Volley03), (7, Volley07), (8, Volley08), (11, Volley11),
+                              (15, Volley15), (16, Volley16)] {
+            if fired & (1 << tier) != 0 { presentation.push_audio(event); }
+        }
+    }
 }
 
 pub fn update_world_structures(world: &mut World, dt: f32) {
@@ -1808,32 +1754,33 @@ pub fn update_world_structures_with_presentation(presentation: &mut dyn Presenta
     let mut altar_heal_pulses = std::mem::take(&mut world.scratch.skills.altar_heal_pulses);
     let mut altar_spawns = std::mem::take(&mut world.scratch.skills.altar_spawns);
 
-    for structure in &mut world.structures {
-        if crate::content::structures::is_altar_structure_type(structure.structure_type) && structure.health.is_alive() {
-            structure.pulse_timer += dt;
-            if structure.pulse_timer >= 3.0 {
-                structure.pulse_timer = 0.0;
-                altar_heal_pulses.push(structure.pos);
+    for slot in 0..world.structures.len() {
+        let kind = world.structures.structure_type[slot];
+        if crate::content::structures::is_altar_structure_type(kind) && world.structures.health[slot].is_alive() {
+            let structure = world.structures.row_mut(slot);
+            *structure.pulse_timer += dt;
+            if *structure.pulse_timer >= 3.0 {
+                *structure.pulse_timer = 0.0;
+                altar_heal_pulses.push(*structure.pos);
             }
 
-            structure.spawn_timer += dt;
-            let altar_tier = crate::content::structures::altar_tier_from_structure_type(structure.structure_type).unwrap_or(1);
-            if structure.spawn_timer >= crate::content::structures::altar_spawn_interval(altar_tier) {
-                structure.spawn_timer = 0.0;
-                altar_spawns.push((structure.pos, altar_tier));
+            *structure.spawn_timer += dt;
+            let altar_tier = crate::content::structures::altar_tier_from_structure_type(kind).unwrap_or(1);
+            if *structure.spawn_timer >= crate::content::structures::altar_spawn_interval(altar_tier) {
+                *structure.spawn_timer = 0.0;
+                altar_spawns.push((*structure.pos, altar_tier));
             }
-        } else if structure.structure_type == crate::content::structures::STRUCTURE_WALL && structure.health.is_alive() {
-            structure.lifetime -= dt;
-            if structure.lifetime <= 0.0 {
-                structure.health.current = 0.0;
+        } else if kind == crate::content::structures::STRUCTURE_WALL && world.structures.health[slot].is_alive() {
+            world.structures.lifetime[slot] -= dt;
+            if world.structures.lifetime[slot] <= 0.0 {
+                world.structures.health[slot].current = 0.0;
             }
         }
     }
 
-    // 3.1 Цикл активации Угловых Инфернальных Разломов (раз в 60 секунд после закрытия/прорыва предыдущего)
-    let any_obelisk_active = world.structures.iter().any(|s| {
-        s.structure_type == crate::content::structures::STRUCTURE_OBELISK && s.is_active
-    });
+    // 3.1 An active obelisk suppresses the activation cycle.
+    let any_obelisk_active = world.structures.structure_type.iter().zip(world.structures.is_active.iter())
+        .any(|(&kind, &active)| kind == crate::content::structures::STRUCTURE_OBELISK && active);
     let hero_alive = world.mobs.visible().any_live_hero();
 
     if !any_obelisk_active && !hero_alive {
@@ -1852,11 +1799,11 @@ pub fn update_world_structures_with_presentation(presentation: &mut dyn Presenta
                 let choice = rand::gen_range(0, obelisk_indices.len());
                 let target_idx = obelisk_indices[choice];
                 if let Some(obelisk) = world.structures.get_mut(target_idx) {
-                    obelisk.is_active = true;
-                    obelisk.state_timer = crate::content::structures::OBELISK_CHARGE_SECONDS;
+                    *obelisk.is_active = true;
+                    *obelisk.state_timer = crate::content::structures::OBELISK_CHARGE_SECONDS;
                     obelisk.health.max = obelisk_hp;
                     obelisk.health.current = obelisk_hp;
-                    let pos = obelisk.pos;
+                    let pos = *obelisk.pos;
 
                     let half_w = crate::core::MAP_WIDTH * 0.5;
                     let half_h = crate::core::MAP_HEIGHT * 0.5;
@@ -1874,12 +1821,13 @@ pub fn update_world_structures_with_presentation(presentation: &mut dyn Presenta
                     presentation.push_audio(AudioEvent::ObeliskActivate);
 
                     if presentation.enabled() {
-                        // Плавающий текст на самом обелиске
+                        // The countdown has a dedicated plate. Keep the one-shot
+                        // announcement clear of both the plate and the core.
                         presentation.add_floating_text(
-                            pos,
+                            pos - glam::Vec2::Y * 228.,
                             format_args!("ИНФЕРНАЛЬНЫЙ РАЗЛОМ [{}]! 3 МИНУТЫ ДО ПРОРЫВА!", corner_name),
                             Tint::Gold,
-                            4.0,
+                            1.05,
                         );
 
                         // Уведомление непосредственно над Боссом (и союзными боссами),
@@ -1918,29 +1866,33 @@ pub fn update_world_structures_with_presentation(presentation: &mut dyn Presenta
     // 3.2 Таймер зарядки активного разлома и Прорыв
     let obelisk_reset_hp = crate::content::structures::OBELISK_BASE_HP_PER_BOSS * world.living_boss_count().max(1) as f32;
     let mut breach_event = None;
-    for st in &mut world.structures {
-        if st.structure_type == crate::content::structures::STRUCTURE_OBELISK && st.is_active {
-            st.state_timer -= dt;
-            if st.state_timer <= 0.0 {
-                st.is_active = false;
+    for slot in 0..world.structures.len() {
+        if world.structures.structure_type[slot] == crate::content::structures::STRUCTURE_OBELISK
+            && world.structures.is_active[slot]
+        {
+            let st = world.structures.row_mut(slot);
+            *st.state_timer -= dt;
+            if *st.state_timer <= 0.0 {
+                *st.is_active = false;
                 st.health.max = obelisk_reset_hp;
                 st.health.current = st.health.max;
-                breach_event = Some((st.id, st.pos));
+                breach_event = Some((*st.id, *st.pos));
             }
         }
     }
 
     // ИНФЕРНАЛЬНЫЙ ПРОРЫВ: призыв элитного легиона по формуле (доход игрока * 15)
     if let Some((st_id, pos)) = breach_event {
+        presentation.push_audio(AudioEvent::RiftBreach);
         world.structure_contributors.remove(&st_id);
         world.obelisk_contributors.remove(&st_id);
         presentation.shake_screen(22.0);
         presentation.spawn_particles(pos, 50, Tint::Purple, 240.0);
         presentation.spawn_particles(pos, 35, Tint::Red, 180.0);
-        presentation.add_floating_text(pos, format_args!("ИНФЕРНАЛЬНЫЙ ПРОРЫВ! ОРДА ВЫРВАЛАСЬ!"), Tint::Red, 2.5);
+        presentation.add_floating_text(pos - glam::Vec2::Y * 228., format_args!("ИНФЕРНАЛЬНЫЙ ПРОРЫВ! ОРДА ВЫРВАЛАСЬ!"), Tint::Red, 1.15);
 
         let income = if let Some(d) = world.directors.first() {
-            d.income_rate + (world.structures.iter().filter(|s| crate::content::structures::is_altar_structure_type(s.structure_type) && s.health.is_alive()).count() as f32 * 3.0)
+            d.income_rate + (world.structures.living_altar_slots().count() as f32 * 3.0)
         } else {
             12.0
         };
@@ -1964,6 +1916,7 @@ pub fn update_world_structures_with_presentation(presentation: &mut dyn Presenta
     }
 
     // Each altar's reinforcement wave scales with the number of Boss players.
+    if !altar_spawns.is_empty() && world.boss_player_count() > 0 { presentation.push_audio(AudioEvent::AltarWave); }
     for (altar_pos, altar_tier) in altar_spawns.drain(..) {
         for _ in 0..world.boss_player_count() {
             let offset = Vec2::new(rand::gen_range(-25.0, 25.0), rand::gen_range(-25.0, 25.0));
@@ -1975,13 +1928,13 @@ pub fn update_world_structures_with_presentation(presentation: &mut dyn Presenta
     }
 
     // Лечебный импульс (+35 HP союзным мобам каждые 3 секунды)
+    if !altar_heal_pulses.is_empty() { presentation.push_audio(AudioEvent::AltarMend); }
     for altar_pos in altar_heal_pulses.drain(..) {
         world.spatial_grid.query_nearby_into(altar_pos, 180.0, &mut world.scratch.skills.nearby_mobs);
         for &idx in &world.scratch.skills.nearby_mobs {
-            if let Some(mob) = world.mobs.get_mut(idx) {
-                if mob.pos.distance_squared(altar_pos) < 180.0 * 180.0 {
-                    mob.health.heal(35.0);
-                }
+            if radial_position(world.mobs.visible(), idx, altar_pos, 180.0 * 180.0).is_some() {
+                let mob = world.mobs.row_mut(idx);
+                mob.health.heal(35.0);
             }
         }
         presentation.spawn_particles(altar_pos, 20, Tint::Purple, 120.0);
@@ -1993,6 +1946,10 @@ pub fn update_world_structures_with_presentation(presentation: &mut dyn Presenta
 /// Обновление чёрных дыр: 1 сек красное предупреждение, затем 10 сек вращение вокруг хозяина (2 полных оборота),
 /// притягивание, стан и периодический нефизический урон боссам.
 pub fn update_black_holes(world: &mut World, dt: f32) {
+    update_black_holes_with_presentation(&mut NoPresentation, world, dt)
+}
+
+pub fn update_black_holes_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, dt: f32) {
     if world.black_holes.is_empty() {
         return;
     }
@@ -2000,45 +1957,46 @@ pub fn update_black_holes(world: &mut World, dt: f32) {
     let mut hole_damage_events = std::mem::take(&mut world.scratch.skills.hole_damage_events);
 
     for bh in world.black_holes.iter_mut() {
-        bh.duration -= dt;
-        bh.spin_angle += 6.0 * dt;
+        *bh.duration -= dt;
+        *bh.spin_angle += 6.0 * dt;
 
         // Первую секунду (duration > 10.0) — предупреждение (is_active = false)
-        if bh.duration > 10.0 {
-            bh.is_active = false;
+        if *bh.duration > 10.0 {
+            *bh.is_active = false;
             continue;
         }
-        bh.is_active = true;
+        if !*bh.is_active && *bh.duration > 0.0 { presentation.push_audio(AudioEvent::HoleLive); }
+        *bh.is_active = true;
 
         // Вращение по орбите вокруг хозяина
-        let mut owner_pos = bh.center_pos;
-        if let Some(owner) = world.mobs.iter().find(|m| m.id == bh.owner_id && m.health.is_alive()) {
-            owner_pos = owner.pos;
-        }
+        let mobs = world.mobs.visible();
+        let owner_pos = mobs.ids().iter().enumerate()
+            .find(|&(slot, &id)| id == *bh.owner_id && mobs.health()[slot].is_alive())
+            .map_or(*bh.center_pos, |(slot, _)| mobs.positions()[slot]);
 
-        bh.orbit_angle += bh.orbit_speed * dt;
-        bh.center_pos = owner_pos + Vec2::new(bh.orbit_angle.cos(), bh.orbit_angle.sin()) * bh.orbit_dist;
+        *bh.orbit_angle += *bh.orbit_speed * dt;
+        *bh.center_pos = owner_pos + Vec2::new(bh.orbit_angle.cos(), bh.orbit_angle.sin()) * *bh.orbit_dist;
 
-        let pull_rad = bh.radius * 2.5;
-        hole_damage_events.push((bh.center_pos, bh.radius, pull_rad));
+        let pull_rad = *bh.radius * 2.5;
+        hole_damage_events.push((*bh.center_pos, *bh.radius, pull_rad));
     }
 
-    world.black_holes.retain(|bh| bh.duration > 0.0);
+    world.black_holes.retain_by(|holes, slot| holes.duration[slot] > 0.0);
 
     for (center, radius, pull_rad) in hole_damage_events.drain(..) {
         let pull_r2 = pull_rad * pull_rad;
         let rad_r2 = radius * radius;
 
-        for player in world.bosses.iter_mut() {
+        for mut player in world.bosses.iter_mut() {
             if player.boss_health.is_alive() {
                 let d2 = player.boss_pos.distance_squared(center);
                 if d2 < pull_r2 {
                     let dist = d2.sqrt().max(0.1);
-                    let dir = (center - player.boss_pos) / dist;
-                    player.boss_pos += dir * (140.0 * dt);
+                    let dir = (center - *player.boss_pos) / dist;
+                    *player.boss_pos += dir * (140.0 * dt);
                     if d2 < rad_r2 {
                         let tangent = Vec2::new(-dir.y, dir.x);
-                        player.boss_pos += tangent * (90.0 * dt);
+                        *player.boss_pos += tangent * (90.0 * dt);
                         world.total_damage_dealt_to_boss +=
                             player.apply_damage(85.0 * dt, DamageType::True, DamageSourceKind::Hazard);
                     }
@@ -2052,10 +2010,14 @@ pub fn update_black_holes(world: &mut World, dt: f32) {
 /// Обновление Героев Директора (Tier 17 Пустота, Tier 18 Инферно) и их копий:
 /// Таймер ярости (через 60с: +1% скорости и +1% размера в секунду), уникальные способности и спавн клонов.
 pub fn update_heroes_and_clones(world: &mut World, dt: f32) {
+    update_heroes_and_clones_with_presentation(&mut NoPresentation, world, dt)
+}
+
+pub fn update_heroes_and_clones_with_presentation(presentation: &mut dyn PresentationSink, world: &mut World, dt: f32) {
     // 1. Кулдаун призыва героев у Директоров
     for dir in world.directors.iter_mut() {
-        if dir.hero_cooldown > 0.0 {
-            dir.hero_cooldown = (dir.hero_cooldown - dt).max(0.0);
+        if *dir.hero_cooldown > 0.0 {
+            *dir.hero_cooldown = (*dir.hero_cooldown - dt).max(0.0);
         }
     }
 
@@ -2084,17 +2046,15 @@ pub fn update_heroes_and_clones(world: &mut World, dt: f32) {
     } = &mut scratch;
 
     for i in 0..world.mobs.len() {
-        if !world.mobs.has_hero_skills(i) {
+        if !world.mobs.has_hero_skills(i) || !world.mobs.visible().health()[i].is_alive() {
             continue;
         }
         let mob = world.mobs.row_mut(i);
-        if !mob.health.is_alive() {
-            continue;
-        }
 
         // 2. Логика Героев (is_hero)
         if mob.is_hero {
             // Обратный отсчёт до ярости (60с)
+            if *mob.hero_enrage_timer > 0.0 && *mob.hero_enrage_timer <= dt { presentation.push_audio(AudioEvent::HeroRage); }
             *mob.hero_enrage_timer -= dt;
             if *mob.hero_enrage_timer <= 0.0 {
                 // Режим ярости: +1% к скорости и +1% к размеру модельки и хитбокса каждую секунду
@@ -2134,6 +2094,7 @@ pub fn update_heroes_and_clones(world: &mut World, dt: f32) {
                 // Скилл 1: Копии Пустоты (КД 24с). Призывает 2 мелких стреляющих копии
                 if mob.hero_skill_timers[1] <= 0.0 {
                     mob.hero_skill_timers[1] = 24.0;
+                    presentation.push_audio(AudioEvent::Twins);
                     for k in 0..2 {
                         let offset = Vec2::new(
                             if k == 0 { -30.0 } else { 30.0 },
@@ -2152,6 +2113,7 @@ pub fn update_heroes_and_clones(world: &mut World, dt: f32) {
                 // Скилл 3: Астральная Сингулярность (КД 16с). 8 спиральных сфер Бездны, замедляющих боссов
                 if mob.hero_skill_timers[3] <= 0.0 {
                     mob.hero_skill_timers[3] = 16.0;
+                    presentation.push_audio(AudioEvent::Nova);
                     for k in 0..8 {
                         let angle = (k as f32) * (std::f32::consts::PI / 4.0);
                         let dir = Vec2::new(angle.cos(), angle.sin());
@@ -2172,6 +2134,7 @@ pub fn update_heroes_and_clones(world: &mut World, dt: f32) {
                 // Скилл 0: Извержение Магмы (КД 22с)
                 if mob.hero_skill_timers[0] <= 0.0 {
                     mob.hero_skill_timers[0] = 22.0;
+                    presentation.push_audio(AudioEvent::Magma);
                     for _ in 0..3 {
                         let offset = Vec2::new(rand::gen_range(-120.0, 120.0), rand::gen_range(-120.0, 120.0));
                         proj_requests.push(ProjSpawn {
@@ -2197,11 +2160,13 @@ pub fn update_heroes_and_clones(world: &mut World, dt: f32) {
                 if mob.hero_skill_timers[2] <= 0.0 {
                     mob.hero_skill_timers[2] = 18.0;
                     mob.status.burn_timer = 6.0;
+                    presentation.push_audio(AudioEvent::BurningShell);
                 }
 
                 // Скилл 3: Метеор Апокалипсиса (КД 40с)
                 if mob.hero_skill_timers[3] <= 0.0 {
                     mob.hero_skill_timers[3] = 40.0;
+                    presentation.push_audio(AudioEvent::Meteor);
                     proj_requests.push(ProjSpawn {
                         pos: target_pos,
                         vel: Vec2::new(0.0, 60.0),
@@ -2222,18 +2187,19 @@ pub fn update_heroes_and_clones(world: &mut World, dt: f32) {
             if mob.hero_skill_timers[0] <= 0.0 {
                 mob.hero_skill_timers[0] = 2.4;
                 *mob.attack_count += 1;
+                presentation.push_audio(AudioEvent::Echo);
 
                 let target = find_nearest_boss(mob.pos);
                 let dir = (target - mob.pos).normalize_or_zero();
                 proj_requests.push(ProjSpawn {
                     pos: mob.pos,
-                    vel: dir * 190.0,
+                    vel: dir * crate::content::mobs::ECHO_SPEED,
                     damage: 18.0,
                     damage_type: DamageType::True,
                     armor_pen: 0.2,
                     pierce: 1,
                     radius: 7.0,
-                    lifetime: 3.0,
+                    lifetime: crate::content::mobs::ECHO_LIFETIME,
                 });
 
                 // Каждая атака мелкой копии лечит хозяина-Пустоту!
@@ -2254,8 +2220,8 @@ pub fn update_heroes_and_clones(world: &mut World, dt: f32) {
     // Обработка поглощения душ
     for (mob_idx, hero_pos) in absorb_gem_requests.drain(..) {
         let mut absorbed = 0;
-        world.gems.retain(|gem| {
-            if gem.pos.distance_squared(hero_pos) < 500.0 * 500.0 && absorbed < 8 {
+        world.gems.retain_by(|gems, slot| {
+            if absorbed < 8 && gems.pos[slot].distance_squared(hero_pos) < 500.0 * 500.0 {
                 absorbed += 1;
                 false
             } else {
@@ -2263,6 +2229,7 @@ pub fn update_heroes_and_clones(world: &mut World, dt: f32) {
             }
         });
         if absorbed > 0 {
+            presentation.push_audio(AudioEvent::Absorb);
             if let Some(mob) = world.mobs.get_mut(mob_idx) {
                 mob.health.heal(absorbed as f32 * 45.0);
             }
@@ -2270,6 +2237,7 @@ pub fn update_heroes_and_clones(world: &mut World, dt: f32) {
     }
 
     // Создание Чёрных дыр
+    if !hole_requests.is_empty() { presentation.push_audio(AudioEvent::HoleWarn); }
     for bh in hole_requests.drain(..) {
         let id = world.alloc_id();
         world.black_holes.push(crate::ecs::world::BlackHoleEntity {
@@ -2341,6 +2309,7 @@ pub fn update_heroes_and_clones(world: &mut World, dt: f32) {
     }
 
     // Создание стен клетки Инферно
+    if !cage_requests.is_empty() { presentation.push_audio(AudioEvent::Cage); }
     for cage_pos in cage_requests.drain(..) {
         for k in 0..6 {
             let angle = (k as f32) * (std::f32::consts::PI / 3.0);
@@ -2381,10 +2350,349 @@ pub fn update_heroes_and_clones(world: &mut World, dt: f32) {
 
 
 #[cfg(test)]
+#[path = "skills/ranged_tests.rs"]
+mod ranged_tests;
+
+#[cfg(test)]
 mod stasis_tests {
     use super::*;
     use crate::content::weapons::get_weapon_def;
     use crate::core::random::{Pcg32, with_game_rng};
+
+    #[test]
+    fn narrow_ability_columns_keep_grid_order_radius_and_rng() {
+        use crate::ecs::components::combat::DamageTarget;
+        use crate::ecs::world::MobEntity;
+
+        let mut world = World::seeded(41, true);
+        let origin = glam::vec2(1800.0, 1800.0);
+        world.bosses.boss_pos[0] = origin;
+        world.bosses.boss_inventory[0].weapons = vec![get_weapon_def(WeaponType::CathedralAura).initial_slot()];
+
+        // Colliding cells include many corners outside the strict radial boundary.
+        // Deliberately nonmonotonic stable IDs make a slot/ID sort visible.
+        for i in 0..1024 {
+            let dx = (i % 32) as f32 * 22.0 - 352.0;
+            let dy = (i / 32) as f32 * 22.0 - 352.0;
+            world.mobs.push(MobEntity::new_test(4000 - i, origin + glam::vec2(dx, dy), 1));
+        }
+        world.mobs.push(MobEntity::new_test(7400, origin + glam::vec2(340.0, 0.0), 1));
+        world.mobs.push(MobEntity::new_test(7401, origin + glam::vec2(339.0, 0.0), 1));
+        world.rebuild_spatial_grid();
+        let mut nearby = Vec::new();
+        world.spatial_grid.query_nearby_into(origin, 340.0, &mut nearby);
+        let baseline_rows = nearby.iter().filter(|&&slot| world.mobs.get(slot).is_some()).count();
+        let oracle: Vec<_> = nearby.iter().filter_map(|&slot| {
+            let mob = world.mobs.get(slot)?;
+            (mob.pos.distance_squared(origin) < 340.0 * 340.0).then_some((slot, mob.id))
+        }).collect();
+
+        let mut before = Pcg32::new(103);
+        let (_, mut after) = with_game_rng(before, || update_skills(&mut world, 0, 0.05));
+        assert_eq!(before.next_u32(), after.next_u32());
+        let actual: Vec<_> = world.damage_queue.iter().filter_map(|p| match p.target {
+            DamageTarget::Mob { index, id } => Some((index, id)),
+            _ => None,
+        }).collect();
+        assert_eq!(actual, oracle);
+        assert!(!actual.iter().any(|&(_, id)| id == 7400));
+        assert!(actual.iter().any(|&(_, id)| id == 7401));
+        assert!(baseline_rows > actual.len());
+        // Candidate queue path constructs packets from these columns, with no MobMut per candidate.
+        eprintln!("cathedral: baseline MobMut={baseline_rows}; column-only candidate MobMut=0; packets={}", actual.len());
+    }
+
+    #[test]
+    fn narrow_hole_owner_survives_compaction_then_falls_back_when_dead_or_missing() {
+        use crate::ecs::world::{BlackHoleEntity, MobEntity};
+
+        let mut world = World::seeded(67, true);
+        let victim = glam::vec2(1200.0, 1400.0);
+        let owner = glam::vec2(1210.0, 1400.0);
+        world.bosses.boss_pos[0] = victim;
+        world.mobs.push(MobEntity::new_test(24, victim, 1));
+        world.mobs.push(MobEntity::new_test(71, owner, 1));
+        world.mobs.retain(|mob| mob.id != 24);
+        assert_eq!(world.mobs.row(0).id, 71);
+        world.black_holes.push(BlackHoleEntity {
+            id: 900, owner_id: 71, center_pos: glam::vec2(600.0, 700.0), radius: 70.0,
+            orbit_angle: 0.0, orbit_dist: 10.0, orbit_speed: 0.0, duration: 0.3,
+            is_active: true, spin_angle: 0.0,
+        });
+        let rng = world.simulation_rng_preview();
+        let dt = 0.125;
+        update_black_holes(&mut world, dt);
+        assert_eq!(world.black_holes.row(0).center_pos, owner + glam::vec2(10.0, 0.0));
+        assert!(world.total_damage_dealt_to_boss > 0.0);
+
+        world.mobs.row_mut(0).health.current = 0.0;
+        world.mobs.positions_mut()[0] = glam::vec2(500.0, 500.0);
+        update_black_holes(&mut world, dt);
+        assert_eq!(world.black_holes.row(0).center_pos, owner + glam::vec2(20.0, 0.0));
+
+        world.mobs.retain(|_| false);
+        let dealt = world.total_damage_dealt_to_boss;
+        update_black_holes(&mut world, dt);
+        assert!(world.black_holes.is_empty());
+        assert!(world.total_damage_dealt_to_boss > dealt, "expired hole still applies its final tick");
+        assert_eq!(world.simulation_rng_preview(), rng);
+    }
+
+
+    #[test]
+    fn death_ray_uses_the_same_order_and_strict_geometry_in_both_scan_modes() {
+        use crate::ecs::components::combat::{DamageTarget, Health, Resistances};
+        use crate::ecs::world::{MobEntity, StructureEntity};
+
+        for indexed in [false, true] {
+            let mut world = World::seeded(71, true);
+            let origin = glam::vec2(1800.0, 1800.0);
+            world.bosses.boss_pos[0] = origin;
+            let owner = Some(world.bosses.id[0]);
+            let mut ray = get_weapon_def(WeaponType::DeathRay).initial_slot();
+            ray.damage = 25.0;
+            world.bosses.boss_inventory[0].weapons = vec![ray];
+            let expected_amount = 25.0 * world.bosses.boss_inventory[0].get_damage_multiplier();
+            for (id, x, y, alive) in [
+                (77, 260.0, 0.0, true), (23, 16.0, 0.0, true), (41, 0.0, 39.0, true),
+                (33, 450.0, 0.0, true), (25, 350.0, 40.0, true),
+                (91, 350.0, 39.0, true), (53, 375.0, 0.0, false),
+            ] {
+                let mut mob = MobEntity::new_test(id, origin + glam::vec2(x, y), 1);
+                mob.radius = 12.0;
+                if !alive { mob.health.current = 0.0; }
+                world.mobs.push(mob);
+            }
+            for (id, x, y) in [(808, 235.0, 39.0), (704, 245.0, 40.0), (108, 450.0, 0.0)] {
+                world.structures.push(StructureEntity {
+                    id, pos: origin + glam::vec2(x, y), health: Health::new(0.0),
+                    resistances: Resistances::default(), faction: Faction::Boss, radius: 10.0,
+                    structure_type: 0, pulse_timer: 0.0, spawn_timer: 0.0,
+                    lifetime: 5.0, max_lifetime: 5.0, is_active: true, state_timer: 0.0,
+                });
+            }
+            if indexed { world.rebuild_spatial_grid(); }
+            // Row oracle intentionally keeps the pre-refactor predicates and candidate traversal.
+            let direction = Vec2::X;
+            let beam_end = origin + direction * 450.0;
+            let mut expected = Vec::new();
+            let mut consider = |slot| {
+                if let Some(mob) = world.mobs.get(slot) {
+                    if mob.health.is_alive() {
+                        let projection = (mob.pos - origin).dot(direction);
+                        if projection > 0.0 && projection < 450.0 {
+                            let closest = origin + direction * projection;
+                            if mob.pos.distance_squared(closest) < (mob.radius + 28.0).powi(2) {
+                                expected.push((DamageTarget::Mob { index: slot, id: mob.id }, expected_amount));
+                            }
+                        }
+                    }
+                }
+            };
+            if indexed {
+                world.spatial_grid.query_segment_thick(origin, beam_end, 188.0, consider);
+            } else {
+                for slot in 0..world.mobs.len() { consider(slot); }
+            }
+            for st in world.structures.iter() {
+                let projection = (st.pos - origin).dot(direction);
+                if projection > 0.0 && projection < 450.0 {
+                    let closest = origin + direction * projection;
+                    if st.pos.distance_squared(closest) < (st.radius + 30.0).powi(2) {
+                        expected.push((DamageTarget::Structure { id: st.id }, expected_amount * 1.5));
+                    }
+                }
+            }
+            assert_eq!(expected.len(), 4);
+            let mut rng = Pcg32::new(110);
+            let (_, mut after) = with_game_rng(rng, || update_skills(&mut world, 0, 0.05));
+            assert_eq!(after.next_u32(), rng.next_u32());
+            let (from, to, _) = world.bosses.death_ray_active[0].expect("ray was cast");
+            assert_eq!((from, to), (origin, beam_end));
+            let actual: Vec<_> = world.damage_queue.iter().map(|p| {
+                assert_eq!(p.owner_boss_id, owner);
+                assert_eq!(p.source_id, Some(0));
+                assert_eq!(p.damage_type, DamageType::True);
+                assert_eq!(p.armor_penetration, 1.0);
+                (p.target, p.amount)
+            }).collect();
+            assert_eq!(actual, expected, "indexed={indexed}");
+        }
+    }
+
+
+    #[test]
+    fn life_drain_auras_preserve_fifo_and_packet_ranges_including_dead_candidates() {
+        use crate::ecs::components::combat::DamageTarget;
+        use crate::ecs::world::MobEntity;
+
+        let mut world = World::seeded(99, true);
+        let origin = glam::vec2(1800.0, 1800.0);
+        world.bosses.boss_pos[0] = origin;
+        let owner = world.bosses.id[0];
+        let mut vampiric = get_weapon_def(WeaponType::VampiricAura).initial_slot();
+        vampiric.level = 1;
+        vampiric.damage = 25.0;
+        let mut soul = get_weapon_def(WeaponType::SoulFeast).initial_slot();
+        soul.damage = 50.0;
+        world.bosses.boss_inventory[0].weapons = vec![vampiric, soul];
+        let aoe = world.bosses.boss_inventory[0].get_aoe_multiplier();
+        let dmg_multiplier = world.bosses.boss_inventory[0].get_damage_multiplier();
+        for i in 0..1024 {
+            let dx = (i % 32) as f32 * 16.0 - 256.0;
+            let dy = (i / 32) as f32 * 16.0 - 256.0;
+            world.mobs.push(MobEntity::new_test(4000 - i, origin + glam::vec2(dx, dy), 1));
+        }
+        world.mobs.push(MobEntity::new_test(7001, origin + glam::vec2(150.0 * aoe, 0.0), 1));
+        world.mobs.push(MobEntity::new_test(7002, origin + glam::vec2(230.0 * aoe, 0.0), 1));
+        let mut dead = MobEntity::new_test(7003, origin + glam::vec2(16.0, 0.0), 1);
+        dead.health.current = 0.0;
+        world.mobs.push(dead);
+        world.rebuild_spatial_grid();
+
+        let sentinel = DamagePacket::boss(Some(99), 11.0, DamageType::Physical, 0.0);
+        world.damage_queue.push(sentinel.clone());
+        let mut expected = vec![sentinel];
+        let mut expected_drains = Vec::new();
+        let mut old_full_rows = 0;
+        for (radius, amount, ratio, cap) in [
+            (150.0 * aoe, 25.0 * dmg_multiplier, 0.12, 45.0),
+            (230.0 * aoe, (50.0 * dmg_multiplier) * 1.4, 0.25 / 1.4, 95.0),
+        ] {
+            let start = expected.len();
+            let mut candidates = Vec::new();
+            world.spatial_grid.query_nearby_into(origin, radius, &mut candidates);
+            for i in candidates {
+                if let Some(row) = world.mobs.get(i) {
+                    old_full_rows += 1;
+                    if row.pos.distance_squared(origin) < radius * radius {
+                        expected.push(DamagePacket::mob(
+                            Some(0), i, row.id, amount, DamageType::True, 1.0,
+                        ).with_owner(Some(owner)));
+                    }
+                }
+            }
+            expected_drains.push((start..expected.len(), owner, ratio, cap, 0.0));
+        }
+
+        let mut prior = Pcg32::new(101);
+        let (_, mut after) = with_game_rng(prior, || update_skills(&mut world, 0, 0.05));
+        assert_eq!(after.next_u32(), prior.next_u32());
+        assert_eq!(world.damage_queue.len(), expected.len());
+        for (actual, old) in world.damage_queue.iter().zip(&expected) {
+            assert_eq!((actual.source_id, actual.owner_boss_id, actual.target, actual.damage_type),
+                       (old.source_id, old.owner_boss_id, old.target, old.damage_type));
+            assert_eq!((actual.amount.to_bits(), actual.armor_penetration.to_bits()),
+                       (old.amount.to_bits(), old.armor_penetration.to_bits()));
+        }
+        let drains: Vec<_> = world.scratch.damage_drains.iter()
+            .map(|d| (d.packets.clone(), d.owner, d.ratio, d.cap, d.healing)).collect();
+        assert_eq!(drains, expected_drains);
+        for (cast, rejected_edge) in [7001, 7002].into_iter().enumerate() {
+            let ids: Vec<_> = world.damage_queue[drains[cast].0.clone()].iter().filter_map(|packet| {
+                match packet.target { DamageTarget::Mob { id, .. } => Some(id), _ => None }
+            }).collect();
+            assert!(ids.contains(&7003));
+            assert!(!ids.contains(&rejected_edge));
+        }
+        assert!(old_full_rows > expected.len() - 1);
+        eprintln!("life-drain: old full-row loads={old_full_rows}; accepted hits={}", expected.len() - 1);
+    }
+
+
+    #[test]
+    fn narrow_s_tick_hero_absorb_preserves_stable_first_eight_and_request_order() {
+        use crate::ecs::world::{MobEntity, SoulGemEntity};
+        let mut world = World::seeded(29, true);
+        let hero_positions = [glam::vec2(1400.0, 1800.0), glam::vec2(1700.0, 1800.0)];
+        for (id, pos) in [95, 31].into_iter().zip(hero_positions) {
+            let mut hero = MobEntity::new_test(id, pos, 17);
+            hero.is_hero = true;
+            hero.hero_enrage_timer = 50.0;
+            hero.hero_skill_timers = [50.0, 50.0, 0.0, 50.0];
+            hero.health.max = 1000.0;
+            hero.health.current = 100.0;
+            world.mobs.push(hero);
+        }
+        // First overlap gives the preceding hero priority. IDs are deliberately descending.
+        for (i, x) in [900., 2200., 1500., 1490., 1480., 1470., 1460., 1450., 1440.,
+                       1430., 1420., 1410., 2100., 2050., 2000., 1950., 1890., 1880., 1870.]
+            .into_iter().enumerate() {
+            world.gems.push(SoulGemEntity {
+                id: 900 - i, pos: glam::vec2(x, 1800.0), xp_value: 13.0 + i as f32,
+                is_magnet: i % 3 == 0,
+            });
+        }
+        let mut old = world.gems.clone();
+        let mut full_row_work = 0;
+        let mut heals = [0.0; 2];
+        for (request, center) in hero_positions.into_iter().enumerate() {
+            let mut absorbed = 0;
+            old.retain(|row| {
+                full_row_work += 1;
+                if row.pos.distance_squared(center) < 500.0 * 500.0 && absorbed < 8 {
+                    absorbed += 1;
+                    false
+                } else {
+                    true
+                }
+            });
+            heals[request] = 100.0 + absorbed as f32 * 45.0;
+        }
+        assert_eq!(heals, [460.0, 460.0]);
+        assert_eq!(&old.id[..2], &[900, 899]);
+        assert_eq!(full_row_work, 30);
+        let mut prior = Pcg32::new(202);
+        let (_, mut after) = with_game_rng(prior, || update_heroes_and_clones(&mut world, 0.125));
+        assert_eq!(after.next_u32(), prior.next_u32());
+        let fields = |gems: &crate::ecs::gems::GemTable| gems.iter()
+            .map(|g| (g.id, g.pos, g.xp_value.to_bits(), g.is_magnet)).collect::<Vec<_>>();
+        assert_eq!(fields(&world.gems), fields(&old));
+        for (slot, hp) in heals.into_iter().enumerate() {
+            assert_eq!(world.mobs.row(slot).health.current, hp);
+            assert_eq!(world.mobs.row(slot).hero_skill_timers[2], 20.0);
+        }
+        eprintln!("hero absorb: old materialized rows={full_row_work}; expected first-eight sets remove 16");
+    }
+
+    #[test]
+    fn narrow_s_tick_structure_timers_only_touch_selected_live_or_active_types() {
+        use crate::content::structures::{STRUCTURE_ALTAR, STRUCTURE_OBELISK, STRUCTURE_WALL};
+        use crate::ecs::components::combat::{Health, Resistances};
+        use crate::ecs::world::StructureEntity;
+        let mut world = World::seeded(82, true);
+        world.structures.clear();
+        world.obelisk_cycle_timer = 60.0;
+        for (slot, (kind, life, active)) in [
+            (STRUCTURE_WALL, 100.0, false), (STRUCTURE_WALL, 0.0, false),
+            (STRUCTURE_ALTAR, 100.0, true), (STRUCTURE_ALTAR, 0.0, true),
+            (STRUCTURE_OBELISK, 100.0, false), (STRUCTURE_OBELISK, 0.0, true),
+        ].into_iter().enumerate() {
+            world.structures.push(StructureEntity {
+                id: slot + 900, pos: glam::vec2(500.0 * slot as f32, 1400.0),
+                health: Health::new(life), resistances: Resistances::default(),
+                faction: Faction::Director, radius: 20.0, structure_type: kind,
+                pulse_timer: 1.0, spawn_timer: 0.0, lifetime: 0.0625, max_lifetime: 1.0,
+                is_active: active, state_timer: 1.0,
+            });
+        }
+        let mut prior = Pcg32::new(106);
+        let (_, mut after) = with_game_rng(prior, || update_world_structures(&mut world, 0.125));
+        assert_eq!(after.next_u32(), prior.next_u32());
+        let values: Vec<_> = world.structures.iter().map(|s|
+            (s.id, s.health.current, s.lifetime, s.pulse_timer, s.spawn_timer, s.state_timer)
+        ).collect();
+        assert_eq!(values, [
+            (900, 0.0, -0.0625, 1.0, 0.0, 1.0),
+            (901, 0.0, 0.0625, 1.0, 0.0, 1.0),
+            (902, 100.0, 0.0625, 1.125, 0.125, 1.0),
+            (903, 0.0, 0.0625, 1.0, 0.0, 1.0),
+            (904, 100.0, 0.0625, 1.0, 0.0, 1.0),
+            (905, 0.0, 0.0625, 1.0, 0.0, 0.875),
+        ]);
+        // Active obelisks suppress cycle ticking even with zero HP.
+        assert_eq!(world.obelisk_cycle_timer, 60.0);
+    }
 
     #[test]
     fn stasis_variants_use_distinct_radii_and_damage_without_consuming_rng() {
@@ -2393,9 +2701,9 @@ mod stasis_tests {
             (WeaponType::InfiniteDilation, 420.0, 4.0, 35.0, DamageType::True),
         ] {
             let mut world = World::seeded(23, true);
-            let origin = world.bosses[0].boss_pos;
-            world.bosses[0].boss_inventory.weapons = vec![get_weapon_def(weapon).initial_slot()];
-            world.bosses[0].boss_inventory.weapons[0].damage = 25.0;
+            let origin = world.bosses.boss_pos[0];
+            world.bosses.boss_inventory[0].weapons = vec![get_weapon_def(weapon).initial_slot()];
+            world.bosses.boss_inventory[0].weapons[0].damage = 25.0;
             world.mobs.push(crate::ecs::world::MobEntity::new_test(40, origin + glam::vec2(radius - 1.0, 0.0), 1));
             world.mobs.push(crate::ecs::world::MobEntity::new_test(41, origin + glam::vec2(radius, 0.0), 1));
             world.rebuild_spatial_grid();

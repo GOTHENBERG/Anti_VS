@@ -24,6 +24,26 @@ pub(super) struct WorldHover {
     poison: DisplayText<u64>,
 }
 
+fn first_structure_at(world: &crate::ecs::world::MatchView<'_>, position: Vec2) -> Option<usize> {
+    world.structures.pos.iter().zip(world.structures.radius.iter())
+        .position(|(&pos, &radius)| position.distance(pos) < radius + 18.0)
+}
+
+fn first_mob_at(world: &crate::ecs::world::MatchView<'_>, position: Vec2) -> Option<usize> {
+    let positions = world.mobs.positions();
+    let radii = world.mobs.radii();
+    let mut selected = None;
+    world.spatial_grid.any_nearby(position, 28.0, |slot| {
+        let overlaps = positions.get(slot).zip(radii.get(slot))
+            .is_some_and(|(&pos, &radius)| position.distance(pos) < radius + 12.0);
+        if overlaps {
+            selected = Some(slot);
+        }
+        overlaps
+    });
+    selected
+}
+
 impl WorldHover {
     pub(super) fn draw(
         &mut self,
@@ -36,7 +56,7 @@ impl WorldHover {
         let world = &frame.state;
         let draw =
             |rows: &[(&str, Color)]| draw_world_entity_tooltip(mouse, rows, size.x, size.y, fonts);
-        let boss = &world.bosses[0];
+        let boss = world.bosses.row(0);
         if position.distance(boss.boss_pos) < 36.0 {
             let state = if boss.boss_still_time >= 1.2 {
                 ("[МЕДИТАЦИЯ ПОКОЯ] (+2% HP/с, +30 XP/с)", GREEN)
@@ -106,11 +126,8 @@ impl WorldHover {
             return;
         }
 
-        if let Some(st) = world
-            .structures
-            .iter()
-            .find(|st| position.distance(st.pos) < st.radius + 18.0)
-        {
+        if let Some(slot) = first_structure_at(world, position) {
+            let st = world.structures.row(slot);
             let hp = st.health.current;
             let max_hp = st.health.max;
             let armor = st.resistances.flat_armor;
@@ -147,16 +164,8 @@ impl WorldHover {
             return;
         }
 
-        let mut hovered_mob = None;
-        world.spatial_grid.any_nearby(position, 28.0, |idx| {
-            hovered_mob = world
-                .mobs
-                .get(idx)
-                .filter(|mob| position.distance(mob.pos) < mob.radius + 12.0)
-                .map(|mob| (idx, mob));
-            hovered_mob.is_some()
-        });
-        let Some((slot, mob)) = hovered_mob else { return };
+        let Some(slot) = first_mob_at(world, position) else { return };
+        let mob = world.mobs.row(slot);
         let tier = mob.tier;
         let name = get_squad_config(tier).name;
         let squad = self
@@ -230,3 +239,7 @@ mod tests {
         )));
     }
 }
+
+#[cfg(test)]
+#[path = "world_hover/selection_contract.rs"]
+mod selection_contract;

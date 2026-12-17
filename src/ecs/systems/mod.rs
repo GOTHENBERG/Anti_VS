@@ -1,3 +1,4 @@
+mod arena;
 pub mod boss_ai;
 pub mod combat;
 pub mod coop;

@@ -1,5 +1,4 @@
 use glam::Vec2;
-use crate::ecs::world::StructureEntity;
 
 pub const FLOW_GRID_N: usize = 100;
 pub const FLOW_CELL_SIZE: f32 = 30.0;
@@ -78,9 +77,9 @@ impl FlowField {
     }
 
     /// Строит маску препятствий сетки напрямую из игровых структур (обелиски, алтари, стены)
-    pub fn build_obstacle_mask(structures: &[StructureEntity]) -> Vec<bool> {
+    pub fn build_obstacle_mask(structures: &crate::ecs::structures::StructureTable) -> Vec<bool> {
         let mut obstacles = vec![false; FLOW_GRID_CELLS];
-        for st in structures {
+        for st in structures.iter() {
             if !st.health.is_alive() {
                 continue;
             }
@@ -343,7 +342,7 @@ impl FlowField {
     }
 
     /// Пересчитывает поле под динамический мир игры (структуры и положение босса)
-    pub fn recompute_for_world(&mut self, boss_pos: Vec2, structures: &[StructureEntity]) {
+    pub fn recompute_for_world(&mut self, boss_pos: Vec2, structures: &crate::ecs::structures::StructureTable) {
         let bi = ((boss_pos.x / FLOW_CELL_SIZE).floor() as isize).clamp(0, (FLOW_GRID_N - 1) as isize) as usize;
         let bj = ((boss_pos.y / FLOW_CELL_SIZE).floor() as isize).clamp(0, (FLOW_GRID_N - 1) as isize) as usize;
         let mut obs = Self::build_obstacle_mask(structures);

@@ -9,6 +9,7 @@ import re
 import struct
 import subprocess
 import wave
+import zlib
 from collections import Counter, defaultdict
 from pathlib import Path, PurePosixPath
 
@@ -68,7 +69,7 @@ def discover_consumers():
                "nearest" if loader == "load_mob" else filters[argument])
     for group, count_text, loader, pattern, argument in re.findall(
         r'let mut (\w+) = Vec::new\(\);\s*for i in 0\.\.(\d+) \{\s*'
-        r'if let Some\(t\) = (load_filtered|load_mob)\(&format!\("(assets/[^"]+)"[^)]*\), (\w+)',
+        r'if let Some\(t\) = (load_filtered|load_mob|load_knight)\(&format!\("(assets/[^"]+)"[^)]*\), (?:&mut )?(\w+)',
         textures,
     ):
         count = int(count_text)
@@ -77,7 +78,11 @@ def discover_consumers():
             path = pattern.format(index, i=index)
             frame = {"group": group, "index": index, "count": count, "layout": "separate"}
             record(path, texture_loader, group, "runtime", True,
-                   "nearest" if loader == "load_mob" else filters[argument], frame)
+                   "nearest" if loader in ("load_mob", "load_knight") else filters[argument], frame)
+
+    # Historical sprite releases are packed once; no scratch directories or executables ship.
+    record("assets/mob_packs.bin", "src/render/textures/packs.rs", "Catalog::open", "runtime", True,
+           "nearest")
 
     audio_loader = "src/audio.rs"
     audio = read_text(audio_loader)
@@ -112,6 +117,9 @@ def discover_consumers():
             path = (source.parent / name).resolve().relative_to(ROOT).as_posix()
             record(path, source_path, "include_bytes!", "build", True)
         for path in ASSET_LITERAL.findall(content):
+            # QA uses the pack as a directory marker, not another asset loader.
+            if source_path == "src/qa/mod.rs" and path == "assets/mob_packs.bin":
+                continue
             if "{" in path and (source_path, path) in expanded_patterns:
                 continue
             if path in consumers and any(entry["source"] == source_path for entry in consumers[path]):
@@ -178,7 +186,19 @@ def discover_generators():
         family("generate_passives", ["icons", f"icons/{directory}"], binding)
     for binding, directory in (("PROJECTILES", None), ("HAZARDS", "tiles"), ("UI_FRAMES", "ui")):
         family("generate_vfx_ui", ["sprites", directory] if directory else ["sprites"], binding)
-    register("generate_sfx", ["obelisk_activate.wav"], ["audio"])
+    # The Eclipse cut replaces only canonical sheets; older generators still
+    # reproduce the historical authoring variants in their own directories.
+    for binding in ("SPRITES", "STRUCTURES", "DROPS", "SHOTS", "TILES"):
+        directory = "tiles" if binding == "TILES" else "sprites"
+        for name in generator_literals("generate_eclipse", binding):
+            writers[f"assets/{directory}/{name}"] = ["scripts/generate_eclipse.py"]
+    for path in ("assets/sprites/noir_lodges.png", "assets/tiles/noir_walnut.png"):
+        writers[path] = ["scripts/generate_lodges.cs"]
+    # Only the author's declared SFX bank. Never attribute playlist or fallback music to the generator.
+    bank = ast.parse(read_text("scripts/generate_sfx.py"))
+    cues = next(ast.literal_eval(n.value) for n in bank.body if isinstance(n, ast.Assign)
+                and any(isinstance(t, ast.Name) and t.id == "CUES" for t in n.targets))
+    register("generate_sfx", cues, ["audio"])
     register("gen_flow", ["flow_field.npz", "flow_field.png", "u_raw.bin", "v_raw.bin"], ["flow"])
     return writers
 
@@ -206,6 +226,38 @@ def asset_format(path, data):
         if data[:4] != b"PK\x03\x04":
             raise ValueError(f"Invalid NPZ header: {path}")
         return "numpy-npz", {}
+    if path == "assets/mob_packs.bin":
+        if len(data) < 16 or len(data) > 32 << 20 or data[:8] != b"MOBSET01":
+            raise ValueError("Invalid mob pack header")
+        length, crc = struct.unpack_from("<II", data, 8)
+        index = data[16:16 + length]
+        if length > 262144 or crc != zlib.crc32(index):
+            raise ValueError("Corrupt mob pack index")
+        packs = json.loads(index)
+        previous = 0
+        payload = memoryview(data)[16 + length:]
+        for record in packs:
+            if not previous < record["version"] <= 255:
+                raise ValueError("Unordered mob pack version")
+            previous = record["version"]
+            for field in ("frames", "portraits", "hurt"):
+                if field != "frames" and field not in record:
+                    continue
+                if len(record[field]) != 21:
+                    raise ValueError(f"Incorrect frame count: {field}")
+                for ref in record[field]:
+                    if ref is None and field != "frames":
+                        continue
+                    offset, size, check = ref
+                    blob = payload[offset:offset + size]
+                    if offset < 0 or not 33 <= size <= 1048576 or len(blob) != size or zlib.crc32(blob) != check:
+                        raise ValueError("Corrupt mob sprite reference")
+                    _, shape = asset_format("sprite.png", blob)
+                    if not all(0 < shape[axis] <= 256 for axis in ("width", "height")):
+                        raise ValueError("Oversized mob sprite")
+        if not packs:
+            raise ValueError("No mob artwork")
+        return "mob-packs-v1", {"versions": [p["version"] for p in packs]}
     if extension == ".bin":
         if path.endswith("blue_noise_256.bin"):
             if len(data) != 256 * 256:
@@ -228,6 +280,10 @@ def image_frames(path, uses):
     if explicit:
         return explicit
     stem = PurePosixPath(path).stem
+    if stem == "noir_lodges":
+        return {"group": stem, "count": 17, "layout": "4x4 + shared aperture", "size": [84, 108]}
+    if stem == "noir_walnut":
+        return {"group": stem, "count": 24, "layout": "4x6", "size": [419, 33]}
     animated = re.fullmatch(r"((?:knight|paladin|archmage|dark_knight|rogue)_(?:idle|walk)|mob_hound)_(strip|[0-3])", stem)
     if animated:
         group, frame = animated.groups()

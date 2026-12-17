@@ -211,7 +211,7 @@ fn fixture_world(seed: u64, fixture: Fixture) -> World {
     world.match_rules = MatchRules::training(REFERENCE_CAP_SECONDS, BossDecisionInterval::DEFAULT);
     world.simulation_tick = 900;
     world.game_time = ticks_to_seconds(world.simulation_tick);
-    world.bosses[0].boss_pos = ARENA_CENTER;
+    world.bosses.boss_pos[0] = ARENA_CENTER;
     world.run_authoritative(|world| match fixture {
         Fixture::Horde(count) => {
             for index in 0..count {
@@ -220,7 +220,7 @@ fn fixture_world(seed: u64, fixture: Fixture) -> World {
             }
         }
         Fixture::Edge(pos) => {
-            world.bosses[0].boss_pos = pos;
+            world.bosses.boss_pos[0] = pos;
             let inward_x = if pos.x > ARENA_CENTER.x { -1.0 } else { 1.0 };
             let inward_y = if pos.y > ARENA_CENTER.y { -1.0 } else { 1.0 };
             spawn_single_mob_at_pos(world, 1, pos + vec2(80.0 * inward_x, 0.0));
@@ -230,15 +230,15 @@ fn fixture_world(seed: u64, fixture: Fixture) -> World {
             spawn_single_mob_at_pos(world, tier, ARENA_CENTER + vec2(20.0, 0.0));
         }
         Fixture::DownedPrimary => {
-            world.bosses[0].boss_pos = vec2(EDGE_MARGIN, EDGE_MARGIN);
-            world.bosses[0].boss_health.current = 0.0;
-            world.bosses[0].revive_progress = 0.75;
+            world.bosses.boss_pos[0] = vec2(EDGE_MARGIN, EDGE_MARGIN);
+            world.bosses.boss_health[0].current = 0.0;
+            world.bosses.revive_progress[0] = 0.75;
             assert!(world.add_coop_boss(4, ARENA_CENTER, "focus", 0));
             assert!(world.add_coop_boss(7, ARENA_CENTER + vec2(120.0, 0.0), "ally", 0));
             spawn_single_mob_at_pos(world, 2, ARENA_CENTER + vec2(80.0, 0.0));
         }
         Fixture::DistantAllies => {
-            world.bosses[0].boss_pos = vec2(EDGE_MARGIN, EDGE_MARGIN);
+            world.bosses.boss_pos[0] = vec2(EDGE_MARGIN, EDGE_MARGIN);
             let far_x = MAP_WIDTH - EDGE_MARGIN;
             let far_y = MAP_HEIGHT - EDGE_MARGIN;
             for (id, pos) in [
@@ -266,11 +266,11 @@ fn populate_tactical_fixture(world: &mut World) {
     ] {
         spawn_tier_altar(world, ARENA_CENTER + offset, tier);
     }
-    world.structures[0].health.current *= 0.6;
+    world.structures.health[0].current *= 0.6;
     spawn_corner_obelisks(world);
-    let rift = &mut world.structures[4];
-    rift.is_active = true;
-    rift.state_timer = 12.0;
+    let rift = world.structures.row_mut(4);
+    *rift.is_active = true;
+    *rift.state_timer = 12.0;
     spawn_wall(world, ARENA_CENTER + vec2(135.0, -70.0));
     let projectile_id = world.alloc_id();
     let projectile_pos = ARENA_CENTER + vec2(-160.0, 30.0);
@@ -280,7 +280,7 @@ fn populate_tactical_fixture(world: &mut World) {
         radius: 12.0, pierce: 1, faction: Faction::Director, owner_boss_id: None,
         source_weapon: None, homing_strength: 0.0,
     });
-    world.acid_pools.push(AcidPoolEntity {
+    world.acid_pools.push(AcidPoolEntity { id: 0,
         pos: ARENA_CENTER + vec2(45.0, -125.0), radius: 95.0, lifetime: 4.0, dps: 30.0,
         corrosive: true, is_director_source: true, owner_boss_id: None,
     });
@@ -288,9 +288,9 @@ fn populate_tactical_fixture(world: &mut World) {
     world.gems.push(SoulGemEntity {
         id: gem_id, pos: ARENA_CENTER + vec2(70.0, 90.0), xp_value: 5.0, is_magnet: true,
     });
-    world.bosses[0].boss_health.current *= 0.65;
-    world.bosses[0].boss_poison_timer = 3.0;
-    world.bosses[0].boss_poison_dps = 15.0;
+    world.bosses.boss_health[0].current *= 0.65;
+    world.bosses.boss_poison_timer[0] = 3.0;
+    world.bosses.boss_poison_dps[0] = 15.0;
 }
 
 fn check(scene: &str, condition: bool, invariant: &str) -> io::Result<()> {
@@ -325,9 +325,9 @@ fn check_director_fixture(fixture: Fixture, scene: &str, world: &World, obs: &[f
         ),
         Fixture::DistantAllies => check(scene,
             obs[139] == 1.0 && obs[140] == 1.0
-                && world.bosses.others().iter().enumerate().all(|(slot, player)| {
+                && world.bosses.others().enumerate().all(|(slot, player)| {
                     let base = 149 + slot * 4;
-                    let delta = player.boss_pos - world.bosses[0].boss_pos;
+                    let delta = player.boss_pos - world.bosses.boss_pos[0];
                     [obs[base], obs[base + 1]] == [delta.x / MAP_WIDTH, delta.y / MAP_HEIGHT]
                         && obs[base + 3] == 1.0
                 }),

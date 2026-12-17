@@ -81,7 +81,7 @@ pub(super) fn draw_souls_plaque_tooltip(
     screen_w: f32,
     fonts: &GameFonts,
     world: &MatchView<'_>,
-    director: &crate::ecs::world::DirectorState,
+    director: crate::ecs::directors::DirectorRef<'_>,
     cache: &mut PanelCache,
 ) {
     let card_w = 320.0;
@@ -93,7 +93,7 @@ pub(super) fn draw_souls_plaque_tooltip(
     draw_rectangle_lines(card_x, card_y, card_w, card_h, 2.0, GOLD);
 
     fonts.draw_heading("КАЗНА И ЭКОНОМИКА ДИРЕКТОРА", card_x + 12.0, card_y + 22.0, 15.0, GOLD);
-    let altar_count = world.structures.iter().filter(|s| crate::content::structures::is_altar_structure_type(s.structure_type) && s.health.is_alive()).count();
+    let altar_count = count_live_structures(world.structures, crate::content::structures::is_altar_structure_type);
     let total_income = director.income_rate + (altar_count as f32 * 3.0);
     let fps = get_fps();
     fonts.draw_text(cache.balance.get(rounded_key(director.points, 1.), format_args!("• Текущий баланс: {:.0} Очков Душ", director.points)), card_x + 12.0, card_y + 44.0, 12.5, WHITE);
@@ -112,7 +112,7 @@ pub(super) fn draw_altar_button_tooltip(
     by: f32,
     screen_w: f32,
     fonts: &GameFonts,
-    director: &crate::ecs::world::DirectorState,
+    director: crate::ecs::directors::DirectorRef<'_>,
 ) {
     let config = crate::content::mobs::get_squad_config(tier);
     let card_w = 340.0;

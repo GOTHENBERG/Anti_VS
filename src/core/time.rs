@@ -132,6 +132,12 @@ impl FrameTickAccumulator {
         ticks
     }
 
+    /// Elapsed portion of a single fixed tick. Read-only render interpolation;
+    /// consumers cannot change the tick count or advance the game clock.
+    pub fn render_fraction(&self) -> f32 {
+        self.pending.as_secs_f32() / SIM_TICK.as_secs_f32()
+    }
+
     pub fn reset(&mut self) {
         self.pending = Duration::ZERO;
     }

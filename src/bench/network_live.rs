@@ -217,7 +217,7 @@ pub async fn run(output: &Path) -> io::Result<()> {
                         max_gems = max_gems.max(world.gems.len());
                         let render_start = Instant::now();
                         clear_background(BLACK);
-                        let center = world.bosses[0].boss_pos;
+                        let center = world.bosses.boss_pos[0];
                         set_camera(&Camera2D {
                             target: center,
                             zoom: vec2(0.5 / screen_width(), -0.5 / screen_height()),
@@ -335,7 +335,7 @@ pub(super) fn spread_bosses(world: &mut crate::ecs::world::World) {
         })
         .collect();
     for (i, b) in world.bosses.iter_mut().enumerate() {
-        b.boss_pos = new[i];
+        *b.boss_pos = new[i];
     }
     for pos in world.mobs.positions_mut() {
         let i = old
@@ -351,11 +351,11 @@ pub(super) fn spread_bosses(world: &mut crate::ecs::world::World) {
     }
     for (i, p) in world.projectiles.iter_mut().enumerate() {
         let shift = new[i % bosses] - old[i % bosses];
-        p.pos += shift;
-        p.prev_pos += shift;
+        *p.pos += shift;
+        *p.prev_pos += shift;
     }
     for (i, g) in world.gems.iter_mut().enumerate() {
-        g.pos += new[i % bosses] - old[0];
+        *g.pos += new[i % bosses] - old[0];
     }
     world.rebuild_spatial_grid();
 }

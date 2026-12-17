@@ -1531,7 +1531,7 @@ impl UdpDriver {
             let (Some(id), Some(received)) = (client.player_id, client.last_snapshot_received) else { return GuestUpdate::Unchanged; };
             let sequence = snapshot.sequence;
             if view.accept_at(snapshot, id, received, now) {
-                let boss = &view.bosses[0];
+                let boss = view.bosses.row(0);
                 client.local_offer = boss.level_up_options.as_ref().map(|_| boss.perk_offer_id);
                 client.applied_sequence = Some(sequence);
                 client.interpolation_ms = view.window_ms();
@@ -1756,12 +1756,12 @@ mod tests {
             let mut world = World::new();
             let role = if boss_host { GameRole::Boss } else { GameRole::Director };
             crate::apply_player_profile(&mut world, &PlayerSettings::default(), role);
-            world.bosses[0].boss_health.current = 713.0;
-            world.bosses[0].boss_inventory.current_xp = 19.0;
+            world.bosses.boss_health[0].current = 713.0;
+            world.bosses.boss_inventory[0].current_xp = 19.0;
             world.simulation_tick = 40;
             world.game_time = crate::core::time::ticks_to_seconds(40);
             crate::content::structures::spawn_corner_obelisks(&mut world);
-            let full_health = world.structures[0].health.max;
+            let full_health = world.structures.health[0].max;
 
             let address = host.host_local_addr().unwrap();
             let guests = MAX_BOSSES - usize::from(boss_host);
@@ -1793,7 +1793,7 @@ mod tests {
                     assert!(!world.boss_by_id(slot).unwrap().human_controlled, "slot {slot}: AI owns control");
                 }
             }
-            assert_eq!(world.bosses[0].human_controlled, boss_host);
+            assert_eq!(world.bosses.human_controlled[0], boss_host);
             let mut assigned = 0;
             let mut refused = 0;
             for elapsed_ms in (0..=1000).step_by(10) {
@@ -1834,12 +1834,12 @@ mod tests {
                 let SessionMode::Client(guest) = &client.mode else { unreachable!() };
                 assert_eq!(guest.player_id, Some(slot));
                 assert!(guest.last_snapshot_received.is_some(), "slot {slot}: guest received the baseline");
-                assert_eq!(world.boss_by_id(slot).unwrap().boss_name, guest.name, "slot {slot}: guest owns control");
+                assert_eq!(world.boss_by_id(slot).unwrap().boss_name, &guest.name, "slot {slot}: guest owns control");
             }
-            assert_eq!(world.bosses[0].id, PRIMARY_BOSS_ID);
-            assert_eq!(world.bosses[0].boss_health.current, 713.0);
-            assert_eq!(world.bosses[0].boss_inventory.current_xp, 19.0);
-            assert!((world.structures[0].health.max / full_health - MAX_BOSSES as f32).abs() < 1e-5);
+            assert_eq!(world.bosses.id[0], PRIMARY_BOSS_ID);
+            assert_eq!(world.bosses.boss_health[0].current, 713.0);
+            assert_eq!(world.bosses.boss_inventory[0].current_xp, 19.0);
+            assert!((world.structures.health[0].max / full_health - MAX_BOSSES as f32).abs() < 1e-5);
 
             let retry = start + Duration::from_secs(2);
             let SessionMode::Client(denied) = &mut clients[guests].mode else { unreachable!() };
@@ -1869,8 +1869,8 @@ mod tests {
         let original_resume = guest.credentials.unwrap().resume;
         let boss = world.boss_by_id_mut(slot).unwrap();
         boss.boss_health.current = 400.0;
-        boss.input_move_dir = macroquad::prelude::Vec2::X;
-        boss.input_dash_pressed = true;
+        *boss.input_move_dir = macroquad::prelude::Vec2::X;
+        *boss.input_dash_pressed = true;
 
         let last_seen = server.peers[0].last_seen;
         let timeout = last_seen + CLIENT_TIMEOUT + Duration::from_millis(1);
@@ -2023,13 +2023,13 @@ mod tests {
         };
         let origin = Vec2::new(1000.0, 1000.0);
         world.simulation_tick = 2;
-        world.boss_by_id_mut(slot).unwrap().boss_pos = origin;
+        *world.boss_by_id_mut(slot).unwrap().boss_pos = origin;
         world.mobs.push(MobEntity::new_test(77, origin, 1));
         let ray = (origin, origin + Vec2::X * 450.0, 0.28);
-        world.boss_by_id_mut(slot).unwrap().death_ray_active = Some(ray);
+        *world.boss_by_id_mut(slot).unwrap().death_ray_active = Some(ray);
         world.replace_replicated_arcs([(origin, origin + Vec2::X * 30.0, 0.22)]);
         project(&mut host, &mut client, &world, &mut view, start);
-        assert!(view.bosses[0].death_ray_active.is_some());
+        assert!(view.bosses.death_ray_active[0].is_some());
         assert_eq!(view.render_frame().effects.lightning_arcs.len(), 1);
         world.boss_by_id_mut(slot).unwrap().death_ray_active.as_mut().unwrap().2 -= 0.1;
         world.replace_replicated_arcs([(origin, origin + Vec2::X * 30.0, 0.12)]);
@@ -2037,9 +2037,9 @@ mod tests {
         world.mobs.positions_mut()[0].x += 60.0;
         world.simulation_tick += 2;
         project(&mut host, &mut client, &world, &mut view, start + SNAPSHOT_INTERVAL);
-        assert_eq!(view.bosses[0].boss_pos, origin);
+        assert_eq!(view.bosses.boss_pos[0], origin);
         assert_eq!(view.window_ms(), 100);
-        view.bosses[0].waypoints.push_back(origin);
+        view.bosses.waypoints[0].push_back(origin);
         view.effects.add_floating_text(origin, "old".into(), WHITE, 1.0);
 
         host.begin_match();
@@ -2050,23 +2050,23 @@ mod tests {
         assert!(!view.ready());
         assert!(view.mobs.is_empty());
         assert!(view.render_frame().effects.lightning_arcs.is_empty());
-        assert!(view.bosses[0].death_ray_active.is_none());
+        assert!(view.bosses.death_ray_active[0].is_none());
 
         // Even at the same tick and within smoothing distance, this is a fresh baseline.
         let destination = origin + Vec2::X * 80.0;
-        world.boss_by_id_mut(slot).unwrap().boss_pos = destination;
-        world.boss_by_id_mut(slot).unwrap().death_ray_active = Some(ray);
+        *world.boss_by_id_mut(slot).unwrap().boss_pos = destination;
+        *world.boss_by_id_mut(slot).unwrap().death_ray_active = Some(ray);
         world.replace_replicated_arcs([]);
         world.mobs.positions_mut()[0] = destination;
         assert_eq!(project(&mut host, &mut client, &world, &mut view, now), GuestUpdate::Baseline);
         assert!(client.network_label().contains("В игре"));
         assert_eq!(view.window_ms(), 0);
-        assert_eq!((view.bosses[0].id, view.bosses[0].boss_pos), (slot, destination));
+        assert_eq!((view.bosses.id[0], view.bosses.boss_pos[0]), (slot, destination));
         assert_eq!((view.mobs.row(0).id, view.mobs.row(0).pos), (77, destination));
-        assert!(view.bosses[0].waypoints.is_empty());
+        assert!(view.bosses.waypoints[0].is_empty());
         assert!(view.render_frame().effects.floating_texts.is_empty());
         assert!(view.render_frame().effects.lightning_arcs.is_empty());
-        assert_eq!(view.bosses[0].death_ray_active, Some(ray));
+        assert_eq!(view.bosses.death_ray_active[0], Some(ray));
         assert!(view.spatial_grid.covers_slice(view.mobs.positions(), |&pos| pos));
         let SessionMode::Client(guest) = &client.mode else { unreachable!() };
         assert_eq!(guest.applied_sequence, Some(1));
@@ -2076,7 +2076,7 @@ mod tests {
         let repeated_at = now + 3 * SNAPSHOT_INTERVAL;
         assert_eq!(project(&mut host, &mut client, &world, &mut view, repeated_at), GuestUpdate::Snapshot);
         assert!(view.is_network_paused);
-        assert!(view.bosses[0].death_ray_active.is_none());
+        assert!(view.bosses.death_ray_active[0].is_none());
     }
 
     #[test]
@@ -2084,17 +2084,17 @@ mod tests {
         use crate::ecs::components::inventory::{PassiveSlot, PassiveType, PerkChoice, WeaponType};
 
         let (mut host, mut guest, slot, mut world) = pair(|_| {});
-        let player = world.boss_by_id_mut(slot).unwrap();
+        let mut player = world.boss_by_id_mut(slot).unwrap();
         player.boss_health.current = 713.0;
-        player.boss_dash_cooldown = 0.75;
-        player.pending_level_ups = 2;
-        player.pending_relic_choices = 1;
-        player.perk_offer_id = 300;
+        *player.boss_dash_cooldown = 0.75;
+        *player.pending_level_ups = 2;
+        *player.pending_relic_choices = 1;
+        *player.perk_offer_id = 300;
         let choices = vec![
             PerkChoice::UpgradeWeapon(WeaponType::WindBlade),
             PerkChoice::UpgradePassive(PassiveType::PrismaticFocus),
         ];
-        player.level_up_options = Some(choices.clone());
+        *player.level_up_options = Some(choices.clone());
         let inventory = &mut player.boss_inventory;
         inventory.level = 9;
         inventory.current_xp = 11.0;
@@ -2116,7 +2116,7 @@ mod tests {
         client.poll(now);
         let mut view = ClientProjection::default();
         assert_eq!(guest.present_guest(&mut view, now), GuestUpdate::Snapshot);
-        let player = &view.bosses[0];
+        let player = view.bosses.row(0);
         assert_eq!((player.id, player.boss_health.current, player.boss_dash_cooldown), (slot, 713.0, 0.75));
         assert_eq!((player.pending_level_ups, player.pending_relic_choices, player.perk_offer_id), (2, 1, 300));
         assert_eq!(player.level_up_options.as_ref(), Some(&choices));
@@ -2135,6 +2135,28 @@ mod tests {
         let player = world.boss_by_id(slot).unwrap();
         assert_eq!(player.boss_inventory.get_passive_level(PassiveType::PrismaticFocus), 3);
         assert_eq!((player.pending_level_ups, player.pending_relic_choices), (2, 0));
+
+        // Do not read the Result yet: deliver a normal retry of this displayed offer.
+        let SessionMode::Client(client) = &mut guest.mode else { unreachable!() };
+        let action = client.actions.front().expect("result still unread");
+        assert_eq!(action.action, PlayerAction::SelectPerk { choice_index: 1, offer: 300 });
+        let action_id = action.id;
+        let retry_at = action.sent.unwrap() + ACTION_RETRY * 2;
+        client.send_updates(retry_at);
+        assert_eq!(client.actions.front().map(|a| (a.id, a.sent)), Some((action_id, Some(retry_at))));
+
+        let SessionMode::Host(server) = &mut host.mode else { unreachable!() };
+        let sent_before = server.peers[0].flow.tx;
+        let commands = server.poll(retry_at);
+        assert!(commands.iter().all(|command| !matches!(command, Command::RemoteAction { .. })));
+        assert_eq!(server.peers[0].last_result, Some((action_id, true)));
+        assert!(server.peers[0].flow.tx > sent_before, "host resends the result for the retry");
+        for command in commands { crate::execute_command(&mut world, command); }
+        client.poll(retry_at);
+        assert!(client.actions.is_empty());
+        let player = world.boss_by_id(slot).unwrap();
+        assert_eq!(player.boss_inventory.get_passive_level(PassiveType::PrismaticFocus), 3);
+        assert_eq!((player.pending_level_ups, player.pending_relic_choices), (2, 0));
     }
 
     #[test]
@@ -2144,7 +2166,7 @@ mod tests {
         let (mut host, mut client, slot, mut world) = pair(|_| {});
         let (SessionMode::Host(server), SessionMode::Client(guest)) = (&mut host.mode, &mut client.mode)
         else { unreachable!() };
-        let slot_pos = world.bosses[0].boss_pos;
+        let slot_pos = world.bosses.boss_pos[0];
         let valid_at = Instant::now() + SNAPSHOT_INTERVAL;
         let mob = crate::ecs::world::MobEntity::new_test(55, slot_pos + Vec2::X * 40.0, 1);
         world.mobs.push(mob.clone());
@@ -2249,10 +2271,10 @@ mod tests {
     fn lan_reattaches_a_slot_and_resets_actions_on_new_match() {
         let (mut host, mut client, id, mut world) = pair(|_| {});
         assert_eq!(id, 1);
-        world.bosses[0].boss_health.current = 400.0;
-        world.bosses[0].boss_inventory.current_xp = 31.0;
-        world.bosses[0].input_move_dir = macroquad::prelude::Vec2::X;
-        world.bosses[0].input_dash_pressed = true;
+        world.bosses.boss_health[0].current = 400.0;
+        world.bosses.boss_inventory[0].current_xp = 31.0;
+        world.bosses.input_move_dir[0] = macroquad::prelude::Vec2::X;
+        world.bosses.input_dash_pressed[0] = true;
         let SessionMode::Client(guest) = &mut client.mode else { panic!("expected guest"); };
         let old_credentials = guest.credentials.unwrap();
         let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -2264,12 +2286,12 @@ mod tests {
         client.poll_commands();
         assert_eq!(client.assigned_player_id(), Some(id));
         assert_eq!(host.rejoin_commands().len(), 1);
-        assert_eq!(world.bosses[0].id, id);
-        assert_eq!(world.bosses[0].boss_health.current, 400.0);
-        assert_eq!(world.bosses[0].boss_inventory.current_xp, 31.0);
-        assert!(!world.bosses[0].human_controlled, "reconnecting waits for the new baseline");
-        assert!(!world.bosses[0].input_dash_pressed);
-        assert_eq!(world.bosses[0].input_move_dir, macroquad::prelude::Vec2::ZERO);
+        assert_eq!(world.bosses.id[0], id);
+        assert_eq!(world.bosses.boss_health[0].current, 400.0);
+        assert_eq!(world.bosses.boss_inventory[0].current_xp, 31.0);
+        assert!(!world.bosses.human_controlled[0], "reconnecting waits for the new baseline");
+        assert!(!world.bosses.input_dash_pressed[0]);
+        assert_eq!(world.bosses.input_move_dir[0], macroquad::prelude::Vec2::ZERO);
 
         client.send_command(Command::TogglePause { player_id: id, paused: true });
         host.begin_match();
@@ -2436,7 +2458,7 @@ mod tests {
             let mut client = client.lock();
             if client.present_guest(&mut view, Instant::now()) != GuestUpdate::Unchanged {
                 assert!(prepared);
-                assert_eq!(view.render_frame().state.bosses[0].id, 1);
+                assert_eq!(view.render_frame().state.bosses.id[0], 1);
                 assert_eq!(client.assigned_player_id(), Some(1));
                 let SessionMode::Client(guest) = &client.mode else { unreachable!() };
                 let sequence = guest.applied_sequence.expect("projected iroh snapshot");

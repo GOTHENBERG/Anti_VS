@@ -2,7 +2,11 @@ use macroquad::prelude::*;
 use crate::ecs::components::combat::DamageType;
 use crate::ecs::components::inventory::{PassiveType, WeaponType};
 
+mod packs;
+
 pub struct GameTextures {
+    pub(crate) pool: Texture2D,
+    packs: packs::Catalog,
     mob_atlas: Option<MobAtlas>,
     // Mobs
     pub skeleton: Option<Texture2D>,
@@ -29,9 +33,12 @@ pub struct GameTextures {
     // Boss (Knight)
     pub knight_idle: Vec<Texture2D>,
     pub knight_walk: Vec<Texture2D>,
+    pub(crate) knight_light: Option<Texture2D>,
 
     // Structures & Items
     pub altar: Option<Texture2D>,
+    pub lodges: Option<Texture2D>,
+    pub walnut: Option<Texture2D>,
     pub wall: Option<Texture2D>,
     pub obelisk_dormant: Option<Texture2D>,
     pub obelisk_active: Option<Texture2D>,
@@ -147,7 +154,9 @@ pub struct GameTextures {
 /// UI and the other sprite families keep their original texture filters.
 struct MobAtlas {
     texture: Texture2D,
+    silhouette: Texture2D,
     frames: [Vec<Rect>; 18],
+    hurt: [Vec<Rect>; 18],
     shadow: Rect,
 }
 
@@ -172,7 +181,8 @@ impl MobAtlas {
 
         let tile_w = images.iter().map(|(_, image)| usize::from(image.width)).max()? + 2;
         let tile_h = images.iter().map(|(_, image)| usize::from(image.height)).max()? + 2;
-        let cols = images.len().min(6);
+        // 43 entries (21 + 21 optional hurt poses + shadow) fit in a 7 × 7 grid.
+        let cols = images.len().min(if images.len() > 42 { 7 } else { 6 });
         let width = tile_w * cols;
         let height = tile_h * images.len().div_ceil(cols);
         if width > 2048 || height > 2048 {
@@ -180,6 +190,7 @@ impl MobAtlas {
         }
         let mut atlas = Image::gen_image_color(width as u16, height as u16, BLANK);
         let mut frames: [Vec<Rect>; 18] = std::array::from_fn(|_| Vec::new());
+        let mut hurt: [Vec<Rect>; 18] = std::array::from_fn(|_| Vec::new());
         let mut shadow = Rect::default();
         for (index, (tier, image)) in images.into_iter().enumerate() {
             let x = index % cols * tile_w + 1;
@@ -192,6 +203,8 @@ impl MobAtlas {
             let rect = Rect::new(x as f32, y as f32, f32::from(image.width), f32::from(image.height));
             if tier == 0 {
                 shadow = rect;
+            } else if tier > 18 {
+                hurt[usize::from(tier - 19)].push(rect);
             } else {
                 frames[usize::from(tier - 1)].push(rect);
             }
@@ -199,7 +212,13 @@ impl MobAtlas {
 
         let texture = Texture2D::from_image(&atlas);
         texture.set_filter(FilterMode::Nearest);
-        Some(Self { texture, frames, shadow })
+        // Reuse all UVs. Only actors in the short contact beat sample this mask.
+        for pixel in atlas.bytes.chunks_exact_mut(4) {
+            pixel[..3].fill(255);
+        }
+        let silhouette = Texture2D::from_image(&atlas);
+        silhouette.set_filter(FilterMode::Nearest);
+        Some(Self { texture, silhouette, frames, hurt, shadow })
     }
 }
 
@@ -212,6 +231,31 @@ async fn load_filtered(path: &str, filter: FilterMode) -> Option<Texture2D> {
     }
 }
 
+// The rig uses the first available idle (or walk) plate. Derive ONE warm
+// highlight from its original pixels on load: no GPU readback or new assets.
+// Retain the eyes, dark linework and transparent gaps even at peak contact.
+async fn load_knight(path: &str, light: &mut Option<Texture2D>) -> Option<Texture2D> {
+    if light.is_some() {
+        return load_filtered(path, FilterMode::Nearest).await;
+    }
+    let mut image = load_image(path).await.ok()?;
+    let texture = Texture2D::from_image(&image);
+    texture.set_filter(FilterMode::Nearest);
+    for pixel in image.bytes.chunks_exact_mut(4) {
+        let a = pixel[3];
+        let color = match pixel[0] {
+            0..=55 => [0, 0, 0, 0], // ink
+            56..=170 => [255, 125, 82, a],
+            _ => [255, 235, 176, a],
+        };
+        pixel.copy_from_slice(&color);
+    }
+    let mask = Texture2D::from_image(&image);
+    mask.set_filter(FilterMode::Nearest);
+    *light = Some(mask);
+    Some(texture)
+}
+
 async fn load_mob(path: &str, tier: u8, atlas_images: &mut Vec<(u8, Image)>) -> Option<Texture2D> {
     let image = load_image(path).await.ok()?;
     let texture = Texture2D::from_image(&image);
@@ -222,6 +266,10 @@ async fn load_mob(path: &str, tier: u8, atlas_images: &mut Vec<(u8, Image)>) -> 
 
 impl GameTextures {
     pub async fn load() -> Self {
+        Self::load_with_pack(0).await
+    }
+
+    pub async fn load_with_pack(preference: u8) -> Self {
         // Pixel art sprites use Nearest filtering for sharp pixel look
         let p_filter = FilterMode::Nearest;
         // HD icons use Linear filtering for smooth anti-aliased look
@@ -257,24 +305,29 @@ impl GameTextures {
         let hero_inferno_archdemon = load_mob("assets/sprites/mob_tier18_inferno_archdemon.png", 18, &mut mob_atlas_images).await;
         let mob_atlas = MobAtlas::build(mob_atlas_images);
 
+        let mut knight_light = None;
         let mut knight_idle = Vec::new();
         for i in 0..4 {
-            if let Some(t) = load_filtered(&format!("assets/sprites/knight_idle_{}.png", i), p_filter).await {
+            if let Some(t) = load_knight(&format!("assets/sprites/knight_idle_{i}.png"), &mut knight_light).await {
                 knight_idle.push(t);
             }
         }
 
         let mut knight_walk = Vec::new();
         for i in 0..4 {
-            if let Some(t) = load_filtered(&format!("assets/sprites/knight_walk_{}.png", i), p_filter).await {
+            if let Some(t) = load_knight(&format!("assets/sprites/knight_walk_{i}.png"), &mut knight_light).await {
                 knight_walk.push(t);
             }
         }
 
+        let lodges = load_filtered("assets/sprites/noir_lodges.png", p_filter).await
+            .filter(|sheet| sheet.width() == 336. && sheet.height() == 540.);
+        let walnut = load_filtered("assets/tiles/noir_walnut.png", p_filter).await
+            .filter(|sheet| sheet.width() == 1676. && sheet.height() == 198.);
         let altar = load_filtered("assets/sprites/structure_altar.png", p_filter).await;
         let wall = load_filtered("assets/sprites/structure_wall.png", p_filter).await;
-        let obelisk_dormant = load_filtered("assets/sprites/structure_obelisk.png", ui_filter).await;
-        let obelisk_active = load_filtered("assets/sprites/structure_obelisk_active.png", ui_filter).await;
+        let obelisk_dormant = load_filtered("assets/sprites/structure_obelisk.png", p_filter).await;
+        let obelisk_active = load_filtered("assets/sprites/structure_obelisk_active.png", p_filter).await;
         let soul_crystal = load_filtered("assets/sprites/crystal_soul.png", p_filter).await;
         let soul_ethereal = load_filtered("assets/sprites/soul_ethereal.png", ui_filter).await;
         let soul_ethereal_sm = load_filtered("assets/sprites/soul_ethereal_sm.png", ui_filter).await;
@@ -382,7 +435,17 @@ impl GameTextures {
         let icon_evo_thunderstorm_wrath = load_filtered("assets/icons/icon_evo_thunderstorm_wrath.png", ui_filter).await;
         let icon_evo_blood_harvest = load_filtered("assets/icons/icon_evo_blood_harvest.png", ui_filter).await;
 
-        Self {
+        let mut spot = Image::gen_image_color(96, 96, BLANK);
+        for (i, rgba) in spot.bytes.chunks_exact_mut(4).enumerate() {
+            let uv = (vec2((i % 96) as f32, (i / 96) as f32) - 47.5) / 47.5;
+            let falloff = (1. - uv.length_squared()).max(0.);
+            rgba.copy_from_slice(&[255, 255, 255, (255. * falloff * falloff) as u8]);
+        }
+        let pool = Texture2D::from_image(&spot);
+        pool.set_filter(FilterMode::Linear);
+        let mut textures = Self {
+            pool,
+            packs: packs::Catalog::open(),
             mob_atlas,
             skeleton,
             hound_frames,
@@ -404,7 +467,10 @@ impl GameTextures {
             hero_inferno_archdemon,
             knight_idle,
             knight_walk,
+            knight_light,
             altar,
+            lodges,
+            walnut,
             wall,
             obelisk_dormant,
             obelisk_active,
@@ -505,7 +571,9 @@ impl GameTextures {
             icon_evo_starfall_barrage,
             icon_evo_thunderstorm_wrath,
             icon_evo_blood_harvest,
-        }
+        };
+        textures.activate_mob_pack(preference);
+        textures
     }
 
     pub fn get_weapon_icon(&self, weapon_type: WeaponType) -> Option<&Texture2D> {
@@ -639,6 +707,10 @@ impl GameTextures {
             18 => self.hero_inferno_archdemon.as_ref().or(self.fire_elemental.as_ref()).or(self.bringer_death.as_ref()),
             _ => None,
         }
+    }
+
+    pub(crate) fn silhouette(&self) -> Option<&Texture2D> {
+        self.mob_atlas.as_ref().map(|atlas| &atlas.silhouette)
     }
 
     pub(crate) fn arena_mob_sprite(&self, tier: u8, frame: usize) -> Option<(&Texture2D, Option<Rect>)> {

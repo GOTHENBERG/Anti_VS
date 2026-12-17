@@ -7,8 +7,8 @@
       "required": false,
       "present": true,
       "ship": false,
-      "size": 4237,
-      "sha256": "0e63f6620757dc3088ad5333cc1bbdb49da5f37fe9d4e55b4c39a9a5ff85a31e",
+      "size": 4628,
+      "sha256": "c26855764fd759e5f540e8420cdb7c721f0e14f48447246b7df04c478161a72a",
       "hash_mode": "lf",
       "format": "markdown",
       "filter": null,
@@ -23,8 +23,8 @@
       "required": false,
       "present": true,
       "ship": true,
-      "size": 12035,
-      "sha256": "36b4ea107222d073c67ca64dde26944975609202d5090b2f2021213c1a7e35cd",
+      "size": 7910,
+      "sha256": "3a07bcf99664f84d9d5ed424bba5af4f89723176c736471c1d7659cc1a8bfca2",
       "hash_mode": "bytes",
       "format": "ogg-vorbis",
       "filter": null,
@@ -32,87 +32,19 @@
       "consumers": [
         "src/audio.rs:AudioManager::load_sfx"
       ],
-      "generators": [],
-      "origin": "checked-in"
-    },
-    {
-      "path": "assets/audio/blade_slash.ogg",
-      "scope": "runtime",
-      "required": false,
-      "present": true,
-      "ship": true,
-      "size": 15532,
-      "sha256": "4cd96dc630bed9840c15f1dd2306da2cc56a4da26a5d3f1a03c5a7265ac5e54f",
-      "hash_mode": "bytes",
-      "format": "ogg-vorbis",
-      "filter": null,
-      "frames": null,
-      "consumers": [
-        "src/audio.rs:AudioManager::load_sfx"
+      "generators": [
+        "scripts/generate_sfx.py"
       ],
-      "generators": [],
-      "origin": "checked-in"
+      "origin": "generator-output"
     },
     {
-      "path": "assets/audio/book_close.ogg",
+      "path": "assets/audio/atelier_absolute_zero.wav",
       "scope": "runtime",
       "required": false,
       "present": true,
       "ship": true,
-      "size": 9292,
-      "sha256": "81e976532565f4372abd14e83d2684195fa548d0a28d345de221e56052454f32",
-      "hash_mode": "bytes",
-      "format": "ogg-vorbis",
-      "filter": null,
-      "frames": null,
-      "consumers": [
-        "src/audio.rs:AudioManager::load_sfx"
-      ],
-      "generators": [],
-      "origin": "checked-in"
-    },
-    {
-      "path": "assets/audio/book_open.ogg",
-      "scope": "runtime",
-      "required": false,
-      "present": true,
-      "ship": true,
-      "size": 8273,
-      "sha256": "953390534377222bee89ac8cd9e60a58fdc037c71a4d7c18c43cd647c7f34ba8",
-      "hash_mode": "bytes",
-      "format": "ogg-vorbis",
-      "filter": null,
-      "frames": null,
-      "consumers": [
-        "src/audio.rs:AudioManager::load_sfx"
-      ],
-      "generators": [],
-      "origin": "checked-in"
-    },
-    {
-      "path": "assets/audio/boss_dash.ogg",
-      "scope": "source",
-      "required": false,
-      "present": true,
-      "ship": false,
-      "size": 130861,
-      "sha256": "6ae9bb261c6536d1699972da0cdbf6e0762cf7e9b925adb64a06ff375255cb71",
-      "hash_mode": "bytes",
-      "format": "ogg-vorbis",
-      "filter": null,
-      "frames": null,
-      "consumers": [],
-      "generators": [],
-      "origin": "checked-in"
-    },
-    {
-      "path": "assets/audio/boss_dash.wav",
-      "scope": "runtime",
-      "required": false,
-      "present": true,
-      "ship": true,
-      "size": 30912,
-      "sha256": "2565daae42a28735d11b2f98f21cd3833c5fcb41bdc77ee33c02309789a16e85",
+      "size": 26064,
+      "sha256": "505c404294222be3bcae8ec8dc52d12eab6e9d424b8ae23372a8bee7801f3435",
       "hash_mode": "bytes",
       "format": "wav-pcm",
       "channels": 1,
@@ -122,8 +54,4248 @@
       "consumers": [
         "src/audio.rs:AudioManager::load_sfx"
       ],
-      "generators": [],
-      "origin": "checked-in"
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_absolute_zero_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 26064,
+      "sha256": "1ad28b4a4fe9c25cc56185db156f0040021374ecbb650b0f8fa113f1d88462de",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_absorb.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 26064,
+      "sha256": "9e323cf4d6e76b65ed78e1d7d1964998a16d4a4eae14489af0c8686c8e7fab0b",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_abyssal_beam.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 23064,
+      "sha256": "e32cdc839836f40b61f25d22e9e4d8bb577c541019454eedacc3361bde0d4244",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_abyssal_beam_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 23064,
+      "sha256": "acded03d24722843e01cd2b1441f85890b1625a53a12665c1493e6cbaa6a6477",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_aegis_orbiters.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 15744,
+      "sha256": "2b893d1cda110c35737b0ae792572137b0253ac74ed00ce4f8c88a30bda79199",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_aegis_orbiters_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 15744,
+      "sha256": "b412bc7b75cdc59274cb4e5e4a2df45144825206d6de6f7b9e1b828f6c22aa64",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_altar_break.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 28180,
+      "sha256": "1d66b4237d2d70f01c2e0e436ff967136dde3375d8eef621bd13f34075dd356e",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_altar_mend.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 18478,
+      "sha256": "95e70762e96f291eab9fc52d8a0512bdb2f6ce3a2794dc31a711fb4dbd551fc5",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_altar_mend_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 18478,
+      "sha256": "245fc9b2b5d71f7456409a04e12dbd3c45c40e8e7d82189443e09e88ed1a9b9b",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_altar_wave.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 11246,
+      "sha256": "c23b76e4e6aa54910162c457d89477c4fad72a02ee6e26d6dda16528555625a7",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_altar_wave_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 11246,
+      "sha256": "34ec94325aee09196a44a09b06a6edf744109cc54a039c9122e59aa5693d3105",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_apocalypse_cascade.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 31444,
+      "sha256": "f5989e45904cdce1f227ba4863cf445128cd8bcbab342ed20e9a10cdffe42403",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_arcane_scepter.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 13980,
+      "sha256": "ab8be50c279da76b23b97196291bdb6371788a15338c84ba0f6e6caa5d869bd4",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_arcane_scepter_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 13980,
+      "sha256": "62a95ce1d1119df394beafe88cbc038df713c65f637161e3535a3f377805f443",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_armageddon_storm.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 31356,
+      "sha256": "e23c43458c042da32167ad4b1b6d5546deee24c82e880be1922a9a1068187a7a",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_astral_cloak.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 19536,
+      "sha256": "ebccd0e116f85e2882b5c65792002784c13c68a12f3a0da5c0479e93bc58531f",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_banshee_wail.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 26856,
+      "sha256": "233338dcf5bc1a9c7ea5532b3b9cb4a1b767770e5bb3876f14742c7af9350ec3",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_barrier.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 18654,
+      "sha256": "2823bfb52b425f365457ce4574b2f49d1c8de8888f52e0291fd81cda9da77205",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_blade_squall.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 25004,
+      "sha256": "10663e2217304555d2f8beebd5fb097fefefe0c45b048bc8a0b5548865b04078",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_blade_squall_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 25004,
+      "sha256": "ac8d591e48d894ea03ca7b691f14d42b5f3db0b092b6678401b920b782015d8c",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_blizzard_storm.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 29768,
+      "sha256": "83113f8fcd67beebce91a2eeaf3378d6ab36c32c40419d15b5a59bd2561da416",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_blizzard_storm_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 29768,
+      "sha256": "44d5b9c55ff6d794550cc82f2c1c7321f9bd52337daf5ad32945d90e2be63f02",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_blood_daggers.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 14156,
+      "sha256": "2e1fd9a3e27d90600d38450d05511f0655f9aefd16e2d8ea95f372eb530adbbb",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_blood_daggers_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 14156,
+      "sha256": "02c74b8bcf9b435b4a086dbe47ebf539cf89b640219b0c6d1ebcbe9d211bcc39",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_blood_deluge.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 31708,
+      "sha256": "4bf74633f4cad4a98547d6f0ff004ca14f0774b0c4ee06ce770bb7276c8848ee",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_blood_emperor_shroud.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 29944,
+      "sha256": "4de24f8199b84cdb77a96c84fd13c1b0f1c8b0e3182a09ddbfa1d33738fc5d9f",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_blood_harvest.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 22006,
+      "sha256": "38b4eff09526fc77125e350d6f69bbca5c6e34e3a21f4ab7362ec70ecbadbee2",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_blood_harvest_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 22006,
+      "sha256": "d69c4c30a7312335ddaaece6b5b82f92d72bf59e1ebefbb3724cd15b4f4151ca",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_brimstone_ray.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 19272,
+      "sha256": "0bd13e547b3479f3c411b2d67e0ef6057140d5081ba60f32d058df14b887b39e",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_brimstone_ray_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 19272,
+      "sha256": "36609dcb26d1ce058262bbdc3448818c83f30002cdc31bd4f839f55950aeb8e9",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_build01.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 32942,
+      "sha256": "309711a1b67423cdb4af2704d5639f093ae1764913c12cdf7c64a7706edba9dc",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_build02.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 32942,
+      "sha256": "dc10d7a30d44f0247edfe3c67bfec7d2400c18ec15f4edaff63eb6f99363d5b4",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_build03.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 32942,
+      "sha256": "63e9c2bb16486f068c5c942368bfe454c294dbb38ae20e09d3b1c219d614aa21",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_build04.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 32942,
+      "sha256": "fbec97eff509efc0c6deda92e5dc1b64aa6c2b78ee5d7b7cc79fcbbf52f20bbe",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_build05.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 32942,
+      "sha256": "e55d7b545d6002ee7bc87cb6aac7196c7fc8a68c61f15861170ae576c83e3a05",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_build06.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 32942,
+      "sha256": "adab2c3f41b3761a6a31641655f123b48720a0c2a25d03c3bd35067469795179",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_build07.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 32942,
+      "sha256": "f76d8a55cd2d85f3751e31a163b32ec5b3c22c9ad7121813c9bf7284617e9157",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_build08.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 32942,
+      "sha256": "b9f462a33f3d946efe82e79dd911ecfc0b0512f13285791e78566726200fdd5b",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_build09.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 32942,
+      "sha256": "3a886b9888b17b35c182358b233d0184bc6e2abb1f1ae5cfb80a67291e0388fd",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_build10.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 32942,
+      "sha256": "39c01f7783e4ea19253b72e40b1dad1cd5909e7bf58324d56af8df24ad2baaa8",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_build11.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 32942,
+      "sha256": "bddffc3a02697ffc7701dec3f320f41c35446bfe7200ecc6dbe089cead048cbe",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_build12.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 32942,
+      "sha256": "0b108807610dcd7573bb4b59de36a4980b1e2437c1f7e2789f0f76c96c1d0cd8",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_build13.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 32942,
+      "sha256": "3ab4081c5eba099d4190c8f3be1b256bdb8360b55389b6a83262137dbefb67aa",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_build14.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 32942,
+      "sha256": "b050a1d77d75cc6503e5bca05708cda28e9e665584fa46b131af441eebfd9b64",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_build15.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 32942,
+      "sha256": "df50ddc96602b106f450558774fc320a207e4c3ee47f9997a7500e8061b7ddb8",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_build16.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 32942,
+      "sha256": "a1dd126d70850d312f1f2d1de42d693e50c05e240a6643906f226619e2531b7d",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_burning_shell.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 24034,
+      "sha256": "0df42b12fd6756020430cc23cf19ca9253cf6a52f1955261a5545da449d1fb02",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_cage.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 28708,
+      "sha256": "6fdac4ed5ba211c0675019df17e2179fb448ebb02d7dd37922656f13c4517e4f",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_call01.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 26152,
+      "sha256": "cec259e6a51dfd9937fec49039f35d31e66f72a833a0819b7ac80aa18e3c1c57",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_call02.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 26152,
+      "sha256": "281cc91bf63c32fb546ba14b011c1657009ce7f90887b9f62359af9e143f7765",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_call03.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 26152,
+      "sha256": "5c24f0cf188e3c533dd436fc93e6598ccef11dc493baf96800e8608f190e5312",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_call04.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 26152,
+      "sha256": "ee83b50f9b5be33579c6acd96f837bcf0b8039b16b2dda92ea3a6b23d4b4d892",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_call05.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 26152,
+      "sha256": "01ef51f2b11d69a6a094a6c1780ea97089d7b511aa95806b3d0f567717c92cbf",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_call06.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 26152,
+      "sha256": "af06325f6cff4cfeb68adfbe37a4cebe1168c1e0047c9349122ef4ceb236f9b0",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_call07.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 26152,
+      "sha256": "7f429654e6268455220e44e470ce5162eb7633db13455bc6bd01615b568a3b39",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_call08.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 26152,
+      "sha256": "f59020dd299226eb65258a14dca485dd26b93b7064639fe4300294271c3f17ca",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_call09.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 26152,
+      "sha256": "90bb5e8ca3634de2d5c8f303133bb76b80e632de494b1fc2d9f63572f4e2a589",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_call10.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 26152,
+      "sha256": "72c9682b2d3e9e0ce94d06e2fe0a8676760d2ebbf7df4c551847d7e6a63bbdb3",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_call11.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 26152,
+      "sha256": "100e69ef076c9f962c5518b99693550cc883d1bef204a38508685728a6ce5598",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_call12.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 26152,
+      "sha256": "158755578c239af31db51975e7e79b58edb3c46d4d6a25451ac148502336e12d",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_call13.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 26152,
+      "sha256": "4e59e28828a7c1571e767154f76d63c195bbdda61a886271768da0900545f7c4",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_call14.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 26152,
+      "sha256": "456fc92983749d3434645991d7a13fef2d34bce68a71de8f49f6fa732c17b5b9",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_call15.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 26152,
+      "sha256": "ebb1f86fcf41860b51b8863a35321fa000ab1ac52fbba5d455231d63eda6c509",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_call16.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 26152,
+      "sha256": "bb9b703e8be83d3c9f64cb74ef8e937130448ec7d79fd26de912dca3fdd8ef35",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_call17.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 37264,
+      "sha256": "3c4ad40e806487b49960dd07390260637baa3e5bf920e20a2edacd3b4884670e",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_call18.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 37264,
+      "sha256": "3a1a755e5d6cdf5a1c15fc46226d8525fe6ec2d651d769f468f92535b4854b05",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_carapace.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 26768,
+      "sha256": "94f914351d2a2ae9dab801ddc8ece44261da411422f02035b1e9b455d395942f",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_cathedral_aura.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 41940,
+      "sha256": "3ca87c089ec85e7578505cfa80dd3cef4c79069e2023df419608aad2682872bd",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_celestial_bow.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 16538,
+      "sha256": "83f61245565e40d12eb031fc6a52547814fafc424a1896b9afeed87156861e78",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_celestial_bow_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 16538,
+      "sha256": "66276f33fc8efa55ec8835ecc0709e4860e88af6c8a4281c868acfe839376b44",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_chain_frost.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 19888,
+      "sha256": "2f5b8fc0a9da129a179500feea71736c4e89a81d986d0ba5409d85659a40a341",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_chain_frost_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 19888,
+      "sha256": "e0c908ba053e88318550a079d3a1c5d2d5a888bac27ec42f73f6bd42923f9d3e",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_chain_jump.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 15744,
+      "sha256": "3be52a04d55f847916bfa545190ba8aa56cf069f8b98aac83dd43eec7b750c12",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_chain_jump_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 15744,
+      "sha256": "576e82f37441543cf59c3d5d6841b9d6c8580e8c5a5b66182335ccc91b48451f",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_chain_lightning.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 14244,
+      "sha256": "6853d1f1a440440f1dae69242056cbf521323367891e90cdf32860a5a405aa49",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_chain_lightning_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 14244,
+      "sha256": "5a305caf1ca16fe1c32fc8468f161026a8f000bd19bd54c9123d8e5a79a62b7b",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_chrono_stasis.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 19800,
+      "sha256": "41101ceb0b0cdabe6f7bd972460c4580e2009e95a4c1ea825a1365778854897b",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_chrono_stasis_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 19800,
+      "sha256": "f57eb0d3969d1da9e4fb584d79278639c00b55f5e4952fc457623ea5b7616d30",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_cursed_chalice.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 23946,
+      "sha256": "484b349572525e666f0e54b68277894535a95d9b20a72133aed6d3b54b5e0db8",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_cursed_chalice_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 23946,
+      "sha256": "07a857b80ef7bc36f8f6ed609c3d652ea11150d32d3680fd123e485beb1d91d3",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_death_ray.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 26152,
+      "sha256": "ea9a0db02cc6bfc42d40e2a968af5c2d4a3ab33a420b38299f6162ef44e18566",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_death_ray_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 26152,
+      "sha256": "f33a3ba27f12fc50b73534db35c1f7bebdfa2b38131ac1763b3c026e92e63eff",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_divine_bell.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 32236,
+      "sha256": "5bdaf60f33518d4853961963fea85bce6bf942df65705e69df8a11c9c99532ee",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_divine_bell_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 32236,
+      "sha256": "4bb1374824e155eab540f8d390c17622cf8b0a0c6fdfee2e9cd3a5baf4c716b1",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_doomsday_barrage.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 28092,
+      "sha256": "19ec3e27d4ffd3110f5b36c83e3d3f106ba8166d0cc76e48c52fdd875a8bde45",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_echo.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 12568,
+      "sha256": "bdb147813b6e09c450b89729eb14203526791e8bcd32dbc151300d37fa5a80e4",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_echo_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 12568,
+      "sha256": "477e0b1beb82fc9bfa9f124abdaa1fdca6a956f12f07f25cb22b98fa7ab77fec",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_ember.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 15832,
+      "sha256": "fc00a035935361049349b2ec0720a738fe749f52c30b24b64415681bad93f784",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_ember_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 15832,
+      "sha256": "b603e78354443b7908b4a214ef05dcfb7d46b7d54dfb8306e9a7895c0843e86b",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_event_horizon.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 33208,
+      "sha256": "661a83412520949ef8704e531a673728baa6a5333b19d05e69d2f76799f0f531",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_evolve.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 37882,
+      "sha256": "adf93e0997d1ac401afd81e13d07476fb859c8c311656c3a57b99999b642fe8d",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_executioner_axe.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 19888,
+      "sha256": "aff047838a5d7d51b58f91228fd362a624b92b1ab272ea080cdc882c5826289f",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_executioner_axe_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 19888,
+      "sha256": "e6511e48a48e66e453ea374ad3e68684196653c9ab503262985c8b8619917adb",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_faith_boomerang.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 18918,
+      "sha256": "5c000f031277ce146ee2ce9d5c01bd89543014df2d1afa17fa0c600e432be890",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_faith_boomerang_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 18918,
+      "sha256": "3d13d41ed52558c61731eca44e617e9e337e27ca968a84cce51cdd0c4396fd26",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_falling_luminary.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 22712,
+      "sha256": "86f484db153cf9b552835f496278bb95ea4ffc2c88113c32d84eba4dd2b23c5f",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_falling_luminary_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 22712,
+      "sha256": "a074536217008a6bc0c631b326b8e1f8e2c7c4a55252ec22ffdf034d7c90af4b",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_fire_aura.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 16450,
+      "sha256": "8b4005838be5b842be625edf10c72f449a5612e30cbbce948d6f55ea39f99e4c",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_fire_aura_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 16450,
+      "sha256": "080272df228b08423918add1bdfdb440e5360cfc139e6fc79e55be48d195dc58",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_fury.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 23946,
+      "sha256": "19941e4c1d6ae4717ebfdd0b2c432ecba60ef638fcfc4a2354febca893bc1c3b",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_harvest_soul.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 22800,
+      "sha256": "c2ab5afcda163c1ca4ebe8e941933ed753afac8df7216d5d04a7516290b2be1a",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_harvest_soul_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 22800,
+      "sha256": "0c61cbcda0881846637f94626f66daf97c44e7fcb53d3104d891fea9965e88f8",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_heavenly_judgment.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 26328,
+      "sha256": "fa21ae3802e9546816122f0f28efce3d8815efcd4130326b6d5f7b7f017669bb",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_hero_rage.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 25798,
+      "sha256": "d06af83a983b2c6dd38192ffb5be32a856bca9070c4e5a37cf43a30e4d8f34c5",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_hole_live.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 32414,
+      "sha256": "880719283408c46baa4d211b1b0c87e96f0cde551ca1b6b65ccf4e5ac7f75491",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_hole_warn.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 38412,
+      "sha256": "5d924c2eb5e2b0886faa7728bddc623831eb9febad123a0e669e7c76c0da366c",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_holy_hammer.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 17860,
+      "sha256": "d281e6f4580a99038e780c4e3e95a8b86fe7a440f11df39c318286fa3a7a53f2",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_holy_hammer_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 17860,
+      "sha256": "451de06b6267a00dd611c7390b6ac2bbee58bc1a334fa24ea35152f87cca1c23",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_ice_shards.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 16184,
+      "sha256": "301731b2466e49093e19de62a50b552d15b0fb3bb85d51e14b78789a5062d336",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_ice_shards_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 16184,
+      "sha256": "fca96ed897fa5b4644015665296126571c1d13516caaa49b62e45733c94324d4",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_infernal_cataclysm.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 26240,
+      "sha256": "94b27d2a8f839580b2680a49fc2ffee00ba86a93cfd9bdd341eece5622c29185",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_infernal_liturgy.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 23416,
+      "sha256": "ae19850cea17edce5693b8867041b2f98bc5f65ea01985d86d3cf05ef789abb5",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_infernal_liturgy_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 23416,
+      "sha256": "c5a44ade094ebcb91b5259eeb93bf0be0b2f5a42e71bf03d8776ec0da65a164e",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_infinite_dilation.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 30120,
+      "sha256": "4e0847b570c87a40980412f457fc615273ebf16eb56c316595939249788c94f5",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_invincible_bastion.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 27122,
+      "sha256": "5c155e395b9d8bf9dff16c67a3e167d87192d3d1e49b7fb2046081aaad0588a5",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_invincible_bastion_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 27122,
+      "sha256": "bfd59ccd32d5275bd47fcb048b57ec49c799ac9451f41a741dc158cfdb4b6b86",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_kamikaze05.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 26680,
+      "sha256": "c3013280b7d15db89dc2621225b9a08b0b533974a982c20cb36a7c0eec2c9e83",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_light_bastion.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 27386,
+      "sha256": "c41b2f34a8cb66a4de2f68fd917e79696e4a80c61021ddd6692eb9f42d37384a",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_light_bastion_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 27386,
+      "sha256": "831b1eac50c311e8f43b1ec10c512666b79d7990ea9f6d081ce45d2f1ad491f2",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_link_contact.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 16096,
+      "sha256": "b4761de9b83a3003ecb491c5899779e2fe59a6e8216f8cb6b1d19f8c5c7196f3",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_link_contact_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 16096,
+      "sha256": "4630a84dc33740535600c6fc9a93039156052ad606cbfebca799f2211ad8b541",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_magma.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 24652,
+      "sha256": "e699f67b85a2d1d809f84e060e32adf148161a906d2f934f734abcbabbd9cbf5",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_meditation.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 34442,
+      "sha256": "a31d6679c976ca2e5229c2e7feec5dc3431fbf7eab6536305ce999b978320b9c",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_meditation_end.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 13274,
+      "sha256": "19678d8c49a44cab75d62c3a32ad355f098961534397c82f632a43fb07af851a",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_meditation_end_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 13274,
+      "sha256": "48bb03dd9437a72bece103f08ac6bb769248ff7bf8e8424758fed635b6e1b20a",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_meteor.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 38676,
+      "sha256": "45b855faf3bcbb3d37aeb2969c15f509a5de8dfcdb3ceb59a6b3176c971846cf",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_missile_swarm.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 22006,
+      "sha256": "49048acb9177a50c153677b7387bc16eaaf02df8daa2b37f63c5b37e4fc0a0c0",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_missile_swarm_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 22006,
+      "sha256": "b915082f7f832e8de19da49f8bd91c55d225909d9088c9926f20ec67b271e617",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_mortar.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 21476,
+      "sha256": "5a76cec5e54e4deefb406e8df602ab2048950049481efca31b77835badad55d6",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_mortar_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 21476,
+      "sha256": "2d0add9709fee2d41e890a726251fbb2331435fe9947e31db477a74a67343c75",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_nether_blaze.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 23682,
+      "sha256": "a1880136bfce0ec0b4d2c46ab0b9f69d84b8ab2bec553cb4a088520d607a36a9",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_nether_blaze_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 23682,
+      "sha256": "8c51b353fc322e1f7f192e580ae0e024575e674ef7bffc45b274c308d5c4d557",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_nova.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 28004,
+      "sha256": "6cd23b847e324dc9737ce6afab88280c7b1daae7784f03b74ba58c078ada4e3c",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_parry.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 16538,
+      "sha256": "d456d8d4987c28a04d94c7eed6b7be1f9591985338cb4be63547fbf53dbd9d18",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_parry_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 16538,
+      "sha256": "7696fa8fd373cabf89a33b7f729eb73d29575f9c8ffa91023fe90a71fce808a7",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_phylactery.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 37528,
+      "sha256": "c1fd564558d011c69a5058ba64d941b2c47cefd46cab6ed7339119e73869ac26",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_plague.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 22182,
+      "sha256": "56c7e63da20614537615522291ea3daaafb2f84166a4e2bbdc6ba360732fd762",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_poison_orbs.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 21300,
+      "sha256": "e2ccf57d7972ec4ccea83aec29c374edbcc08f0cf67ab4ebadeed4076603f4d3",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_poison_orbs_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 21300,
+      "sha256": "b97c8dace106733fb4101e0efd03484d843aec0f4a06b90eb7b74bb12633fdd4",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_revive_break.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 18124,
+      "sha256": "875c09625146355ffc206e247ab38586bad7bbdd8ee860078765f3d5ecb533ec",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_revive_done.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 43086,
+      "sha256": "38af0749de4ce41743fce626349864afe110d30dfc9ceec86873b150b4c9939b",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_revive_start.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 29150,
+      "sha256": "5d5af0c887249b11969739e82e521e8fad6e287b482790ff939a4838ad77826d",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_rift_breach.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 41586,
+      "sha256": "1ca959e4fe43feb8d17c9a35f09257833bb5e10ea295b6c233d26c6232e33f87",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_rift_close.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 41234,
+      "sha256": "0e2d4f2ec5ef44190ef271bd26ddf746e82a679fbf1b669060ea06eb801d7a3d",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_runic_prism.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 13716,
+      "sha256": "d175749d3f2e692cc12edd0b367d5c5e31f1ad28ff5cae0a27de08d472ffce4f",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_runic_prism_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 13716,
+      "sha256": "b5aeb8f76d93e470ac88f50110553818c68e5dde6afae246798a680b60ead3a5",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_sacred_scriptures.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 19624,
+      "sha256": "40f0bb242a8918247ff8f9d4fd4097c784a2cc571a758dc2338d2f4810896930",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_sacred_scriptures_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 19624,
+      "sha256": "c4189d5ad829ca3d904c9bc488806b895e22e5d1b8b836bd86c073594c526673",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_singularity_collapse.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 27298,
+      "sha256": "4c44ee772dc16136881d4ec59ae626bbccfdf10b0b004ac5caf256b7d7564a16",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_singularity_orb.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 24388,
+      "sha256": "22ab4fe2f5ab1ac04111d777b50b8b70d172585000003ce2ed88561b2d2faa5c",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_singularity_orb_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 24388,
+      "sha256": "8a11f2b99cb419b9566ac2aee6397b0136407b2650e2508b48421e7b3bac61f9",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_soul_feast.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 30208,
+      "sha256": "a8352d2acd22ab8002c60362b36696ae07939bce9cbe17b28279ce487c888458",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_soul_feast_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 30208,
+      "sha256": "20bac2de999b68980d1922690dc014eb95f85b3b54792360c384e94339fa96d7",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_soul_phantoms.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 22536,
+      "sha256": "c634996a6d3f1ae6baaa660462e8ea6874c8e7787656fea72928fbcad3a137ff",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_soul_phantoms_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 22536,
+      "sha256": "d8836f6263a7c7632b8000d13f18fb9cf5edf83168d8f0284ccfdc3d75d616ea",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_spatial_shatter.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 23594,
+      "sha256": "516ff05d21d4a47323b1f4b363151f5582e7dbb3969f66dbf663965bc0e7e608",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_spores.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 19536,
+      "sha256": "de61e8d195bfac4e51a3460ad7899e8755770f80f7506c8e4a752b29eb149675",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_spores_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 19536,
+      "sha256": "3b87dd71982b41f4a60ebfa912d7bf9565a85f4f60c3ee3312262114b94d9cba",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_starfall_barrage.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 24476,
+      "sha256": "a2f281a81570b8f08f1620b39bf39509fb804c5c52af68710e32ee74df200642",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_starfall_barrage_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 24476,
+      "sha256": "51efd8cddea9d9c61275c3b5d100f65a8a0d9ec4ce662b58a983ee59f5593c1b",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_storm_god_wrath.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 21652,
+      "sha256": "8443aeb11abb1ae6be9e8a8e15488bf20d72a92901264dff64754c3681364bb3",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_storm_god_wrath_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 21652,
+      "sha256": "4a523523b92c0c063981ed96d9932e875666043b97fb3c5cc42db3cfb6a413fc",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_thunder_orb.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 19536,
+      "sha256": "38cf28968e28d0738514964e11e24a548e1280de76fc4b0be40f5d60f653c755",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_thunder_orb_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 19536,
+      "sha256": "1586ef3c38ebd973780a700ba44c23a25e3af4bef86cfb53e78a5d0281178f1a",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_thunderstorm_wrath.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 30650,
+      "sha256": "72b8a22309b036085405ff5d1c54adc10207e538d54c67a3ab40b4cfc6d5dc83",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_toxic_pestilence.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 27650,
+      "sha256": "6c367849fba195e3c30864b42e588a4c27d15b80d07d5e4363e09d3ea7b4512f",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_twins.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 22624,
+      "sha256": "d1415f1bdb57fe94edeaffa9b69f023f9566694eb32266fb295df32db8665bb3",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_vampiric_aura.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 19272,
+      "sha256": "92d87abd9f65203a0ec82eeb7a75baec53033807fb52a85a67c1c28e2647b042",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_vampiric_aura_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 19272,
+      "sha256": "d4a94febb54fc0bdfe39f20909a9bb1d6bd1c6b6ca2325dc5cfc6932a5a1f182",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_void_rift.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 19448,
+      "sha256": "6871102f8d177c9feceb152d06a08abcdedc40744f35dee9d604ba3a86f47169",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_void_rift_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 19448,
+      "sha256": "6a5857e5a52bd8a34218ad9240c2d8b7aef0acf9b629ea7d8f1f6bf8d4b2c16b",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_volley03.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 11510,
+      "sha256": "a5b3baca22566402df31eca03793fce277686bd647a999343090d024ee2ee447",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_volley03_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 11510,
+      "sha256": "52fd8aae5639556a1a58a7ddc2b484f34b7f2015275ec3f7e1d1d645542ea909",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_volley07.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 15480,
+      "sha256": "43c7bae177a9cd753aa276545ebcacdbeae16dcb48c7442633bf74823cff8416",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_volley07_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 15480,
+      "sha256": "cc7e90cd746fd0153662b1f71627f0d7027a258a0e6aaf3059e6cc551da0a155",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_volley08.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 19448,
+      "sha256": "8700e1cb0ae806b471192d5a9ccbe9d126c48b5ab7f5dcd7948f3d8836db70b9",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_volley08_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 19448,
+      "sha256": "9b5c26893e29a7a9d49804dc5771c754e7d07bca1a451e03443c6035c6b46a1f",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_volley11.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 16802,
+      "sha256": "49887ef5122730040f8ef2f47358e2f216d6d46a005933b41291ee8bed1f915b",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_volley11_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 16802,
+      "sha256": "fae3a791e3393e8afb701c5a425ea0c393f147556c950f49bd4b75d6f1bf2c77",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_volley15.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 18390,
+      "sha256": "a7a7b03ca18ef5c0dc6719d91d5fdfa0a4402503b25d55ad82b2b330b5e85e09",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_volley15_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 18390,
+      "sha256": "852b0c7cbb4b1f7a51251cdf15a48f4242c9badebaf09810b9a6736eb12b08f5",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_volley16.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 23240,
+      "sha256": "51a773020dc0df3b240c30be2564348c862edd1c7029387a7fa63d98136da154",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_volley16_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 23240,
+      "sha256": "8cca73d6cc65446e665c635548875d1034885da3be7234b6f3df9e8b0ff63657",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_wall.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 23770,
+      "sha256": "d60b4413de15f0bdf29d516a854a5497a40bcfadde4fb6513f764bc671d47156",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_whirlwind_cleaver.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 24564,
+      "sha256": "c701512656ce38458a0c2e5209be674d98193375ec9682ab3287af8f0828e8c8",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_whirlwind_cleaver_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 24564,
+      "sha256": "2992466e7201a4a6f4c5b2a19650f2c36265dd4c836be3fa63b17e6430119f70",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_wind_blade.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 18214,
+      "sha256": "d5056ca7a1ed4d2a77e5032c1f1d64c7890966a170102493bf3e142e463a8672",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/atelier_wind_blade_b.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 18214,
+      "sha256": "744324220ce7fa84e1a63dbe299d3942e5596c3ba1e3193ede6b40055d8a0c09",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/blade_slash.ogg",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 6404,
+      "sha256": "fffd8f9559943fa7c2eca052e0aa4dc66d974617b37ec9df658e6d4ecd3cff22",
+      "hash_mode": "bytes",
+      "format": "ogg-vorbis",
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/book_close.ogg",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 6407,
+      "sha256": "e93396faf1d3ea90f9aee341a2d0d7b867196ae979e00f17fc8b7830ad29a7fa",
+      "hash_mode": "bytes",
+      "format": "ogg-vorbis",
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/book_open.ogg",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 7138,
+      "sha256": "f47e0f1d97deb3471b2f630d2bc07802524b56083846d5eba45f06c5ad5746fb",
+      "hash_mode": "bytes",
+      "format": "ogg-vorbis",
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/boss_dash.ogg",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 7105,
+      "sha256": "2a37464f497c7c577a7969cb39423b99b83a600dd85e49a1eeb35e8f5e0ca72b",
+      "hash_mode": "bytes",
+      "format": "ogg-vorbis",
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/audio/boss_dash.wav",
+      "scope": "runtime",
+      "required": false,
+      "present": true,
+      "ship": true,
+      "size": 21036,
+      "sha256": "71177895acc0c858fe548480a840c2b054d29abf2eb4cf30e3c292a7dcdee72e",
+      "hash_mode": "bytes",
+      "format": "wav-pcm",
+      "channels": 1,
+      "sample_rate_hz": 44100,
+      "filter": null,
+      "frames": null,
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
     },
     {
       "path": "assets/audio/boss_death.ogg",
@@ -131,8 +4303,8 @@
       "required": false,
       "present": true,
       "ship": true,
-      "size": 13915,
-      "sha256": "94b8bb5f2d43ab65e4bcc32b28562416e9bc2c51d9fd4be1e333660ee52f977f",
+      "size": 13490,
+      "sha256": "01dc7fd085edae01b709f626de196240754270bdb1306df45e378eddb4d5fa42",
       "hash_mode": "bytes",
       "format": "ogg-vorbis",
       "filter": null,
@@ -140,8 +4312,10 @@
       "consumers": [
         "src/audio.rs:AudioManager::load_sfx"
       ],
-      "generators": [],
-      "origin": "checked-in"
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
     },
     {
       "path": "assets/audio/boss_hit.ogg",
@@ -149,8 +4323,8 @@
       "required": false,
       "present": true,
       "ship": true,
-      "size": 10032,
-      "sha256": "112d4f93ddcc370b410630f971c0f5d991856102da9c76bc5c5540d388e75aaa",
+      "size": 6038,
+      "sha256": "b60513505cc15a51be5dfb736e500318260f63f4eca77a4950017252bc06e2f9",
       "hash_mode": "bytes",
       "format": "ogg-vorbis",
       "filter": null,
@@ -158,24 +4332,30 @@
       "consumers": [
         "src/audio.rs:AudioManager::load_sfx"
       ],
-      "generators": [],
-      "origin": "checked-in"
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
     },
     {
       "path": "assets/audio/boss_hit_metal.ogg",
-      "scope": "source",
+      "scope": "runtime",
       "required": false,
       "present": true,
-      "ship": false,
-      "size": 6110,
-      "sha256": "e07045693e4a2b3d165c424e3dab4c781d9ff8880a386880ac89a51315d7f831",
+      "ship": true,
+      "size": 5951,
+      "sha256": "1a8f64bd896f53d1f090082a013ce64a30b3e1f0073043d9fc63c357ee9f8835",
       "hash_mode": "bytes",
       "format": "ogg-vorbis",
       "filter": null,
       "frames": null,
-      "consumers": [],
-      "generators": [],
-      "origin": "checked-in"
+      "consumers": [
+        "src/audio.rs:AudioManager::load_sfx"
+      ],
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
     },
     {
       "path": "assets/audio/boss_level_up.ogg",
@@ -183,8 +4363,8 @@
       "required": false,
       "present": true,
       "ship": true,
-      "size": 10335,
-      "sha256": "f87605d2a3c717e6a26e584f57d24eac44e47f5a01470dad18809e5d6c9eb618",
+      "size": 10735,
+      "sha256": "002b4fbdbbb3a30426a12ee349aa9a453c66484883ac81d1f1cd6aeaea6ccbc3",
       "hash_mode": "bytes",
       "format": "ogg-vorbis",
       "filter": null,
@@ -192,8 +4372,10 @@
       "consumers": [
         "src/audio.rs:AudioManager::load_sfx"
       ],
-      "generators": [],
-      "origin": "checked-in"
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
     },
     {
       "path": "assets/audio/fire_blast.ogg",
@@ -201,8 +4383,8 @@
       "required": false,
       "present": true,
       "ship": true,
-      "size": 28274,
-      "sha256": "4b597d658d0ae101f0a030fbeea5fc3a4292ab85f017470a8254a8e7959cbd69",
+      "size": 6967,
+      "sha256": "9efa621326b24a5fdce28bd8476d8de0e1466ac691dc9df4bca24e433c03cf67",
       "hash_mode": "bytes",
       "format": "ogg-vorbis",
       "filter": null,
@@ -210,8 +4392,10 @@
       "consumers": [
         "src/audio.rs:AudioManager::load_sfx"
       ],
-      "generators": [],
-      "origin": "checked-in"
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
     },
     {
       "path": "assets/audio/ice_freeze.ogg",
@@ -219,8 +4403,8 @@
       "required": false,
       "present": true,
       "ship": true,
-      "size": 7403,
-      "sha256": "b44b39a940e8948e74b9bd3776bff980df43cf220abdaf0d467dc4c43c0244a5",
+      "size": 6800,
+      "sha256": "b9b2cbd3837da75bfb48e8f3bfe3ce0000dcee0aae8407ef1a88db50cbc80695",
       "hash_mode": "bytes",
       "format": "ogg-vorbis",
       "filter": null,
@@ -228,8 +4412,10 @@
       "consumers": [
         "src/audio.rs:AudioManager::load_sfx"
       ],
-      "generators": [],
-      "origin": "checked-in"
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
     },
     {
       "path": "assets/audio/laser_beam.ogg",
@@ -237,8 +4423,8 @@
       "required": false,
       "present": true,
       "ship": true,
-      "size": 25566,
-      "sha256": "a56d95794cd732d6c2d66ce488c14cf557fe526c282897c9a77675c2bd9b77e6",
+      "size": 6709,
+      "sha256": "a2d37824079cdd282ede427a7789e07881c3d0d4cdd242241ef8d29362a1a51e",
       "hash_mode": "bytes",
       "format": "ogg-vorbis",
       "filter": null,
@@ -246,8 +4432,10 @@
       "consumers": [
         "src/audio.rs:AudioManager::load_sfx"
       ],
-      "generators": [],
-      "origin": "checked-in"
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
     },
     {
       "path": "assets/audio/lightning_strike.ogg",
@@ -255,8 +4443,8 @@
       "required": false,
       "present": true,
       "ship": true,
-      "size": 9315,
-      "sha256": "0bf468769b48a834dc1c6e38e457f2c71159b010225a9aedf84316795e8cc3e5",
+      "size": 6648,
+      "sha256": "1a651ca51488b24288765e04b41b5b6df3188ba90d9e85fd958964ef820acdd5",
       "hash_mode": "bytes",
       "format": "ogg-vorbis",
       "filter": null,
@@ -264,8 +4452,10 @@
       "consumers": [
         "src/audio.rs:AudioManager::load_sfx"
       ],
-      "generators": [],
-      "origin": "checked-in"
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
     },
     {
       "path": "assets/audio/magic_wand.ogg",
@@ -273,8 +4463,8 @@
       "required": false,
       "present": true,
       "ship": true,
-      "size": 12588,
-      "sha256": "2a203a007d24cc7e607eb8bec1d86bedba7f551911217ce2c4c1f31393aed32c",
+      "size": 6517,
+      "sha256": "a8cad3c1511fcd42d0e5e38cad3c03b468daeb082ce9c8d333979c8f79b1ccbf",
       "hash_mode": "bytes",
       "format": "ogg-vorbis",
       "filter": null,
@@ -282,8 +4472,10 @@
       "consumers": [
         "src/audio.rs:AudioManager::load_sfx"
       ],
-      "generators": [],
-      "origin": "checked-in"
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
     },
     {
       "path": "assets/audio/music_battle.ogg",
@@ -328,8 +4520,8 @@
       "required": false,
       "present": true,
       "ship": true,
-      "size": 282284,
-      "sha256": "ee133c425fae12422b90dcc6ea6f805cdc01a2f798cdab83602852f851921a53",
+      "size": 65312,
+      "sha256": "e8509d0e7f560d0b99662299411e07ee041bd7e56faf4d5d9660c700d148b45e",
       "hash_mode": "bytes",
       "format": "wav-pcm",
       "channels": 1,
@@ -530,8 +4722,8 @@
       "required": false,
       "present": true,
       "ship": true,
-      "size": 26283,
-      "sha256": "86c749483b40e1bba9bfea6a04e884d479e5481e52efb6f113341141de516b3b",
+      "size": 7680,
+      "sha256": "45932b15ca449dcf6c79f6945c9d85b9252930f508a2048b37127231fcce10a9",
       "hash_mode": "bytes",
       "format": "ogg-vorbis",
       "filter": null,
@@ -539,8 +4731,10 @@
       "consumers": [
         "src/audio.rs:AudioManager::load_sfx"
       ],
-      "generators": [],
-      "origin": "checked-in"
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
     },
     {
       "path": "assets/audio/summon_mob.ogg",
@@ -548,8 +4742,8 @@
       "required": false,
       "present": true,
       "ship": true,
-      "size": 9011,
-      "sha256": "8c361b624b560c0bc30ea3063b71212bc30caebf425c9df2481c13b25561485c",
+      "size": 7448,
+      "sha256": "f98c44d2a7c7e1dcddb59c8fb3ccd4d63e8fb1ffa668f11ac7636ab86d199d73",
       "hash_mode": "bytes",
       "format": "ogg-vorbis",
       "filter": null,
@@ -557,8 +4751,10 @@
       "consumers": [
         "src/audio.rs:AudioManager::load_sfx"
       ],
-      "generators": [],
-      "origin": "checked-in"
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
     },
     {
       "path": "assets/audio/ui_click.wav",
@@ -566,19 +4762,21 @@
       "required": false,
       "present": true,
       "ship": true,
-      "size": 18254,
-      "sha256": "dd90b97f38b0ec7d52161d7c3bf8d61a66655766fd0af06439963351b4853a83",
+      "size": 6482,
+      "sha256": "3619d86033822c3a61071419fe41925f94720ca12d2c5bbcb29ce8fd104805d4",
       "hash_mode": "bytes",
       "format": "wav-pcm",
-      "channels": 2,
+      "channels": 1,
       "sample_rate_hz": 44100,
       "filter": null,
       "frames": null,
       "consumers": [
         "src/audio.rs:AudioManager::load_sfx"
       ],
-      "generators": [],
-      "origin": "checked-in"
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
     },
     {
       "path": "assets/audio/upgrade_grade.ogg",
@@ -586,8 +4784,8 @@
       "required": false,
       "present": true,
       "ship": true,
-      "size": 25394,
-      "sha256": "8a91f969e932df709df80ee124d86a51389eed9b67f22e5e716bc2bbf60d8dab",
+      "size": 6784,
+      "sha256": "d301ff864200ee9c03b65df0e877d50ed580f0b2c8faabc31fe4eef2b67d6c02",
       "hash_mode": "bytes",
       "format": "ogg-vorbis",
       "filter": null,
@@ -595,8 +4793,10 @@
       "consumers": [
         "src/audio.rs:AudioManager::load_sfx"
       ],
-      "generators": [],
-      "origin": "checked-in"
+      "generators": [
+        "scripts/generate_sfx.py"
+      ],
+      "origin": "generator-output"
     },
     {
       "path": "assets/bringer_of_death.png",
@@ -699,7 +4899,7 @@
         "scripts/generate_structures.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/crystal_soul.png"
       ]
     },
@@ -841,7 +5041,7 @@
         "scripts/generate_structures.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/item_chest.png"
       ]
     },
@@ -871,7 +5071,7 @@
         "scripts/generate_structures.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/soul_ethereal.png"
       ]
     },
@@ -901,7 +5101,7 @@
         "scripts/generate_structures.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/soul_ethereal_sm.png"
       ]
     },
@@ -931,7 +5131,7 @@
         "scripts/generate_structures.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/structure_altar.png"
       ]
     },
@@ -961,7 +5161,7 @@
         "scripts/generate_structures.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/structure_obelisk.png"
       ]
     },
@@ -991,7 +5191,7 @@
         "scripts/generate_structures.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/structure_obelisk_active.png"
       ]
     },
@@ -1021,7 +5221,7 @@
         "scripts/generate_structures.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/structure_wall.png"
       ]
     },
@@ -1844,7 +6044,7 @@
         "scripts/generate_bosses.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/knight_idle_0.png"
       ]
     },
@@ -1874,7 +6074,7 @@
         "scripts/generate_bosses.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/knight_idle_1.png"
       ]
     },
@@ -1904,7 +6104,7 @@
         "scripts/generate_bosses.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/knight_idle_2.png"
       ]
     },
@@ -1934,7 +6134,7 @@
         "scripts/generate_bosses.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/knight_idle_3.png"
       ]
     },
@@ -1991,9 +6191,8 @@
         "scripts/generate_bosses.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/knight_walk_0.png",
-        "assets/sprites/knight_walk_2.png"
+      "same_name_runtime_paths": [
+        "assets/sprites/knight_walk_0.png"
       ]
     },
     {
@@ -2022,7 +6221,7 @@
         "scripts/generate_bosses.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/knight_walk_1.png"
       ]
     },
@@ -2052,8 +6251,7 @@
         "scripts/generate_bosses.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/knight_walk_0.png",
+      "same_name_runtime_paths": [
         "assets/sprites/knight_walk_2.png"
       ]
     },
@@ -2083,7 +6281,7 @@
         "scripts/generate_bosses.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/knight_walk_3.png"
       ]
     },
@@ -7857,6 +12055,35 @@
       ]
     },
     {
+      "path": "assets/mob_packs.bin",
+      "scope": "runtime",
+      "required": true,
+      "present": true,
+      "ship": true,
+      "size": 797907,
+      "sha256": "aafc68014a9e01f4a664bd1b05b7229b1cbac4f70f08b3ea6b1e3601609362b4",
+      "hash_mode": "bytes",
+      "format": "mob-packs-v1",
+      "versions": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "filter": "nearest",
+      "frames": null,
+      "consumers": [
+        "src/render/textures/packs.rs:Catalog::open"
+      ],
+      "generators": [],
+      "origin": "checked-in"
+    },
+    {
       "path": "assets/mobs/mob_bringer_death.png",
       "scope": "source",
       "required": false,
@@ -7882,7 +12109,7 @@
         "scripts/generate_horde.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_bringer_death.png"
       ]
     },
@@ -7912,7 +12139,7 @@
         "scripts/generate_horde.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_cultist.png"
       ]
     },
@@ -7942,7 +12169,7 @@
         "scripts/generate_horde.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_fire_elemental.png"
       ]
     },
@@ -7972,7 +12199,7 @@
         "scripts/generate_horde.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_golem.png"
       ]
     },
@@ -8001,10 +12228,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_hound_0.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/mobs/mob_hound_0.png",
@@ -8032,7 +12256,7 @@
         "scripts/generate_horde.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_hound_0.png"
       ]
     },
@@ -8062,7 +12286,7 @@
         "scripts/generate_horde.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_hound_1.png"
       ]
     },
@@ -8092,7 +12316,7 @@
         "scripts/generate_horde.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_hound_2.png"
       ]
     },
@@ -8122,7 +12346,7 @@
         "scripts/generate_horde.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_hound_3.png"
       ]
     },
@@ -8179,7 +12403,7 @@
         "scripts/generate_horde.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_kamikaze.png"
       ]
     },
@@ -8209,7 +12433,7 @@
         "scripts/generate_horde.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_shadow_demon.png"
       ]
     },
@@ -8238,10 +12462,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_skeleton_white.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/mobs/mob_skeleton_white.png",
@@ -8269,7 +12490,7 @@
         "scripts/generate_horde.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_skeleton_white.png"
       ]
     },
@@ -8298,10 +12519,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_skeleton_white.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/mobs/mob_tier02_hound.png",
@@ -8328,10 +12546,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_hound_0.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/mobs/mob_tier03_cultist.png",
@@ -8358,10 +12573,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_cultist.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/mobs/mob_tier04_ice_golem.png",
@@ -8388,10 +12600,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_golem.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/mobs/mob_tier05_kamikaze.png",
@@ -8418,10 +12627,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_kamikaze.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/mobs/mob_tier06_shadow_demon.png",
@@ -8448,10 +12654,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_shadow_demon.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/mobs/mob_tier07_fire_elemental.png",
@@ -8478,10 +12681,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_fire_elemental.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/mobs/mob_tier08_bringer_death.png",
@@ -8508,10 +12708,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_bringer_death.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/mobs/mob_tier09_dread_phalanx.png",
@@ -8539,7 +12736,7 @@
         "scripts/generate_legion.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_tier09_dread_phalanx.png"
       ]
     },
@@ -8569,7 +12766,7 @@
         "scripts/generate_legion.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_tier10_hellhound.png"
       ]
     },
@@ -8599,7 +12796,7 @@
         "scripts/generate_legion.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_tier11_void_cultist.png"
       ]
     },
@@ -8629,7 +12826,7 @@
         "scripts/generate_legion.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_tier12_obsidian_colossus.png"
       ]
     },
@@ -8659,7 +12856,7 @@
         "scripts/generate_legion.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_tier13_nuke_bomber.png"
       ]
     },
@@ -8689,7 +12886,7 @@
         "scripts/generate_legion.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_tier14_shadow_stalker.png"
       ]
     },
@@ -8719,7 +12916,7 @@
         "scripts/generate_legion.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_tier15_solar_archon.png"
       ]
     },
@@ -8749,7 +12946,7 @@
         "scripts/generate_legion.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_tier16_avatar_oblivion.png"
       ]
     },
@@ -8779,7 +12976,7 @@
         "scripts/generate_titans.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_tier17_void_lord.png"
       ]
     },
@@ -8836,7 +13033,7 @@
         "scripts/generate_titans.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_tier18_inferno_archdemon.png"
       ]
     },
@@ -8893,7 +13090,7 @@
         "scripts/generate_horde.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_bringer_death.png"
       ]
     },
@@ -8923,7 +13120,7 @@
         "scripts/generate_horde.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_cultist.png"
       ]
     },
@@ -8953,7 +13150,7 @@
         "scripts/generate_horde.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_fire_elemental.png"
       ]
     },
@@ -8983,7 +13180,7 @@
         "scripts/generate_horde.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_golem.png"
       ]
     },
@@ -9012,10 +13209,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_hound_0.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/monsters/horde/mob_hound_0.png",
@@ -9043,7 +13237,7 @@
         "scripts/generate_horde.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_hound_0.png"
       ]
     },
@@ -9073,7 +13267,7 @@
         "scripts/generate_horde.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_hound_1.png"
       ]
     },
@@ -9103,7 +13297,7 @@
         "scripts/generate_horde.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_hound_2.png"
       ]
     },
@@ -9133,7 +13327,7 @@
         "scripts/generate_horde.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_hound_3.png"
       ]
     },
@@ -9190,7 +13384,7 @@
         "scripts/generate_horde.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_kamikaze.png"
       ]
     },
@@ -9220,7 +13414,7 @@
         "scripts/generate_horde.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_shadow_demon.png"
       ]
     },
@@ -9249,10 +13443,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_skeleton_white.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/monsters/horde/mob_skeleton_white.png",
@@ -9280,7 +13471,7 @@
         "scripts/generate_horde.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_skeleton_white.png"
       ]
     },
@@ -9309,10 +13500,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_skeleton_white.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/monsters/horde/mob_tier02_hound.png",
@@ -9339,10 +13527,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_hound_0.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/monsters/horde/mob_tier03_cultist.png",
@@ -9369,10 +13554,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_cultist.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/monsters/horde/mob_tier04_ice_golem.png",
@@ -9399,10 +13581,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_golem.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/monsters/horde/mob_tier05_kamikaze.png",
@@ -9429,10 +13608,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_kamikaze.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/monsters/horde/mob_tier06_shadow_demon.png",
@@ -9459,10 +13635,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_shadow_demon.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/monsters/horde/mob_tier07_fire_elemental.png",
@@ -9489,10 +13662,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_fire_elemental.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/monsters/horde/mob_tier08_bringer_death.png",
@@ -9519,10 +13689,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_bringer_death.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/monsters/legion/mob_tier09_dread_phalanx.png",
@@ -9550,7 +13717,7 @@
         "scripts/generate_legion.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_tier09_dread_phalanx.png"
       ]
     },
@@ -9580,7 +13747,7 @@
         "scripts/generate_legion.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_tier10_hellhound.png"
       ]
     },
@@ -9610,7 +13777,7 @@
         "scripts/generate_legion.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_tier11_void_cultist.png"
       ]
     },
@@ -9640,7 +13807,7 @@
         "scripts/generate_legion.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_tier12_obsidian_colossus.png"
       ]
     },
@@ -9670,7 +13837,7 @@
         "scripts/generate_legion.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_tier13_nuke_bomber.png"
       ]
     },
@@ -9700,7 +13867,7 @@
         "scripts/generate_legion.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_tier14_shadow_stalker.png"
       ]
     },
@@ -9730,7 +13897,7 @@
         "scripts/generate_legion.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_tier15_solar_archon.png"
       ]
     },
@@ -9760,7 +13927,7 @@
         "scripts/generate_legion.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_tier16_avatar_oblivion.png"
       ]
     },
@@ -9820,8 +13987,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 460,
-      "sha256": "8edeb8a9da1070d816ca8a8c881c56608994cbae814c2e5346ba87e1c63c9d64",
+      "size": 438,
+      "sha256": "548c1433e6ea5ccdc60272eea72966b297c38df6dc6de36fe5d16806fd2de671",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -9839,7 +14006,7 @@
         "src/render/textures.rs:soul_crystal"
       ],
       "generators": [
-        "scripts/generate_structures.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -9996,7 +14163,7 @@
         "scripts/generate_tiles.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/tiles/floor_dungeon_blood.png"
       ]
     },
@@ -10026,7 +14193,7 @@
         "scripts/generate_tiles.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/tiles/floor_dungeon_cracked.png"
       ]
     },
@@ -10056,7 +14223,7 @@
         "scripts/generate_tiles.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/tiles/floor_dungeon_plain.png"
       ]
     },
@@ -10086,7 +14253,7 @@
         "scripts/generate_tiles.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/tiles/floor_dungeon_runic.png"
       ]
     },
@@ -10116,7 +14283,7 @@
         "scripts/generate_tiles.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/tiles/floor_stone.png"
       ]
     },
@@ -10334,8 +14501,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 647,
-      "sha256": "a8c4648f0860dda6af6677d934f5000ef4bb84cfb771ac9da17e6e7fdddf5b41",
+      "size": 380,
+      "sha256": "ead5c0731a2d11501da53f06df17ccb69f6b6a56b9092f42110c208d9370c0d8",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -10353,7 +14520,7 @@
         "src/render/textures.rs:chest"
       ],
       "generators": [
-        "scripts/generate_structures.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -10363,8 +14530,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 798,
-      "sha256": "9b6f6464fbeb6586d4597be5c6fd5ec0e00732890269a08c0be360859e566ac5",
+      "size": 1068,
+      "sha256": "7f24d667293a8392882d2275583d5f74a57a0fbfa7182f5eba399dd28364c092",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -10382,7 +14549,7 @@
         "src/render/textures.rs:knight_idle"
       ],
       "generators": [
-        "scripts/generate_bosses.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -10392,8 +14559,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 787,
-      "sha256": "fa4857c5743743766a2118dd4f991d2d7bb7bddf57be5b54abee352a7b1274c7",
+      "size": 1059,
+      "sha256": "d8ab59a0ba08aaf7072deab57abdefe8a18d3941a952edd18d78f535eb9cc6f9",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -10411,7 +14578,7 @@
         "src/render/textures.rs:knight_idle"
       ],
       "generators": [
-        "scripts/generate_bosses.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -10421,8 +14588,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 794,
-      "sha256": "25c587c281edb3ff03894fc572fafbbbb107ec40333c766e59bb45adb32ce2d9",
+      "size": 1073,
+      "sha256": "84114e465f84fbfe5dbd71110f5d7c589660a282efe678f12f8d983648753f0b",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -10440,7 +14607,7 @@
         "src/render/textures.rs:knight_idle"
       ],
       "generators": [
-        "scripts/generate_bosses.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -10450,8 +14617,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 801,
-      "sha256": "e069df24176e66d76b15488df3793afa9c5c8fb40432b41e9b38df34a41d60fb",
+      "size": 1069,
+      "sha256": "083645c6743d667a4b846ad45dbdfa7a8b65a06d49193eb0170657600ee47e59",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -10469,7 +14636,7 @@
         "src/render/textures.rs:knight_idle"
       ],
       "generators": [
-        "scripts/generate_bosses.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -10506,8 +14673,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 792,
-      "sha256": "197529f8ab60b197c00480996aedaa71b399b22324d7964373d253d8c2af71ad",
+      "size": 1075,
+      "sha256": "c82f725f1f3aba44293a1bfe56efffcd6b5db2eb798ba14d14661725b77befe3",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -10525,7 +14692,7 @@
         "src/render/textures.rs:knight_walk"
       ],
       "generators": [
-        "scripts/generate_bosses.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -10535,8 +14702,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 842,
-      "sha256": "04fa9b9996980a4d6e0e75aec004db98baf8e4d56d44c77e5fd8c0ddfbcc10b6",
+      "size": 1099,
+      "sha256": "fb5140500bbc0d2ecb86cb6a321a65fb28e549e5cd92c7660ad86c83ecab586a",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -10554,7 +14721,7 @@
         "src/render/textures.rs:knight_walk"
       ],
       "generators": [
-        "scripts/generate_bosses.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -10564,8 +14731,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 792,
-      "sha256": "197529f8ab60b197c00480996aedaa71b399b22324d7964373d253d8c2af71ad",
+      "size": 1094,
+      "sha256": "886845640bae0c4ae426e2cc0efb044cfd463346f2c1e74624a7409658a53713",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -10583,7 +14750,7 @@
         "src/render/textures.rs:knight_walk"
       ],
       "generators": [
-        "scripts/generate_bosses.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -10593,8 +14760,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 839,
-      "sha256": "448edfb54f31e96699d4a18cbd3af0383be60c2b96a316b9fa4db1521a6cddf4",
+      "size": 1060,
+      "sha256": "001604d796e7df305c7908848b3b08e95e1ab2532243c2e6edefee43681d76df",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -10612,7 +14779,7 @@
         "src/render/textures.rs:knight_walk"
       ],
       "generators": [
-        "scripts/generate_bosses.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -10649,8 +14816,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 1115,
-      "sha256": "da3be52229915689a01ebada56348ffcf032b672e0a2067bc9d7e198237858d4",
+      "size": 1620,
+      "sha256": "7256141ca8b88f71083a7f26b2a4869668be372fb8af84b75e5f1e1bbf580de7",
       "hash_mode": "bytes",
       "format": "png",
       "width": 64,
@@ -10668,7 +14835,7 @@
         "src/render/textures.rs:bringer_death"
       ],
       "generators": [
-        "scripts/generate_horde.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -10678,8 +14845,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 492,
-      "sha256": "cb893fc9b02f7866ce2f304780b451b68dd9ed80b8ca6473fd7a1943c0c19efe",
+      "size": 730,
+      "sha256": "73935c160002f5a071d1df95492b191603c7644d5d1ab6bcee08fcfcd44c874d",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -10697,7 +14864,7 @@
         "src/render/textures.rs:cultist"
       ],
       "generators": [
-        "scripts/generate_horde.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -10707,8 +14874,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 551,
-      "sha256": "e6a8cd0e6e57ebac8f47645df1c144e8108a23d5f41ee8d777e5d4235acef9d4",
+      "size": 519,
+      "sha256": "bd69354d8acc2da222f790cd2437eb8e6e5ebe4275dfddc7229d334fd521a049",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -10726,7 +14893,7 @@
         "src/render/textures.rs:fire_elemental"
       ],
       "generators": [
-        "scripts/generate_horde.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -10736,8 +14903,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 634,
-      "sha256": "503a221c3fe711d0e8b33443e61a14d073259b5f7558288f3440b0a1d533e43c",
+      "size": 791,
+      "sha256": "65bde65b6aad5a64bc1cf191944d12fcb3e283c2fbc511b62fa27248d6590f18",
       "hash_mode": "bytes",
       "format": "png",
       "width": 36,
@@ -10755,7 +14922,7 @@
         "src/render/textures.rs:golem"
       ],
       "generators": [
-        "scripts/generate_horde.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -10784,10 +14951,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_hound_0.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/sprites/mob_hound_0.png",
@@ -10795,8 +14959,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 441,
-      "sha256": "6bb2886d00d85b33b5297f31d3c41c53596b94f3bdc6e0f1783e0692d5abdf93",
+      "size": 554,
+      "sha256": "65b83394f576c6f91dc6c6d60dc36c71046876cf3e6befcd9733a63156e1bb79",
       "hash_mode": "bytes",
       "format": "png",
       "width": 36,
@@ -10814,7 +14978,7 @@
         "src/render/textures.rs:hound_frames"
       ],
       "generators": [
-        "scripts/generate_horde.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -10824,8 +14988,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 429,
-      "sha256": "5a10f10889834be9497b3be5140bf67a88735a6f94ce4003fa9f478240abdc76",
+      "size": 532,
+      "sha256": "96590728f6ee96ad5ade7d1bb5d464efe8eb9cdbf7b309fc150505e573e1abd9",
       "hash_mode": "bytes",
       "format": "png",
       "width": 36,
@@ -10843,7 +15007,7 @@
         "src/render/textures.rs:hound_frames"
       ],
       "generators": [
-        "scripts/generate_horde.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -10853,8 +15017,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 445,
-      "sha256": "6adc84e60e7e0b61fa3cd166c70d28def13006c7f355e74ab768753e084b660d",
+      "size": 556,
+      "sha256": "cfd40c9f6305198932fe31e620cc5a9cd33d4cceed444fdbd4e5c25e4015aa2a",
       "hash_mode": "bytes",
       "format": "png",
       "width": 36,
@@ -10872,7 +15036,7 @@
         "src/render/textures.rs:hound_frames"
       ],
       "generators": [
-        "scripts/generate_horde.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -10882,8 +15046,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 415,
-      "sha256": "0f35105a40e1e3cddc33576155ed7f262162c01827b951ffea77f576440b8f49",
+      "size": 522,
+      "sha256": "855a39a9bdc3c160bdc086aa3ffc0cf3fcb5947edc89ab550a7a528b894a7401",
       "hash_mode": "bytes",
       "format": "png",
       "width": 36,
@@ -10901,7 +15065,7 @@
         "src/render/textures.rs:hound_frames"
       ],
       "generators": [
-        "scripts/generate_horde.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -10938,8 +15102,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 671,
-      "sha256": "01f2ee6fc2d1884bc1dd2a74aad4632a4e063080ba7544f7f24fa5f53ed55b70",
+      "size": 622,
+      "sha256": "36e7f3a7a2477fd5478df93bc8f609bc6f703b36a32cf50c28435fd980bf3d0d",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -10957,7 +15121,7 @@
         "src/render/textures.rs:kamikaze"
       ],
       "generators": [
-        "scripts/generate_horde.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -10967,8 +15131,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 690,
-      "sha256": "a8e319f9aae92b595780a7e35fbeda6d8be0b6eda9f8ea44065fb299aee01e25",
+      "size": 651,
+      "sha256": "224e3ea4c3b6c10518daa6d3887260978134f2bcb1d6479822600e8a636810db",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -10986,7 +15150,7 @@
         "src/render/textures.rs:shadow_demon"
       ],
       "generators": [
-        "scripts/generate_horde.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -11015,10 +15179,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_skeleton_white.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/sprites/mob_skeleton_white.png",
@@ -11026,8 +15187,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 512,
-      "sha256": "e15412674c003a30280308f8b8dd460119ef4b3388c327125fd2d34a9e04b521",
+      "size": 668,
+      "sha256": "d4aca807db8b5f695bf6e8e293bf0a2f47910bd4a89b3e8ecd81553951cf54ed",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -11045,7 +15206,7 @@
         "src/render/textures.rs:skeleton"
       ],
       "generators": [
-        "scripts/generate_horde.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -11074,10 +15235,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_skeleton_white.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/sprites/mob_tier02_hound.png",
@@ -11104,10 +15262,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_hound_0.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/sprites/mob_tier03_cultist.png",
@@ -11134,10 +15289,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_cultist.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/sprites/mob_tier04_ice_golem.png",
@@ -11164,10 +15316,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_golem.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/sprites/mob_tier05_kamikaze.png",
@@ -11194,10 +15343,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_kamikaze.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/sprites/mob_tier06_shadow_demon.png",
@@ -11224,10 +15370,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_shadow_demon.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/sprites/mob_tier07_fire_elemental.png",
@@ -11254,10 +15397,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_fire_elemental.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/sprites/mob_tier08_bringer_death.png",
@@ -11284,10 +15424,7 @@
       "generators": [
         "scripts/generate_horde.py"
       ],
-      "origin": "generator-output",
-      "identical_runtime_paths": [
-        "assets/sprites/mob_bringer_death.png"
-      ]
+      "origin": "generator-output"
     },
     {
       "path": "assets/sprites/mob_tier09_dread_phalanx.png",
@@ -11295,8 +15432,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 709,
-      "sha256": "fb5c12c31d1630154ca7e6b152282cc2f1f055575f720a0b7ed7af97ee3ad183",
+      "size": 833,
+      "sha256": "f50f4d50de0271fde68aee510b1c0ab17a2dac5c8c7a5ebd36a3a245ba457ed0",
       "hash_mode": "bytes",
       "format": "png",
       "width": 36,
@@ -11314,7 +15451,7 @@
         "src/render/textures.rs:mob_tier09"
       ],
       "generators": [
-        "scripts/generate_legion.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -11324,8 +15461,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 852,
-      "sha256": "bf3e1f912b910c36c69431ac122dc094667e748890834ef4a5c31f321881282f",
+      "size": 895,
+      "sha256": "d807b0c261f4cdbe824d377f90582b26dad5660dcc65f31eff8f840b55646636",
       "hash_mode": "bytes",
       "format": "png",
       "width": 48,
@@ -11343,7 +15480,7 @@
         "src/render/textures.rs:mob_tier10"
       ],
       "generators": [
-        "scripts/generate_legion.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -11353,8 +15490,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 923,
-      "sha256": "eefac9600bbf12d81d522b8f14e9aa5491a2a6e8fd96321485fe2914e591ee6d",
+      "size": 1046,
+      "sha256": "b278056f97648fcae64bee7f9d5e18bf4f12dcefa47a9f2926065e754670bce0",
       "hash_mode": "bytes",
       "format": "png",
       "width": 36,
@@ -11372,7 +15509,7 @@
         "src/render/textures.rs:mob_tier11"
       ],
       "generators": [
-        "scripts/generate_legion.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -11382,8 +15519,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 1053,
-      "sha256": "3fa6395fe8eb9ba77104f0341c68bcd796635fd9ba179325cdfa05a114220a8f",
+      "size": 1263,
+      "sha256": "f33aa3b16e402d2c23e29dcc601f05170ba4cbe6decc97021323c1d15ef6880f",
       "hash_mode": "bytes",
       "format": "png",
       "width": 54,
@@ -11401,7 +15538,7 @@
         "src/render/textures.rs:mob_tier12"
       ],
       "generators": [
-        "scripts/generate_legion.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -11411,8 +15548,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 928,
-      "sha256": "b7a1a9b7cdc2226e8dcc529ada0551319fe715709693c483376681db143ebd90",
+      "size": 889,
+      "sha256": "f8cbfecbe6b4c479894b84b2ded8a6c45661c99b83798370622c66be2f905d72",
       "hash_mode": "bytes",
       "format": "png",
       "width": 36,
@@ -11430,7 +15567,7 @@
         "src/render/textures.rs:mob_tier13"
       ],
       "generators": [
-        "scripts/generate_legion.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -11440,8 +15577,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 936,
-      "sha256": "68be6a2fb631ac725c052c5e6d64896ade64943d892ffe848297b4a6b7d80d64",
+      "size": 891,
+      "sha256": "ca63b7a1a80ab27f118622d71f16286eb2bc1b4156d250cb7b0a6393b081099c",
       "hash_mode": "bytes",
       "format": "png",
       "width": 40,
@@ -11459,7 +15596,7 @@
         "src/render/textures.rs:mob_tier14"
       ],
       "generators": [
-        "scripts/generate_legion.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -11469,8 +15606,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 1155,
-      "sha256": "232e140e8608cefd7669bd8aeba7de5cdd7049ac93dbac614aabd3534da926a6",
+      "size": 1248,
+      "sha256": "b8b2e5f020e2e49563450c2edae6b1d7a94fc5dca5da8efbc49cd0e3a8e7d352",
       "hash_mode": "bytes",
       "format": "png",
       "width": 48,
@@ -11488,7 +15625,7 @@
         "src/render/textures.rs:mob_tier15"
       ],
       "generators": [
-        "scripts/generate_legion.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -11498,8 +15635,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 1919,
-      "sha256": "268ea15387f9e7690c7641494a3f93f4a28dcd3ed84f64cab10cce57c92bbcea",
+      "size": 2091,
+      "sha256": "f44a7f4f9276cb3db0efa6873bb87281f8676e0f488ba10c71d1357514600dfb",
       "hash_mode": "bytes",
       "format": "png",
       "width": 72,
@@ -11517,7 +15654,7 @@
         "src/render/textures.rs:mob_tier16"
       ],
       "generators": [
-        "scripts/generate_legion.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -11527,8 +15664,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 3863,
-      "sha256": "1fc31faa86d5d22d760053226d505882d85c25b7ca9e5bb490a716bb8dd6c41c",
+      "size": 4961,
+      "sha256": "355af600f062ec734a3c7dcc058c5d42962a61bccd9b4ace3b626eb553d64bfd",
       "hash_mode": "bytes",
       "format": "png",
       "width": 128,
@@ -11546,7 +15683,7 @@
         "src/render/textures.rs:hero_void_lord"
       ],
       "generators": [
-        "scripts/generate_titans.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -11583,8 +15720,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 4063,
-      "sha256": "2dbfd72900d05368054d4cd7302d6da58fd87f2d6e85d5d86fb57f323bdd0c96",
+      "size": 4609,
+      "sha256": "aaa31d55873dc9ca446ab9b0c99d17b06b0ed2fb5dce3fbfd12ca1d8db78e1c9",
       "hash_mode": "bytes",
       "format": "png",
       "width": 128,
@@ -11602,7 +15739,7 @@
         "src/render/textures.rs:hero_inferno_archdemon"
       ],
       "generators": [
-        "scripts/generate_titans.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -11630,6 +15767,38 @@
       "consumers": [],
       "generators": [
         "scripts/generate_titans.py"
+      ],
+      "origin": "generator-output"
+    },
+    {
+      "path": "assets/sprites/noir_lodges.png",
+      "scope": "runtime",
+      "required": true,
+      "present": true,
+      "ship": true,
+      "size": 29714,
+      "sha256": "aef0dc5b0a7311378a83c28c8e485e395b1b802472b3850354bb53081de58e05",
+      "hash_mode": "bytes",
+      "format": "png",
+      "width": 336,
+      "height": 540,
+      "bit_depth": 8,
+      "color_type": 6,
+      "filter": "nearest",
+      "frames": {
+        "group": "noir_lodges",
+        "count": 17,
+        "layout": "4x4 + shared aperture",
+        "size": [
+          84,
+          108
+        ]
+      },
+      "consumers": [
+        "src/render/textures.rs:lodges"
+      ],
+      "generators": [
+        "scripts/generate_lodges.cs"
       ],
       "origin": "generator-output"
     },
@@ -11689,8 +15858,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 320,
-      "sha256": "22049f2623bc5c1c093e9392946db3e1dcc3b2f66976f0fb59a52fb0e6992382",
+      "size": 325,
+      "sha256": "38b2ef2823d83507f314d04ef1e5db12e761c25d70d25473282a709d586be1be",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -11708,7 +15877,7 @@
         "src/render/textures.rs:proj_arrow"
       ],
       "generators": [
-        "scripts/generate_vfx_ui.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -11718,8 +15887,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 413,
-      "sha256": "d2d4c05057f0de1e72346b03fe500069cf04592a93f094d644bf1e8a5b52cd32",
+      "size": 476,
+      "sha256": "6bfeb993c66fedd22a7af528d772d0b049aa6e09bd96e5d341c749c9c0317aa3",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -11737,7 +15906,7 @@
         "src/render/textures.rs:proj_axe"
       ],
       "generators": [
-        "scripts/generate_vfx_ui.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -11747,8 +15916,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 308,
-      "sha256": "aa4de23c266bd9e0000d4399e1ac3cab73d606cca87b21b2ae184ecf9673f226",
+      "size": 324,
+      "sha256": "7355ad2bbb05f5baaf36b31e3c203a4fd9d15709e3accc27b271f93e42eb6954",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -11766,7 +15935,7 @@
         "src/render/textures.rs:proj_dagger"
       ],
       "generators": [
-        "scripts/generate_vfx_ui.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -11776,8 +15945,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 374,
-      "sha256": "4b463246f48ee6ee0975d9d9f10ee47e20ce320459627cd965a3580937ed1a41",
+      "size": 442,
+      "sha256": "e4d346632f113d4ff8c5df86764c1c9c32e338783f91d4d50a44b5ac96af8609",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -11795,7 +15964,7 @@
         "src/render/textures.rs:proj_fire"
       ],
       "generators": [
-        "scripts/generate_vfx_ui.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -11805,8 +15974,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 464,
-      "sha256": "4a3906119200f928cfb811d3a15bc76ae1cb0f5841cc505bc127835a3bd56bb7",
+      "size": 513,
+      "sha256": "965b4020fe985bd821bec3541b3045e7e3647d07fee73eff327910257101baea",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -11824,7 +15993,7 @@
         "src/render/textures.rs:proj_holy"
       ],
       "generators": [
-        "scripts/generate_vfx_ui.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -11834,8 +16003,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 497,
-      "sha256": "9689dc0b1b2b2841af6933a059048e62fb7f508de6b476e374a62176797b52ed",
+      "size": 289,
+      "sha256": "669c49504c6f315778f3234933310ab199d82be099b5a6a6af7e6dbcf86c1228",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -11853,7 +16022,7 @@
         "src/render/textures.rs:proj_ice"
       ],
       "generators": [
-        "scripts/generate_vfx_ui.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -11863,8 +16032,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 313,
-      "sha256": "096c7967b6963cc1ccab650cdd04eb96bf9a8e1e7809fda953e779afc4802b28",
+      "size": 388,
+      "sha256": "1c28579b58aeab8e575bb2fca9c94e1649a9251c379968760c5c1c372481ab18",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -11882,7 +16051,7 @@
         "src/render/textures.rs:proj_lightning"
       ],
       "generators": [
-        "scripts/generate_vfx_ui.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -11892,8 +16061,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 317,
-      "sha256": "34550129453139c6c04d4f501db2ca504af4682392cba6051fc771c07b42daee",
+      "size": 513,
+      "sha256": "981cc03d4c1f0eaabe4e105336619032c573170f02ccce585fdc8bc872f1595c",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -11911,7 +16080,7 @@
         "src/render/textures.rs:proj_magic"
       ],
       "generators": [
-        "scripts/generate_vfx_ui.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -11921,8 +16090,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 428,
-      "sha256": "78cb5c95e2ffe321a44e46fe0839938b2546256679159bdfa78519ea3048b016",
+      "size": 515,
+      "sha256": "23707e2d023f33feeca5820de5a1f56510aa9f1c7c74ce5dfc504cc91c36af70",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -11940,7 +16109,7 @@
         "src/render/textures.rs:proj_poison"
       ],
       "generators": [
-        "scripts/generate_vfx_ui.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -11950,8 +16119,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 428,
-      "sha256": "b2bbd5c5d9d2b6e6abeb9828a7606b835520e0a5c23997132749375a990320b8",
+      "size": 480,
+      "sha256": "f97807ce7028d0744bafdcf98133dc5349de337d6337c2abdb0f8bdc590973cc",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -11969,7 +16138,7 @@
         "src/render/textures.rs:proj_scythe"
       ],
       "generators": [
-        "scripts/generate_vfx_ui.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -11979,8 +16148,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 459,
-      "sha256": "ae108c2447307e0f5f4489d018b1f246d2f3fead204c86d9c18802962c36d368",
+      "size": 408,
+      "sha256": "99996fb8d947ee937b3521bd9672e6b058eb5b7d94213d5f4dd88b2ebffb373f",
       "hash_mode": "bytes",
       "format": "png",
       "width": 32,
@@ -11998,7 +16167,7 @@
         "src/render/textures.rs:proj_wind"
       ],
       "generators": [
-        "scripts/generate_vfx_ui.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -12008,8 +16177,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 910,
-      "sha256": "6b8d43e5a9d2fd5d5c5073620b4d6bddf7763374e203ff04d2a685819cacd5d5",
+      "size": 926,
+      "sha256": "7a6a6c331224764ea222957090583df3652bb6f18d9631bf47ba0b6739236864",
       "hash_mode": "bytes",
       "format": "png",
       "width": 64,
@@ -12027,7 +16196,7 @@
         "src/render/textures.rs:soul_ethereal"
       ],
       "generators": [
-        "scripts/generate_structures.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -12037,8 +16206,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 418,
-      "sha256": "4109aeb08d8933d335c3383aeb1ec93920262b3998079ba8e15a9277af20f3d6",
+      "size": 420,
+      "sha256": "3818611f0b4aec637115220550d8f7f768d6455840225b2e06f199647326b93e",
       "hash_mode": "bytes",
       "format": "png",
       "width": 24,
@@ -12056,7 +16225,7 @@
         "src/render/textures.rs:soul_ethereal_sm"
       ],
       "generators": [
-        "scripts/generate_structures.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -12066,8 +16235,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 1785,
-      "sha256": "755fd2b85ca467052b104a1a9d61c2aa903f17cb7bb76b05e008b8e2c9a5a753",
+      "size": 1782,
+      "sha256": "9196b9af66375b7ca05f39848e0787964f7594b1b765a514ca78e14fe56e07c2",
       "hash_mode": "bytes",
       "format": "png",
       "width": 84,
@@ -12085,7 +16254,7 @@
         "src/render/textures.rs:altar"
       ],
       "generators": [
-        "scripts/generate_structures.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -12095,15 +16264,15 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 1496,
-      "sha256": "3c9369cbc0e907e2a8ac589561d69160f9413263785e5b701057e1453ee4a505",
+      "size": 6214,
+      "sha256": "c1181a246731a4e655485dbf6a35026b2f5310475487937d01256121278e4bf5",
       "hash_mode": "bytes",
       "format": "png",
-      "width": 128,
-      "height": 128,
+      "width": 256,
+      "height": 256,
       "bit_depth": 8,
       "color_type": 6,
-      "filter": "linear",
+      "filter": "nearest",
       "frames": {
         "group": "structure_obelisk",
         "index": 0,
@@ -12114,7 +16283,7 @@
         "src/render/textures.rs:obelisk_dormant"
       ],
       "generators": [
-        "scripts/generate_structures.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -12124,15 +16293,15 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 3876,
-      "sha256": "f73dfbaac8282f881c11c4f1a1920daa097ed050b97a4b9b372bca64118c2cba",
+      "size": 6316,
+      "sha256": "09935f4bd9f61e06bcd4d740d1eb0d026e266cf58f7881836a47b148cd9584d7",
       "hash_mode": "bytes",
       "format": "png",
-      "width": 128,
-      "height": 128,
+      "width": 256,
+      "height": 256,
       "bit_depth": 8,
       "color_type": 6,
-      "filter": "linear",
+      "filter": "nearest",
       "frames": {
         "group": "structure_obelisk_active",
         "index": 0,
@@ -12143,7 +16312,7 @@
         "src/render/textures.rs:obelisk_active"
       ],
       "generators": [
-        "scripts/generate_structures.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -12153,8 +16322,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 758,
-      "sha256": "069631695fb440187699169ffb44e6dcba650311d9fb5b22f49518937d35cbca",
+      "size": 865,
+      "sha256": "8149cb9567aeb7be97c4d7754a4d8da5cf7d349bf696dbf6ad9de070bd114bd0",
       "hash_mode": "bytes",
       "format": "png",
       "width": 50,
@@ -12172,7 +16341,7 @@
         "src/render/textures.rs:wall"
       ],
       "generators": [
-        "scripts/generate_structures.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -12337,7 +16506,7 @@
         "scripts/generate_tiles.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/tiles/wall_brick.png"
       ]
     },
@@ -12367,7 +16536,7 @@
         "scripts/generate_structures.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/crystal_soul.png"
       ]
     },
@@ -12397,7 +16566,7 @@
         "scripts/generate_structures.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/item_chest.png"
       ]
     },
@@ -12427,7 +16596,7 @@
         "scripts/generate_structures.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/soul_ethereal.png"
       ]
     },
@@ -12457,7 +16626,7 @@
         "scripts/generate_structures.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/soul_ethereal_sm.png"
       ]
     },
@@ -12487,7 +16656,7 @@
         "scripts/generate_structures.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/structure_altar.png"
       ]
     },
@@ -12517,7 +16686,7 @@
         "scripts/generate_structures.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/structure_obelisk.png"
       ]
     },
@@ -12547,7 +16716,7 @@
         "scripts/generate_structures.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/structure_obelisk_active.png"
       ]
     },
@@ -12577,7 +16746,7 @@
         "scripts/generate_structures.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/structure_wall.png"
       ]
     },
@@ -12614,8 +16783,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 1843,
-      "sha256": "82ecda8f22317962587af854096fb62d881f8fdfe5f5c74c62d560deb6b576ab",
+      "size": 756,
+      "sha256": "cf11693fce04fe1861bfb72c65eed6e115a937ce68a54b8b48ebc7b44e4463e0",
       "hash_mode": "bytes",
       "format": "png",
       "width": 64,
@@ -12633,7 +16802,7 @@
         "src/render/textures.rs:floor_dungeon_blood"
       ],
       "generators": [
-        "scripts/generate_tiles.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -12643,8 +16812,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 1954,
-      "sha256": "4c7a20f9efda590b49f8c2406f0db37cfb884c70404ea10e5c8a4db77d025f24",
+      "size": 732,
+      "sha256": "fb5a6a2695ffd534d7dfc4d17871eec21d51a9bf53e7df0387e8c77ea838edaa",
       "hash_mode": "bytes",
       "format": "png",
       "width": 64,
@@ -12662,7 +16831,7 @@
         "src/render/textures.rs:floor_dungeon_cracked"
       ],
       "generators": [
-        "scripts/generate_tiles.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -12672,8 +16841,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 1590,
-      "sha256": "2cec04ccc1b3eacc10884ed741a62db5cd5d260b94a97762b4f76b60e1a9c386",
+      "size": 805,
+      "sha256": "8ca3ad8d53aa2f16aac3ac03236949b58672a99dc4c2d15a98e1e99a0b210bf0",
       "hash_mode": "bytes",
       "format": "png",
       "width": 64,
@@ -12691,7 +16860,7 @@
         "src/render/textures.rs:floor_dungeon_plain"
       ],
       "generators": [
-        "scripts/generate_tiles.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -12701,8 +16870,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 2760,
-      "sha256": "87d1a2d0a5c61a644056a031cd3d6a0b8e2983398a898d85f2c3bd668ba34f00",
+      "size": 737,
+      "sha256": "b324ce0c6244d030308ed4b54aa34a4eb5d730f11d68ad1ecd8c2d741aced1ce",
       "hash_mode": "bytes",
       "format": "png",
       "width": 64,
@@ -12720,7 +16889,7 @@
         "src/render/textures.rs:floor_dungeon_runic"
       ],
       "generators": [
-        "scripts/generate_tiles.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -12730,8 +16899,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 1269,
-      "sha256": "e0d2c33994353d1eb2ddf74c85013767cb1261925fce39365fb5733ccfe39ba1",
+      "size": 797,
+      "sha256": "c503a9e8599b58a97b9fdaa4aa0b4abc3609c7b8a50d2357cde184953134fc2c",
       "hash_mode": "bytes",
       "format": "png",
       "width": 64,
@@ -12749,7 +16918,7 @@
         "src/render/textures.rs:floor_stone"
       ],
       "generators": [
-        "scripts/generate_tiles.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -12862,6 +17031,38 @@
       "origin": "generator-output"
     },
     {
+      "path": "assets/tiles/noir_walnut.png",
+      "scope": "runtime",
+      "required": true,
+      "present": true,
+      "ship": true,
+      "size": 4881,
+      "sha256": "de0518269143551bf50625514713e8b8090e0945edb16cb545b76221ed3a2179",
+      "hash_mode": "bytes",
+      "format": "png",
+      "width": 1676,
+      "height": 198,
+      "bit_depth": 8,
+      "color_type": 6,
+      "filter": "nearest",
+      "frames": {
+        "group": "noir_walnut",
+        "count": 24,
+        "layout": "4x6",
+        "size": [
+          419,
+          33
+        ]
+      },
+      "consumers": [
+        "src/render/textures.rs:walnut"
+      ],
+      "generators": [
+        "scripts/generate_lodges.cs"
+      ],
+      "origin": "generator-output"
+    },
+    {
       "path": "assets/tiles/wall_banner.png",
       "scope": "source",
       "required": false,
@@ -12894,8 +17095,8 @@
       "required": true,
       "present": true,
       "ship": true,
-      "size": 1023,
-      "sha256": "6d66aaa01baf055df696754434eb212c79570636f7feb12e5996e1dbd2c48279",
+      "size": 305,
+      "sha256": "8fa64a25de4108cb3a7f3b644d4008f29d9583423d7c63fd9b148682fe845c1f",
       "hash_mode": "bytes",
       "format": "png",
       "width": 64,
@@ -12913,7 +17114,7 @@
         "src/render/textures.rs:wall_brick"
       ],
       "generators": [
-        "scripts/generate_tiles.py"
+        "scripts/generate_eclipse.py"
       ],
       "origin": "generator-output"
     },
@@ -12943,7 +17144,7 @@
         "scripts/generate_titans.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_tier17_void_lord.png"
       ]
     },
@@ -13000,7 +17201,7 @@
         "scripts/generate_titans.py"
       ],
       "origin": "generator-output",
-      "identical_runtime_paths": [
+      "same_name_runtime_paths": [
         "assets/sprites/mob_tier18_inferno_archdemon.png"
       ]
     },

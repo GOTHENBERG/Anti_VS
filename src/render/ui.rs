@@ -9,6 +9,28 @@ use crate::render::font::GameFonts;
 use crate::render::textures::GameTextures;
 
 mod boss;
+mod feedback;
+mod vitals;
+pub(crate) use feedback::draw_floaters;
+
+pub(crate) fn reset_health(boss: &mut BossHudCache, director: &mut DirectorHudCache) {
+    boss.vitals = vitals::Vitals::default();
+    director.vitals = vitals::Vitals::default();
+}
+fn count_live_structures(
+    structures: &crate::ecs::structures::StructureTable,
+    matches_kind: impl Fn(u8) -> bool,
+) -> usize {
+    structures.structure_type.iter().zip(structures.health.iter())
+        .filter(|(kind, hp)| matches_kind(**kind) && hp.is_alive())
+        .count()
+}
+
+fn first_active_obelisk_slot(structures: &crate::ecs::structures::StructureTable) -> Option<usize> {
+    structures.structure_type.iter().zip(structures.is_active.iter())
+        .position(|(&kind, &active)| kind == crate::content::structures::STRUCTURE_OBELISK && active)
+}
+
 mod data;
 mod director;
 mod minimap;
@@ -39,7 +61,7 @@ impl HudViewport {
     }
 
     fn mouse(self) -> (f32, f32) {
-        let (x, y) = mouse_position();
+        let (x, y) = crate::camera_input::hud_mouse();
         (x / self.scale, y / self.scale)
     }
 
@@ -79,6 +101,7 @@ pub(crate) fn render_director_ui(
     show_minimap: bool,
     cache: &mut DirectorHudCache,
 ) -> UiInteraction {
+    draw_floaters(frame, fonts, cam_pos, cam_zoom, false);
     let viewport = HudViewport::director(vec2(screen_width(), screen_height()));
     with_hud_scale(viewport.scale, || director::draw_director_hud(
         frame, clock, fonts, cam_pos, cam_zoom, textures, is_muted, current_track,
@@ -102,7 +125,6 @@ pub struct UiInteraction {
     pub set_mob_page: Option<u8>,
     pub altar_tier: Option<u8>,
     pub is_mouse_over_ui: bool,
-    pub map_click_world_pos: Option<Vec2>,
     pub start_altar_placement: bool,
     pub start_wall_placement: bool,
     pub chosen_perk: Option<crate::ecs::components::inventory::PerkChoice>,
@@ -171,3 +193,15 @@ pub fn render_ui(
 fn contains_rect(rect: Rect, x: f32, y: f32) -> bool {
     x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h
 }
+
+/// Actual screen-space footprint, including the compact HUD's sidebar offset.
+pub(crate) fn director_minimap_rect(size: Vec2) -> Rect {
+    let viewport = HudViewport::director(size);
+    let rect = minimap::director_rect(viewport);
+    Rect::new(rect.x * viewport.scale, rect.y * viewport.scale,
+              rect.w * viewport.scale, rect.h * viewport.scale)
+}
+
+#[cfg(test)]
+#[path = "ui/structures_contract.rs"]
+mod structures_contract;

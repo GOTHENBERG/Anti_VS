@@ -2,3 +2,13 @@ pub mod components;
 pub mod systems;
 pub mod world;
 pub mod mobs;
+pub mod table;
+pub mod projectiles;
+pub mod gems;
+pub mod structures;
+pub mod acid_pools;
+pub mod black_holes;
+pub mod bosses;
+pub mod directors;
+#[cfg(feature = "state-observer")]
+pub(crate) mod observer;

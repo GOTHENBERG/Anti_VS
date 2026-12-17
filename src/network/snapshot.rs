@@ -12,7 +12,8 @@ use crate::ecs::world::{
     BossPlayerState, MAX_BOSSES, PlayerId,
     MatchView, ReplicationFrame, World, valid_boss_id,
 };
-use crate::ecs::systems::combat::projectile_boss_contact_time;
+use crate::ecs::components::combat::Faction;
+use crate::ecs::systems::combat::director_projectile_boss_contact_time;
 use super::SNAPSHOT_INTERVAL;
 
 const PROJECTILE_RETENTION_MARGIN: f32 = 16.0;
@@ -44,9 +45,9 @@ fn retain_top_scores(scores: &mut Vec<ScoredIndex>, count: usize) {
 
 /// Scores each entity once and selects Top-K without sorting the full collection.
 fn select_nearest_indices<T>(
-    items: &[T],
+    items: impl ExactSizeIterator<Item = T>,
     count: usize,
-    score: impl Fn(&T) -> f32,
+    score: impl Fn(T) -> f32,
     scores: &mut Vec<ScoredIndex>,
 ) {
     scores.clear();
@@ -58,7 +59,7 @@ fn select_nearest_indices<T>(
         return;
     }
 
-    scores.extend(items.iter().enumerate().map(|(idx, item)| (score(item), idx)));
+    scores.extend(items.enumerate().map(|(idx, item)| (score(item), idx)));
     retain_top_scores(scores, count);
 }
 
@@ -159,11 +160,11 @@ fn nearest_mob_indices(
         }
     }
 
-    select_nearest_indices(world.mobs.positions(), count, |&pos| min_dist_sq_to_focus(pos, focus), scores);
+    select_nearest_indices(world.mobs.positions().iter(), count, |&pos| min_dist_sq_to_focus(pos, focus), scores);
 }
 
 impl BossSnapshot {
-    fn from_player(player: &BossPlayerState) -> Self {
+    fn from_player(player: crate::ecs::bosses::BossRef<'_>) -> Self {
         Self {
             id: player.id,
             pos: player.boss_pos.into(),
@@ -171,9 +172,9 @@ impl BossSnapshot {
             facing: player.boss_facing.into(),
             name: player.boss_name.clone(),
             skin: player.boss_skin,
-            health: (&player.boss_health).into(),
-            resistances: (&player.boss_resistances).into(),
-            inventory: (&player.boss_inventory).into(),
+            health: (&*player.boss_health).into(),
+            resistances: (&*player.boss_resistances).into(),
+            inventory: (&*player.boss_inventory).into(),
             invulnerable_timer: player.boss_invulnerable_timer,
             poison_timer: player.boss_poison_timer,
             poison_dps: player.boss_poison_dps,
@@ -298,7 +299,7 @@ impl SnapshotBuilder {
                 count += 1;
             }
             if count == 0 {
-                focus[0] = world.bosses[0].boss_pos;
+                focus[0] = world.bosses.boss_pos[0];
                 count = 1;
             }
             count
@@ -318,14 +319,26 @@ impl SnapshotBuilder {
             }
         }));
 
-        select_nearest_indices(world.projectiles, projectile_cap, |p| {
-            let horizon = SNAPSHOT_INTERVAL.as_secs_f32();
+        let projectiles = world.projectiles;
+        let horizon = SNAPSHOT_INTERVAL.as_secs_f32();
+        // Read only ranking columns here. Full rows are needed for the selected DTOs below.
+        select_nearest_indices(0..projectiles.len(), projectile_cap, |index| {
+            let position = projectiles.pos[index];
             // Imminent body contacts always beat ordinary distance and retention.
-            if let Some(contact_time) = projectile_boss_contact_time(p, focus, horizon) {
+            if projectiles.faction[index] == Faction::Director
+                && let Some(contact_time) = director_projectile_boss_contact_time(
+                    position,
+                    projectiles.vel[index],
+                    projectiles.lifetime[index],
+                    projectiles.radius[index],
+                    focus,
+                    horizon,
+                )
+            {
                 return contact_time - horizon - 1.0;
             }
-            let distance = min_dist_sq_to_focus(p.pos, focus);
-            if previously_sent.is_some_and(|ids| ids.contains(&(p.id as u64))) {
+            let distance = min_dist_sq_to_focus(position, focus);
+            if previously_sent.is_some_and(|ids| ids.contains(&(projectiles.id[index] as u64))) {
                 (distance.sqrt() - PROJECTILE_RETENTION_MARGIN).max(0.0).powi(2)
             } else {
                 distance
@@ -333,7 +346,7 @@ impl SnapshotBuilder {
         }, &mut self.scores);
         snapshot.projectiles.clear();
         snapshot.projectiles.extend(self.scores.iter().map(|&(_, index)| {
-            let projectile = &world.projectiles[index];
+            let projectile = world.projectiles.row(index);
             ProjectileSnapshot {
                 id: projectile.id as u64, pos: projectile.pos.into(), vel: projectile.vel.into(),
                 damage: projectile.damage, damage_type: projectile.damage_type.into(),
@@ -343,10 +356,11 @@ impl SnapshotBuilder {
         }));
 
         // Keep special XP magnets in range when the ordinary gem budget drops.
-        select_nearest_indices(world.gems, gem_cap, |gem| {
+        let gems = world.gems;
+        select_nearest_indices(gems.pos.iter().zip(gems.is_magnet.iter()), gem_cap, |(&position, &is_magnet)| {
             const LOCAL_MAGNET_DISTANCE_SQ: f32 = 700.0 * 700.0;
-            let distance = min_dist_sq_to_focus(gem.pos, focus);
-            if gem.is_magnet && distance <= LOCAL_MAGNET_DISTANCE_SQ {
+            let distance = min_dist_sq_to_focus(position, focus);
+            if is_magnet && distance <= LOCAL_MAGNET_DISTANCE_SQ {
                 distance - LOCAL_MAGNET_DISTANCE_SQ
             } else {
                 distance
@@ -354,16 +368,16 @@ impl SnapshotBuilder {
         }, &mut self.scores);
         snapshot.gems.clear();
         snapshot.gems.extend(self.scores.iter().map(|&(_, index)| {
-            let gem = &world.gems[index];
+            let gem = world.gems.row(index);
             GemSnapshot {
                 id: gem.id as u64, pos: gem.pos.into(), xp_value: gem.xp_value, is_magnet: gem.is_magnet,
             }
         }));
 
-        select_nearest_indices(world.acid_pools, acid_cap, |pool| min_dist_sq_to_focus(pool.pos, focus), &mut self.scores);
+        select_nearest_indices(world.acid_pools.pos.iter(), acid_cap, |&position| min_dist_sq_to_focus(position, focus), &mut self.scores);
         snapshot.acid_pools.clear();
         snapshot.acid_pools.extend(self.scores.iter().map(|&(_, index)| {
-            let pool = &world.acid_pools[index];
+            let pool = world.acid_pools.row(index);
             AcidSnapshot {
                 pos: pool.pos.into(), radius: pool.radius, lifetime: pool.lifetime,
                 dps: pool.dps, corrosive: pool.corrosive, is_director_source: pool.is_director_source,
@@ -374,8 +388,8 @@ impl SnapshotBuilder {
         snapshot.bosses.extend(world.bosses.iter().map(BossSnapshot::from_player));
         snapshot.structures.clear();
         snapshot.structures.extend(world.structures.iter().map(|structure| StructureSnapshot {
-            id: structure.id as u64, pos: structure.pos.into(), health: (&structure.health).into(),
-            resistances: (&structure.resistances).into(), faction: structure.faction.into(),
+            id: structure.id as u64, pos: structure.pos.into(), health: structure.health.into(),
+            resistances: structure.resistances.into(), faction: structure.faction.into(),
             radius: structure.radius, structure_type: structure.structure_type,
             pulse_timer: structure.pulse_timer, spawn_timer: structure.spawn_timer,
             lifetime: structure.lifetime, max_lifetime: structure.max_lifetime,
@@ -583,7 +597,7 @@ mod tests {
         let primary = Vec2::new(6000.0, 6000.0);
         let ally = Vec2::new(15000.0, 11000.0);
         let mut world = spatial_test_world(2500, &[primary, ally], true);
-        world.bosses[0].boss_pos = primary;
+        world.bosses.boss_pos[0] = primary;
         assert!(world.add_coop_boss(2, ally, "ally", 1));
         world.replace_replicated_arcs([(Vec2::X, Vec2::Y, 0.2)]);
 
@@ -711,10 +725,10 @@ mod tests {
                     let scores = &mut scores[variant];
                     let start = Instant::now();
                     match variant {
-                        0 => select_nearest_indices(world.mobs.visible().positions(), k, |&pos| min_dist_sq_to_focus(pos, focus), scores),
+                        0 => select_nearest_indices(world.mobs.visible().positions().iter(), k, |&pos| min_dist_sq_to_focus(pos, focus), scores),
                         1 => {
                             if !fill_ring_mob_scores(frame.state(), k, focus, scores) {
-                                select_nearest_indices(world.mobs.visible().positions(), k, |&pos| min_dist_sq_to_focus(pos, focus), scores);
+                                select_nearest_indices(world.mobs.visible().positions().iter(), k, |&pos| min_dist_sq_to_focus(pos, focus), scores);
                             }
                         }
                         2 => fill_best_bound_scores(frame.state(), k, focus, scores, &mut heap),
