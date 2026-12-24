@@ -180,7 +180,7 @@ pub(crate) fn draw_floaters(
             if duplicate_tag(text, &frame.effects.floating_texts[index + 1..]) {
                 continue;
             }
-            let focus = project(frame.state.bosses.boss_pos[0]);
+            let focus = project(frame.boss_draw_pos(0));
             anchor = small_notice(base, half, pose.size, focus, zoom, top);
             for boss in frame.state.bosses.others() {
                 anchor = above_or_beside(
@@ -195,7 +195,7 @@ pub(crate) fn draw_floaters(
             }
         } else {
             for slot in 0..frame.state.bosses.len() {
-                let boss = project(frame.state.bosses.boss_pos[slot]);
+                let boss = project(frame.boss_draw_pos(slot));
                 if typed {
                     anchor = above_or_beside(anchor, half, 28., boss, zoom, top, side);
                 } else if (base.x - boss.x).abs() <= half + 17. * zoom
@@ -214,7 +214,7 @@ pub(crate) fn draw_floaters(
             }
             // Stay outside the face even if the arc started below another player.
             for slot in 0..frame.state.bosses.len() {
-                let boss = project(frame.state.bosses.boss_pos[slot]);
+                let boss = project(frame.boss_draw_pos(slot));
                 pos = avoid_crossing(pos, anchor, boss, half, pose.size, zoom, side);
             }
         }

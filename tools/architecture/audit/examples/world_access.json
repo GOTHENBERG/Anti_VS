@@ -1,0 +1,90 @@
+{
+  "declarations": [
+    {
+      "cap": {
+        "length": 42,
+        "line": 457,
+        "offset": 15871,
+        "path": "src/ecs/world.rs",
+        "sha256": "5b35f4c1c642e6dd887f4899ebadc2504d6bfbdd00ce975a040ea83a72c112cc",
+        "size": 29467
+      },
+      "field": "total_damage_dealt_to_boss",
+      "type": "f32"
+    }
+  ],
+  "functions": [
+    {
+      "cap": {
+        "length": 1546,
+        "line": 439,
+        "offset": 18557,
+        "path": "src/ecs/systems/coop.rs",
+        "sha256": "9221c30f2078e1e0864dc042a6781bba960501a4018d9b73408e3cf41076498e",
+        "size": 59384
+      },
+      "function": "update_coop_boss_environment",
+      "links": [
+        {
+          "cfg": "stock_and_diagnostic",
+          "field": "total_damage_dealt_to_boss",
+          "lines": [
+            447,
+            459
+          ],
+          "mode": "rmw:+=",
+          "owner": "kernel.world.identity-and-contributors",
+          "phase": "P1.move.env",
+          "read": "total@after_move",
+          "references": [],
+          "write": "total@after_move"
+        },
+        {
+          "cfg": "ordinary authority shared sim crate, no external/codec branch",
+          "field": "total_damage_dealt_to_boss",
+          "lines": [
+            447,
+            459
+          ],
+          "mode": "rmw:+=",
+          "owner": "kernel.world.identity-and-contributors",
+          "phase": "P7.movement.coop_hazards",
+          "read": "authority.boss.damage_total",
+          "references": [],
+          "write": "authority.boss.damage_total"
+        }
+      ],
+      "prefix": false
+    },
+    {
+      "cap": {
+        "length": 530,
+        "line": 411,
+        "offset": 15410,
+        "path": "src/ecs/systems/combat.rs",
+        "sha256": "90653d3d021742220e238b428b91bf1db03f60c960e142cb68028b80cad8612b",
+        "size": 111408
+      },
+      "function": "update_combat_with_presentation",
+      "links": [
+        {
+          "cfg": "living_combat",
+          "field": "directors",
+          "lines": [
+            420
+          ],
+          "mode": "receiver:first",
+          "owner": "kernel.director",
+          "phase": "P1.combat.init",
+          "read": "dp@now",
+          "references": [
+            "src/ecs/directors.rs:22",
+            "src/ecs/table.rs:180"
+          ],
+          "write": ""
+        }
+      ],
+      "prefix": true
+    }
+  ]
+}

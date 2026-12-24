@@ -1,0 +1,393 @@
+# S01.3: explicit additive changes to the S01.2 authority registry.
+# Keep the base TOMLs and first-pass world-masks.tsv intact for comparison.
+# Nothing in this file grants permission to reorder callers or run them concurrently.
+schema = "anti-vs-world-effects/1"
+systems_sha256 = "c1e12f559a218ebec047ff1a3b536c35cb6447d4b003ed1a66383b72c0a30068"
+data_sha256 = "accbbee3f2883786d13977be7c514ea2b1043a36b0bcab04356a7f57dfc1a16b"
+
+# Reviewed declarations and control flow. Normalized UTF-8/LF to allow cross-OS CI.
+# A change requires review, even if rustc still reports the same number of places.
+[sources]
+# Row alias implementation and packed table declarations used by world-phase-now.tsv.
+"src/ecs/table.rs" = "8e3735f81f1be6f5b5ed34fdcf1c1fbd0fcf8ca087f43741c879e0755aa6ec2c"
+"src/ecs/black_holes.rs" = "03192f80947d33f0ec3b76b30f99798ad355b23e1bf5ee3fcc61bdf021805717"
+"src/ecs/structures.rs" = "bfb3e3a27a14afeebf6bf7a104ab7bed8ec980c4aba2de84e230ea8829fde985"
+"src/play_scene.rs" = "6b726648765eeb91ae74604b7942f10cf94e3a0822ec2baf476e80d5df34730d"
+"src/content/structures.rs" = "c143623e7f9adb4b98d36e588478326959646f891f696a1c39195cd26efe3214"
+"src/ecs/systems/coop.rs" = "f0aa43b4005eeb19030df6f39bef357c20719099f4164b893f75ad5503e3d7d7"
+"src/ecs/systems/tick.rs" = "3990af3b2151fa1078c8a872669ceb4087e86a06420b975e256ec6aa0dfd2618"
+"src/ecs/systems/skills.rs" = "b2f4ecac7c042248c8e134be161873a5b80d941fdf3ad9c208c020764af9ca9b"
+"src/ecs/systems/meditation.rs" = "f42a2154e0b6283c53601001b29527a85b2890f9161829cbdd2b14e782434c09"
+"src/ecs/systems/boss_ai.rs" = "7f66fee29627e8f25b08be6374e5c99bf10c09170412a46d3dc85061d272847c"
+"src/ecs/systems/movement.rs" = "81e3dbe7fdfb69b4b812decb615ef38bd57dfd0e5974f934ee2357a636469a38"
+"src/ecs/systems/combat.rs" = "549515559c51a57720fb3bb27af710e4d66c032fc93c310a867a02dd91bbd6cb"
+"src/ecs/world.rs" = "d0678c2b5a3fe78242ca66da0a0f47a855a00d19b3a8da92cf072d9fb59591d8"
+"src/ecs/bosses.rs" = "00acad76e868d78606bb9419a180945b7890fc07596ce8e05974f502d650cf30"
+"src/ecs/directors.rs" = "3ab1ab16eb6d8e7fa2b4bba685758284681e0bce2d7af8c3b035514674f02e61"
+"src/ecs/mobs.rs" = "33a05c6d1e6075386c85b3e311e3a5f81cb279a4c2e664b02b537c27aa3381dd"
+"src/ecs/components/inventory.rs" = "3a666c98b28e886166577c01fa2c443f4a80ac6fc182504f4abb812b6d68ef9e"
+"src/content/mobs.rs" = "bb3e21ba529116d35393e4de394e895e8e300cb8275f42e4dd81e433a4b8502e"
+"src/authority.rs" = "f2ae64a05a7f82ae93cad349771b8e199be0b73d2c28e190d3be972daa026f83"
+"src/ai/simulation.rs" = "46cb0191d27acf46ed3657100d110eaee484c220741ee4e90c32351100167c8f"
+
+# New narrow resources. Each name identifies one physical field, never the
+# encompassing mutable World. Array elements share their physical column.
+[columns]
+"mobs.is_undead" = ["undead", "bool", "kernel.mobs", "src/ecs/mobs.rs:50"]
+"mobs.damage" = ["attack_damage", "f32", "kernel.mobs", "src/ecs/mobs.rs:203"]
+"mobs.knockback_immune" = ["immune", "bool", "kernel.mobs", "src/ecs/mobs.rs:204"]
+"mobs.hero_enrage_timer" = ["rage", "f32", "kernel.mobs", "src/ecs/mobs.rs:53"]
+"mobs.hero_skill_timers" = ["hero_timers", "[f32;4]", "kernel.mobs", "src/ecs/mobs.rs:207"]
+"mobs.attack_count" = ["attacks", "u32", "kernel.mobs", "src/ecs/mobs.rs:208"]
+"mobs.has_duplicated" = ["duplicated", "bool", "kernel.mobs", "src/ecs/mobs.rs:209"]
+"directors.hero_cooldown" = ["director_hero", "f32", "kernel.director", "src/ecs/directors.rs:23"]
+"bosses.boss_mushroom_still_time" = ["mushroom", "f32", "kernel.boss.roster", "src/ecs/bosses.rs:26"]
+"boss_altars_destroyed_total" = ["altar_total", "usize", "kernel.world.scope", "src/ecs/world.rs:458"]
+"boss_obelisks_deactivated_total" = ["obelisk_total", "usize", "kernel.world.scope", "src/ecs/world.rs:459"]
+"obelisk_cycle_timer" = ["obelisk_cycle", "f32", "kernel.world.scope", "src/ecs/world.rs:461"]
+"is_headless" = ["headless", "bool", "kernel.world.scope", "src/ecs/world.rs:463"]
+
+# Only missing dataset-system edges. Compare reverse additions to the owners
+# derived from the typed places below; duplicated edges to the base are errors.
+[join]
+"kernel.skills.scratch" = ["P1.skills.heroes", "P1.skills.ranged", "P1.skills.structures", "P7.skills.holes", "P7.skills.ranged", "P7.skills.structure_spawn"]
+"kernel.world.scope" = ["P1.combat.structure_deaths", "P1.move.mob", "P1.skills.structures"]
+"kernel.director" = ["P1.skills.heroes"]
+"kernel.structures" = ["P1.move.projectile", "P1.skills.personal"]
+"kernel.crowd-grid" = ["P1.skills.personal"]
+"kernel.boss.roster" = ["P7.command.entryperk", "P7.skills.link"]
+"kernel.world.identity-and-contributors" = ["P7.skills.holes"]
+
+# 'at' selects a compiler-resolved World call, 'within' a typed site in
+# the phase's own body. Both are anchored in systems.toml. Reads/writes below
+# are deltas, not wholesale replacements. The report keeps existing directions.
+[phase."P1.dec.ai"]
+at = "src/ecs/systems/tick.rs:165"
+reads = ["bid@now", "immune@now", "pr@now", "st@now"]
+
+[phase."P1.dec.player"]
+at = "src/ecs/systems/tick.rs:163"
+reads = ["bid@now", "immune@now"]
+
+[phase."P1.skills.levels"]
+at = "src/ecs/systems/coop.rs:321"
+reads = ["bin@now", "bp@now", "br@now"]
+writes = ["br@now"]
+
+[phase."P1.skills.meditate"]
+at = "src/ecs/systems/coop.rs:330"
+reads = ["mushroom@now"]
+writes = ["mushroom@now"]
+
+[phase."P1.skills.personal"]
+at = "src/ecs/systems/coop.rs:331"
+reads = ["st@now", "crowd@retained", "immune@now", "ss@scratch"]
+writes = ["mv@now"]
+
+[phase."P1.skills.structures"]
+at = "src/ecs/systems/coop.rs:334"
+reads = ["di@now", "obelisk_cycle@now", "ss@scratch"]
+writes = ["obelisk_cycle@now", "ss@scratch"]
+
+[phase."P1.skills.ranged"]
+at = "src/ecs/systems/coop.rs:337"
+reads = ["ss@scratch"]
+writes = ["ss@scratch"]
+
+[phase."P1.skills.holes"]
+at = "src/ecs/systems/coop.rs:339"
+reads = ["ss@scratch", "total@now"]
+
+[phase."P1.skills.heroes"]
+at = "src/ecs/systems/coop.rs:340"
+reads = ["director_hero@now", "rage@now", "hero_timers@now", "attacks@now", "duplicated@now", "mv@now", "ss@scratch"]
+writes = ["director_hero@now", "rage@now", "hero_timers@now", "attacks@now", "duplicated@now", "ss@scratch"]
+
+[phase."P1.move.mob"]
+within = "src/ecs/systems/movement.rs:200"
+reads = ["headless@now"]
+
+[phase."P1.move.projectile"]
+within = "src/ecs/systems/movement.rs:359"
+reads = ["st@now"]
+
+[phase."P1.move.pools"]
+within = "src/ecs/systems/movement.rs:394"
+reads = ["mi@now"]
+
+[phase."P1.combat.init"]
+within = "src/ecs/systems/combat.rs:418"
+# Physical ownership transfer, not a dependency on last tick's profile values.
+reads = ["cs@combat"]
+
+[phase."P1.combat.mob"]
+at = "src/ecs/systems/combat.rs:422"
+reads = ["attack_damage@now", "undead@now", "immune@now", "bid@now", "bt@after_move", "bt@after_combat", "total@after_move", "total@after_combat", "bp@after_combat", "mv@after_combat"]
+writes = ["bp@after_combat", "mv@after_combat"]
+# At :510 and :536, the second hit can read the result of the first hit.
+# Poison max and applied-damage totals are also serial folds in this pass.
+carried = ["bp", "mv", "bt", "total"]
+
+[phase."P1.combat.kamikaze"]
+at = "src/ecs/systems/combat.rs:424"
+reads = ["bid@now", "bp@after_combat", "total@after_combat"]
+
+[phase."P1.combat.fifo"]
+at = "src/ecs/systems/combat.rs:426"
+reads = ["undead@now"]
+
+[phase."P1.combat.projectiles"]
+at = "src/ecs/systems/combat.rs:427"
+reads = ["bp@after_combat", "undead@now", "immune@now"]
+
+[phase."P1.combat.chain"]
+at = "src/ecs/systems/combat.rs:428"
+reads = ["undead@now", "immune@now"]
+
+[phase."P1.combat.mortar"]
+at = "src/ecs/systems/combat.rs:429"
+reads = ["undead@now"]
+
+[phase."P1.combat.structure_deaths"]
+at = "src/ecs/systems/combat.rs:434"
+reads = ["altar_total@after_combat", "obelisk_total@after_combat", "bin@now", "bo@after_combat", "bp@after_combat", "br@after_combat"]
+writes = ["altar_total@after_combat", "obelisk_total@after_combat", "bo@after_combat", "bh@after_combat", "br@after_combat"]
+
+[phase."P1.combat.xp"]
+at = "src/ecs/systems/combat.rs:437"
+reads = ["bp@after_combat"]
+
+[phase."P1.combat.phylactery"]
+at = "src/ecs/systems/combat.rs:438"
+reads = ["bid@now", "bp@after_combat"]
+
+[phase."P6.AI1.director_neural_apply"]
+at = "src/ai/simulation.rs:350"
+reads = ["world.director.spawn_count"]
+
+[phase."P6.AI1.director_fallback_apply"]
+at = "src/ai/simulation.rs:529"
+reads = ["world.director.spawn_count"]
+
+[phase."P7.command.entryperk"]
+# Rustc reports the World argument of the multiline call at :117.
+anchor = "src/authority.rs:115"
+at = "src/authority.rs:117"
+reads = ["authority.boss.pending"]
+
+[phase."P7.command.squads"]
+at = "src/authority.rs:150"
+reads = ["authority.director.spawn_count"]
+
+[phase."P7.command.maxsquads"]
+at = "src/authority.rs:183"
+reads = ["authority.director.spawn_count"]
+
+[phase."P7.skills.weapon_scratch"]
+within = "src/ecs/systems/skills.rs:164"
+reads = ["authority.skill_scratch"]
+
+[phase."P7.skills.structure_spawn"]
+within = "src/ecs/systems/skills.rs:1751"
+reads = ["authority.director.spawn_count", "authority.skill_scratch"]
+writes = ["authority.skill_scratch"]
+
+[phase."P7.skills.ranged"]
+within = "src/ecs/systems/skills.rs:1658"
+reads = ["authority.skill_scratch"]
+writes = ["authority.skill_scratch"]
+
+[phase."P7.skills.link"]
+within = "src/ecs/systems/coop.rs:179"
+
+[phase."P7.skills.holes"]
+within = "src/ecs/systems/skills.rs:1952"
+reads = ["authority.boss.damage_total", "authority.skill_scratch"]
+
+[phase."P7.skills.hero_clone"]
+within = "src/ecs/systems/skills.rs:2016"
+reads = ["authority.skill_scratch"]
+
+[phase."P7.combat.boss_projectiles"]
+within = "src/ecs/systems/combat.rs:806"
+reads = ["authority.proj.contact_budget"]
+
+# A callable, not an automatically scheduled tick phase and not a P1 exception.
+[standalone]
+within = "src/ecs/systems/coop.rs:301"
+body = "ecs::systems::coop::tick_coop_boss_timers"
+reads = ["bi", "bin", "bt"]
+writes = ["bi", "bt"]
+resources = ["kernel.boss.inventory", "kernel.boss.roster"]
+
+# Physical transfers. after = end witness or alternatives, never a promise
+# that every buffer is returned. Contents and capacity have different lives.
+[lease]
+"scratch.combat" = ["combat", 418, [448], "combat-local"]
+"damage_queue" = ["combat", 677, [739], "fifo-if-empty"]
+"scratch.damage_drains" = ["combat", 678, [737], "fifo-receipts"]
+"scratch.skills.projectiles" = ["skills", 203, [1647], "append"]
+"scratch.skills.acid_pools" = ["skills", 204, [1648], "append"]
+"scratch.skills.nearby_mobs" = ["skills", 205, [1649], "query"]
+"bosses.boss_inventory[].weapons" = ["skills", 210, [1518], "authoritative"]
+"scratch.skills.enemy_shots" = ["skills", 1661, [1704, 1737], "empty-or-drained"]
+"scratch.skills.altar_heal_pulses" = ["skills", 1754, [1943], "drain"]
+"scratch.skills.altar_spawns" = ["skills", 1755, [1942], "drain"]
+"scratch.skills.hole_damage_events" = ["skills", 1957, [2007], "drain"]
+"scratch.skills.hero" = ["skills", 2043, [2348], "hero-workset"]
+"~bosses[].input_dash_pressed" = ["tick", 133, [], "consume"]
+"~bosses[].accepted_remote_dash" = ["tick", 135, [], "consume"]
+
+# Callers absent from the original phase_masks.py routing table. The
+# direct diagnostic above remains fixed; these are additional may-effects.
+# 'pending' and 'relic' are actual World argument positions in the HIR.
+[delegate."P1.skills.levels"]
+pending = []
+reads = ["model@now"]
+
+[delegate."P1.skills.meditate"]
+pending = ["src/ecs/systems/meditation.rs:46"]
+shared_xp = "src/ecs/systems/meditation.rs:45"
+reads = ["bin@now", "bo@now", "br@now", "model@now"]
+writes = ["bo@now", "br@now"]
+
+[delegate."P1.combat.structure_deaths"]
+relic = ["src/ecs/systems/combat.rs:1424", "src/ecs/systems/combat.rs:1642"]
+shared_xp = "src/ecs/systems/combat.rs:1372"
+reads = ["bi@after_combat"]
+writes = ["bi@after_combat"]
+
+[delegate."P1.combat.xp"]
+pending = ["src/ecs/systems/combat.rs:1539", "src/ecs/systems/coop.rs:364"]
+shared_xp = "src/ecs/systems/combat.rs:1537"
+reward = ["src/ecs/systems/combat.rs:1482", "src/ecs/world.rs:739"]
+reads = ["bin@now", "bo@after_combat", "br@after_combat", "model@now", "id@after_combat"]
+writes = ["bh@after_combat", "br@after_combat"]
+
+[delegate."P1.skills.personal"]
+alloc = ["src/ecs/systems/skills.rs:1615"]
+reads = ["id@now"]
+writes = ["id@now"]
+
+[delegate."P1.skills.ranged"]
+alloc = ["src/ecs/systems/skills.rs:1710"]
+reads = ["id@now"]
+writes = ["id@now"]
+
+[delegate."P1.skills.heroes"]
+alloc = ["src/ecs/systems/skills.rs:2242", "src/ecs/systems/skills.rs:2259", "src/ecs/systems/skills.rs:2280", "src/ecs/systems/skills.rs:2317"]
+
+[delegate."P1.combat.mob_deaths"]
+at = "src/ecs/systems/combat.rs:433"
+alloc = ["src/ecs/systems/combat.rs:1313"]
+reads = ["id@after_combat"]
+
+[delegate."P7.command.entryperk"]
+choice_bonus = "src/ecs/systems/coop.rs:110"
+reads = ["authority.boss.status"]
+
+[delegate_join]
+"ai.weights" = ["P1.skills.levels", "P1.skills.meditate", "P1.combat.xp"]
+"kernel.boss.inventory" = ["P1.combat.structure_deaths"]
+"kernel.world.identity-and-contributors" = ["P1.skills.personal", "P1.skills.ranged"]
+
+[headless_terminals]
+schema = "anti-vs-world-headless-terminals/1"
+source = "src/ai/simulation.rs"
+body = "ai::simulation::run_headless_simulation_inner"
+caller = "src/ai/simulation.rs:127"
+
+[headless_terminals.phase."P2.ai.headless_init"]
+source_epoch = "new seeded World before first authoritative tick"
+
+[headless_terminals.phase."P2.ai.headless_init".terminals]
+"163:11" = { direction = "W", mask = "rules@seeded_pre_tick", dataset = "kernel.core.time-and-random", field = "World.match_rules:MatchRules" }
+"173:15" = { direction = "W", mask = "bp@seeded_pre_tick", dataset = "kernel.boss.roster", field = "BossTable.boss_pos[0]:Vec2" }
+
+[headless_terminals.phase."P2.ai.match_result"]
+source_epoch = "current committed final World; not a live ECS owner"
+
+[headless_terminals.phase."P2.ai.match_result".terminals]
+"247:32" = { direction = "R", mask = "bh@final_committed_world", dataset = "kernel.boss.roster", field = "BossTable.boss_health[0].max:f32" }
+"243:30" = { direction = "R", mask = "clock@final_committed_world", dataset = "kernel.core.time-and-random", field = "World.game_time:f32" }
+"228:29" = { direction = "R", mask = "total@final_committed_world", dataset = "kernel.world.identity-and-contributors", field = "World.total_damage_dealt_to_boss:f32" }
+"225:30" = { direction = "R", mask = "bi@final_committed_world", dataset = "kernel.boss.inventory", field = "BossTable.boss_inventory[0].level:u32" }
+"249:33" = { direction = "R", mask = "altar_total@final_committed_world", dataset = "kernel.world.scope", field = "World.boss_altars_destroyed_total:usize" }
+"250:37" = { direction = "R", mask = "obelisk_total@final_committed_world", dataset = "kernel.world.scope", field = "World.boss_obelisks_deactivated_total:usize" }
+
+[empty_init]
+schema = "anti-vs-world-empty-init/1"
+source = "src/ecs/world.rs"
+body = "ecs::world::World::with_rng"
+
+[empty_init.routes]
+"P2.frame.open" = { epoch = "match boundary", route = "PlayScene::new:30>new_world:40>World::interactive:639>World::seeded:643>with_rng:680", guard = "ordinary APP non-QA; !guest; fresh authority before setup and first frame" }
+"P2.frame.restart" = { epoch = "replace old owner with new epoch", route = "PlayScene::restart:63>new_world:40>World::interactive:639>World::seeded:643>with_rng:680", guard = "ordinary APP non-QA; Authority only; fresh RHS after begin_match and before replace/rejoin" }
+"P2.ai.headless_init" = { epoch = "new seeded World before first authoritative tick", route = "simulation:127>run_headless_simulation_inner:162>World::seeded:643>with_rng:680", guard = "ordinary SIM; no-op setup entry 127; before setup/first tick; exclude sensor-ablation 139" }
+
+[empty_init.terminals]
+"699:13" = { field = "projectiles", table = "ProjectileTable", dataset = "kernel.projectiles", mask = "projectile.empty_init", constructor = "with_capacity" }
+"700:13" = { field = "gems", table = "GemTable", dataset = "kernel.gems", mask = "gem.empty_init", constructor = "with_capacity" }
+"703:13" = { field = "structures", table = "StructureTable", dataset = "kernel.structures", mask = "structure.empty_init", constructor = "new" }
+"704:13" = { field = "acid_pools", table = "AcidPoolTable", dataset = "kernel.pools-and-holes", mask = "acid_pool.empty_init", constructor = "new" }
+"705:13" = { field = "black_holes", table = "BlackHoleTable", dataset = "kernel.pools-and-holes", mask = "black_hole.empty_init", constructor = "new" }
+
+[world_scope_init]
+schema = "anti-vs-world-scope-init/1"
+source = "src/ecs/world.rs"
+body = "ecs::world::World::with_rng"
+object_type = "anti_vs_sim::ecs::world::World"
+
+[world_scope_init.routes]
+"P2.frame.open" = { epoch = "match boundary", route = "PlayScene::new:30>new_world:40>World::interactive:639>World::seeded:643>with_rng:680", guard = "ordinary APP non-QA; !guest; fresh authority before setup and first frame" }
+"P2.frame.restart" = { epoch = "replace old owner with new epoch", route = "PlayScene::restart:63>new_world:40>World::interactive:639>World::seeded:643>with_rng:680", guard = "ordinary APP non-QA; Authority only; fresh RHS after begin_match and before replace/rejoin" }
+"P2.ai.headless_init" = { epoch = "new seeded World before first authoritative tick", route = "simulation:127>run_headless_simulation_inner:162>World::seeded:643>with_rng:680", guard = "ordinary SIM; no-op setup entry 127; before setup/first tick; exclude sensor-ablation 139" }
+
+[world_scope_init.terminals]
+"710:13" = { field = "boss_altars_destroyed_total", declaration = "src/ecs/world.rs:458", physical_type = "usize", operation = "init", direction = "W", dataset = "kernel.world.scope", mask = "altar_total@fresh_world_rhs", values = { "P2.frame.open" = "0usize", "P2.frame.restart" = "0usize", "P2.ai.headless_init" = "0usize" } }
+"711:13" = { field = "boss_obelisks_deactivated_total", declaration = "src/ecs/world.rs:459", physical_type = "usize", operation = "init", direction = "W", dataset = "kernel.world.scope", mask = "obelisk_total@fresh_world_rhs", values = { "P2.frame.open" = "0usize", "P2.frame.restart" = "0usize", "P2.ai.headless_init" = "0usize" } }
+"713:13" = { field = "obelisk_cycle_timer", declaration = "src/ecs/world.rs:461", physical_type = "f32", operation = "init", direction = "W", dataset = "kernel.world.scope", mask = "obelisk_cycle@fresh_world_rhs", values = { "P2.frame.open" = "60.0f32", "P2.frame.restart" = "60.0f32", "P2.ai.headless_init" = "60.0f32" } }
+"716:13" = { field = "is_headless", declaration = "src/ecs/world.rs:463", physical_type = "bool", operation = "init", direction = "W", dataset = "kernel.world.scope", mask = "headless@fresh_world_rhs", values = { "P2.frame.open" = "false", "P2.frame.restart" = "false", "P2.ai.headless_init" = "true" } }
+"717:13" = { field = "is_network_paused", declaration = "src/ecs/world.rs:464", physical_type = "bool", operation = "init", direction = "W", dataset = "kernel.world.scope", mask = "pause.is_network_paused@fresh_world_rhs", values = { "P2.frame.open" = "false", "P2.frame.restart" = "false", "P2.ai.headless_init" = "false" } }
+"718:13" = { field = "pause_initiator", declaration = "src/ecs/world.rs:465", physical_type = "Option<String>", operation = "init", direction = "W", dataset = "kernel.world.scope", mask = "pause.pause_initiator@fresh_world_rhs", values = { "P2.frame.open" = "None::<String>", "P2.frame.restart" = "None::<String>", "P2.ai.headless_init" = "None::<String>" } }
+
+[world_core_init]
+schema = "anti-vs-world-core-init/1"
+source = "src/ecs/world.rs"
+body = "ecs::world::World::with_rng"
+object_type = "anti_vs_sim::ecs::world::World"
+
+[world_core_init.routes]
+"P2.frame.open" = { epoch = "match boundary", route = "PlayScene::new:30>new_world:40>World::interactive:639>World::seeded:643>with_rng:680", guard = "ordinary APP non-QA; !guest; fresh authority before setup and first frame" }
+"P2.frame.restart" = { epoch = "replace old owner with new epoch", route = "PlayScene::restart:63>new_world:40>World::interactive:639>World::seeded:643>with_rng:680", guard = "ordinary APP non-QA; Authority only; fresh RHS after begin_match and before replace/rejoin" }
+"P2.ai.headless_init" = { epoch = "new seeded World before first authoritative tick", route = "simulation:127>run_headless_simulation_inner:162>World::seeded:643>with_rng:680", guard = "ordinary SIM; no-op setup entry 127; before setup/first tick; exclude sensor-ablation 139" }
+
+[world_core_init.terminals]
+"688:13" = { field = "obelisk_contributors", decl = "src/ecs/world.rs:425", physical_type = "HashMap<usize,HashSet<u8>>", operation = "init", direction = "W", dataset = "kernel.world.identity-and-contributors", mask = "id.obelisk_contributors@fresh_world_rhs", rhs = "HashMap::new()" }
+"689:13" = { field = "structure_contributors", decl = "src/ecs/world.rs:426", physical_type = "HashMap<usize,HashSet<u8>>", operation = "init", direction = "W", dataset = "kernel.world.identity-and-contributors", mask = "id.structure_contributors@fresh_world_rhs", rhs = "HashMap::new()" }
+"690:13" = { field = "simulation_tick", decl = "src/ecs/world.rs:427", physical_type = "u32", operation = "init", direction = "W", dataset = "kernel.core.time-and-random", mask = "clock.simulation_tick@fresh_world_rhs", rhs = "0" }
+"691:13" = { field = "game_time", decl = "src/ecs/world.rs:428", physical_type = "f32", operation = "init", direction = "W", dataset = "kernel.core.time-and-random", mask = "clock.game_time@fresh_world_rhs", rhs = "0.0" }
+"692:13" = { field = "match_rules", decl = "src/ecs/world.rs:429", physical_type = "MatchRules", operation = "init", direction = "W", dataset = "kernel.core.time-and-random", mask = "rules.match_rules@fresh_world_rhs", rhs = "MatchRules::default()" }
+"693:13" = { field = "simulation_rng", decl = "src/ecs/world.rs:430", physical_type = "Pcg32", operation = "init", direction = "W", dataset = "kernel.core.time-and-random", mask = "pcg.simulation_rng@fresh_world_rhs", rhs = "simulation_rng" }
+"701:13" = { field = "used_gem_ids", decl = "src/ecs/world.rs:444", physical_type = "HashSet<usize>", operation = "init", direction = "W", dataset = "kernel.world.identity-and-contributors", mask = "id.used_gem_ids@fresh_world_rhs", rhs = "HashSet::new()" }
+"702:13" = { field = "next_reward_gem_id", decl = "src/ecs/world.rs:445", physical_type = "usize", operation = "init", direction = "W", dataset = "kernel.world.identity-and-contributors", mask = "id.next_reward_gem_id@fresh_world_rhs", rhs = "usize::MAX" }
+"708:13" = { field = "next_entity_id", decl = "src/ecs/world.rs:456", physical_type = "usize", operation = "init", direction = "W", dataset = "kernel.world.identity-and-contributors", mask = "id.next_entity_id@fresh_world_rhs", rhs = "1" }
+"709:13" = { field = "total_damage_dealt_to_boss", decl = "src/ecs/world.rs:457", physical_type = "f32", operation = "init", direction = "W", dataset = "kernel.world.identity-and-contributors", mask = "total.total_damage_dealt_to_boss@fresh_world_rhs", rhs = "0.0" }
+
+[world_support_init]
+schema = "anti-vs-world-support-init/1"
+source = "src/ecs/world.rs"
+body = "ecs::world::World::with_rng"
+object_type = "anti_vs_sim::ecs::world::World"
+
+[world_support_init.routes]
+"P2.frame.open" = { epoch = "match boundary", route = "PlayScene::new:30>new_world:40>World::interactive:639>World::seeded:643>with_rng:680", guard = "ordinary APP non-QA; !guest; fresh authority before setup and first frame" }
+"P2.frame.restart" = { epoch = "replace old owner with new epoch", route = "PlayScene::restart:63>new_world:40>World::interactive:639>World::seeded:643>with_rng:680", guard = "ordinary APP non-QA; Authority only; fresh RHS after begin_match and before replace/rejoin" }
+"P2.ai.headless_init" = { epoch = "new seeded World before first authoritative tick", route = "simulation:127>run_headless_simulation_inner:162>World::seeded:643>with_rng:680", guard = "ordinary SIM; no-op setup entry 127; before setup/first tick; exclude sensor-ablation 139" }
+
+[world_support_init.terminals]
+"694:13" = { field = "spatial_grid", decl = "src/ecs/world.rs:433", physical_type = "SpatialGrid", rhs = "SpatialGrid::new(crate::core::MAP_WIDTH, crate::core::MAP_HEIGHT)", operation = "init", direction = "W", dataset = "kernel.spatial-grid", mask = "grid.spatial_grid@fresh_world_rhs" }
+"695:13" = { field = "crowd_grid", decl = "src/ecs/world.rs:436", physical_type = "crate::core::crowd::CrowdDensityGrid", rhs = "crate::core::crowd::CrowdDensityGrid::new(crate::core::MAP_WIDTH, crate::core::MAP_HEIGHT)", operation = "init", direction = "W", dataset = "kernel.crowd-grid", mask = "crowd.crowd_grid@fresh_world_rhs" }
+"697:13" = { field = "lightning_arcs", decl = "src/ecs/world.rs:438", physical_type = "Vec<LightningArc>", rhs = "Vec::new()", operation = "init", direction = "W", dataset = "kernel.world.lightning", mask = "arc.lightning_arcs@fresh_world_rhs" }
+"707:13" = { field = "damage_queue", decl = "src/ecs/world.rs:454", physical_type = "Vec<DamagePacket>", rhs = "Vec::new()", operation = "init", direction = "W", dataset = "sim.combat.damage_fifo", mask = "fifo.damage_queue@fresh_world_rhs" }
+"712:13" = { field = "soul_link_tension", decl = "src/ecs/world.rs:460", physical_type = "f32", rhs = "0.0", operation = "init", direction = "W", dataset = "kernel.coop.soul-link-and-revive", mask = "link.soul_link_tension@fresh_world_rhs" }

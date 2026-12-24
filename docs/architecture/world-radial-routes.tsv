@@ -1,0 +1,10 @@
+route	activation	grid_read_masks	p7	partial_terminal_scope
+coop:428>374?alive>375>combat:422>550>389	barrier && shroud; early return	P1.combat.mob=grid@after_move	P7.combat.mob_contacts	HOLD: incomplete grid/mobs join and no mob HP/kill-credit write
+coop:428>374?alive>375>combat:422>550>397	!barrier && shroud; before debit	P1.combat.mob=grid@after_move	P7.combat.mob_contacts	HOLD: incomplete grid/mobs join and no mob HP/kill-credit write
+coop:428>374?alive>375>combat:424>650>389	barrier && shroud; early return	-	P7.combat.kamikaze	HOLD: incomplete grid/mobs join and no kill-credit write
+coop:428>374?alive>375>combat:424>650>397	!barrier && shroud; before debit	-	P7.combat.kamikaze	HOLD: incomplete grid/mobs join and no kill-credit write
+coop:428>374?alive>375>combat:426>697>389	barrier && shroud; early return	P1.combat.fifo=grid@after_move,P7.combat.fifo=authority.grid	P7.combat.fifo	position R; current HP R+conditional W; conditional credit W
+coop:428>374?alive>375>combat:426>697>397	!barrier && shroud; before debit	P1.combat.fifo=grid@after_move,P7.combat.fifo=authority.grid	P7.combat.fifo	position R; current HP R+conditional W; conditional credit W
+coop:428>374?alive>375>combat:427>1073>389	barrier && shroud; early return	P1.combat.projectiles=grid@after_move,P7.combat.director_projectiles=authority.grid	P7.combat.director_projectiles	position R; HP W and credit W conditional; HP R mask absent
+coop:428>374?alive>375>combat:427>1073>397	!barrier && shroud; before debit	P1.combat.projectiles=grid@after_move,P7.combat.director_projectiles=authority.grid	P7.combat.director_projectiles	position R; HP W and credit W conditional; HP R mask absent
+coop:428>374?alive>375>combat:438>1566	drained revive tuple after once-only passive gate	-	P7.combat.phylactery	HOLD: no P7 spatial-grid, mobs or mob-status owner; post-compaction; no velocity proof

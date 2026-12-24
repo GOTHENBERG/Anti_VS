@@ -1,0 +1,42 @@
+# Reviewed *additional* effects of two MobTable views, not runtime hit counts.
+# HIR: P1 dispatcher -> body -> view constructor. syn: declaration, backing
+# column and lexical use, including the helper and Health implementation.
+# Guards may skip either write; the two Link branches share a single HP store.
+schema = "anti-vs-world-indirect/1"
+# SHA-256 of the sorted compact JSON from check_indirect, including AST pins.
+proof_sha256 = "62f54dee7a261254a76b71ed20f5f11abb30a853a7e50979ccbe352c75380cd2"
+# Other sources, base data and systems are pinned in world-effects.toml.
+health_sha256 = "c284ce9a03e1f680117f9afceebf127a954a0ec2840b0506b0f4157727b046d2"
+
+# The first pair is the ordinary caller (coop.rs); the second is the typed
+# borrow, not the write. Coordinates are one-based. P1 and P7 describe the
+# same source operation in two contracts. Do not count it twice.
+[view.attack_columns]
+phase = "skills.ranged"
+body = "ecs::systems::skills::update_enemy_mob_attacks_with_presentation"
+caller = [337, 91]
+borrow = [1663, 22]
+
+[view.health_geometry]
+phase = "skills.link"
+body = "ecs::systems::coop::update_soul_link_with_presentation"
+caller = [338, 54]
+borrow = [242, 26]
+
+# Physical field -> slice element type, P1 resource version, P7 read and
+# write masks. target_boss_id is mv.target_id, not the Boss roster itself.
+[columns]
+"visible.tier" = ["u8", "mi@now", "tier", ""]
+"visible.health" = ["Health", "mh@now", "id_hp", "hp"]
+"visible.pos" = ["Vec2", "mv@now", "pos", ""]
+"visible.target_boss_id" = ["Option<u8>", "mv@now", "target_boss_id", ""]
+"visible.radius" = ["f32", "mv@now", "radius", ""]
+"simulation.attack_timer" = ["f32", "mv@now", "ranged_timer", "ranged_timer"]
+
+# Only edges missing from both systems.toml and the direct World delta.
+[join]
+"kernel.mob.health-status-resistance" = ["P7.skills.ranged"]
+"kernel.mobs" = ["P7.skills.link"]
+
+[reads]
+"P7.skills.ranged" = ["authority.mob.target_boss_id"]

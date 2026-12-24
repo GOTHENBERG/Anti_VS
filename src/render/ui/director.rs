@@ -8,11 +8,13 @@ mod qa;
 mod cards;
 mod world_hover;
 
-use cards::{ALTAR_KEYS, SUMMON_KEYS, page_cards};
+use cards::{SUMMON_KEYS, page_cards};
 use world_hover::WorldHover;
 
 #[derive(Default)]
 pub(crate) struct DirectorHudCache {
+    pub(super) keys: HudKeys,
+    pub(super) max_batch_held: Option<bool>,
     #[cfg(feature = "qa-panel")]
     qa: Option<qa::HudInput>,
     pub(super) vitals: super::vitals::Vitals,
@@ -110,7 +112,7 @@ pub(super) fn draw_director_hud(
     }
     draw_rectangle(sound_btn_x, sound_btn_y, sound_btn_w, sound_btn_h, if sound_hover { Color::new(0.25, 0.22, 0.32, 1.0) } else { Color::new(0.10, 0.11, 0.15, 0.95) });
     draw_rectangle_lines(sound_btn_x, sound_btn_y, sound_btn_w, sound_btn_h, 1.2, if sound_hover { GOLD } else { DARKGRAY });
-    let s_label = if is_muted { "Звук: ВЫКЛ [M]" } else { "Звук: ВКЛ [M]" };
+    let s_label = &cache.keys.sound[usize::from(is_muted)];
     let sw = fonts.measure_heading(s_label, 11.0).width;
     fonts.draw_heading(s_label, sound_btn_x + (sound_btn_w - sw) / 2.0, sound_btn_y + 16.0, 11.0, if is_muted { RED } else if sound_hover { GOLD } else { GREEN });
 
@@ -130,7 +132,7 @@ pub(super) fn draw_director_hud(
         }
         draw_rectangle(track_btn_x, track_btn_y, track_btn_w, track_btn_h, if track_hover { Color::new(0.20, 0.25, 0.38, 1.0) } else { Color::new(0.10, 0.11, 0.15, 0.95) });
         draw_rectangle_lines(track_btn_x, track_btn_y, track_btn_w, track_btn_h, 1.2, if track_hover { SKYBLUE } else { DARKGRAY });
-        let t_label = "Трек [N]";
+        let t_label = &cache.keys.track;
         let tw = fonts.measure_heading(t_label, 11.0).width;
         let t_col = if track_hover { GOLD } else { SKYBLUE };
         let t_start_x = track_btn_x + (track_btn_w - (tw + 12.0)) / 2.0;
@@ -441,7 +443,7 @@ pub(super) fn draw_director_hud(
             },
         );
     }
-    fonts.draw_heading("Кодекс [I]", codex_btn_x + 36.0, codex_btn_y + 22.0, 14.0, if codex_hover { GOLD } else { WHITE });
+    fonts.draw_heading(&cache.keys.codex, codex_btn_x + 36.0, codex_btn_y + 22.0, 14.0, if codex_hover { GOLD } else { WHITE });
 
     if is_mouse_button_pressed(MouseButton::Left) && codex_hover {
         interaction.clicked_codex = true;
@@ -454,10 +456,10 @@ pub(super) fn draw_director_hud(
     } else if viewport.sidebar_offset() > 0.0 {
         fonts.draw_text("Стрелки / ЛКМ: камера", 20.0, 62.0, 11.5, YELLOW);
         fonts.draw_text("Колесо: зум", 20.0, 78.0, 11.5, YELLOW);
-        fonts.draw_text("Пробел: центр босса", 20.0, 94.0, 11.5, YELLOW);
+        fonts.draw_text(&cache.keys.camera_center, 20.0, 94.0, 11.5, YELLOW);
     } else {
         fonts.draw_text("Стрелки: Камера | Колесо: Зум", 20.0, 62.0, 11.5, YELLOW);
-        fonts.draw_text("[Пробел]: Центр босса | ЛКМ: Двигать карту", 20.0, 78.0, 11.5, YELLOW);
+        fonts.draw_text(&cache.keys.camera_center, 20.0, 78.0, 11.5, YELLOW);
     }
 
     // 6. ТАКТИЧЕСКАЯ МИНИКАРТА (В левой нижней части экрана)
@@ -627,7 +629,7 @@ pub(super) fn draw_director_hud(
         }
 
         let w_cx = ww_x + 38.0;
-        fonts.draw_heading("СТЕНА [B]", w_cx, sw_y + 16.0, 10.5, SKYBLUE);
+        fonts.draw_heading(&cache.keys.wall, w_cx, sw_y + 16.0, 10.5, SKYBLUE);
         if on_wall_cd {
             let cd_text = cache.wall_cooldown.get(rounded_key(director.wall_cooldown, 10.0),
                 format_args!("{:.1}с", director.wall_cooldown));
@@ -645,7 +647,7 @@ pub(super) fn draw_director_hud(
         fonts.draw_text(w_cnt, w_cx, sw_y + 46.0, 9.5, LIGHTGRAY);
 
         // 8. ПАНЕЛЬ ГРЕЙДОВ МОБОВ ДИРЕКТОРА [Z, X, C] И ПЕРЕКЛЮЧЕНИЯ СТРАНИЦ [ОРДА / ЛЕГИОН]
-        let is_shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
+        let is_shift = cache.max_batch_held.unwrap_or_else(|| is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift));
         #[cfg(feature = "qa-panel")]
         let is_shift = input.map_or(is_shift, |q| q.shift);
         let card_w = 78.0;
@@ -662,9 +664,9 @@ pub(super) fn draw_director_hud(
         let g_y = cards_y - g_btn_h - 6.0;
 
         let grades = [
-            ("[Z] Ярость Крови", director.grade_fury, 100.0 * (director.grade_fury as f32 + 1.0), "+12% урон, +6% скор."),
-            ("[X] Панцирь", director.grade_carapace, 120.0 * (director.grade_carapace as f32 + 1.0), "+2.5 брони, +5% рез."),
-            ("[C] Чумные Споры", director.grade_pestilence, 150.0 * (director.grade_pestilence as f32 + 1.0), "Яд атак + Аура алтарей"),
+            (cache.keys.grades[0].as_str(), director.grade_fury, 100.0 * (director.grade_fury as f32 + 1.0), "+12% урон, +6% скор."),
+            (cache.keys.grades[1].as_str(), director.grade_carapace, 120.0 * (director.grade_carapace as f32 + 1.0), "+2.5 брони, +5% рез."),
+            (cache.keys.grades[2].as_str(), director.grade_pestilence, 150.0 * (director.grade_pestilence as f32 + 1.0), "Яд атак + Аура алтарей"),
         ];
 
         for (i, (name, lvl, cost, desc)) in grades.iter().enumerate() {
@@ -728,7 +730,7 @@ pub(super) fn draw_director_hud(
         // Кнопка Страница 1
         draw_rectangle(p1_x, g_y, page_tab_w, page_tab_h, if p1_active { Color::new(0.24, 0.18, 0.38, 0.98) } else { Color::new(0.10, 0.10, 0.14, 0.90) });
         draw_rectangle_lines(p1_x, g_y, page_tab_w, page_tab_h, if p1_active { 2.0 } else { 1.0 }, if p1_active { GOLD } else { GRAY });
-        fonts.draw_heading("ОРДА [1]", p1_x + 7.0, g_y + 13.0, 10.5, if p1_active { GOLD } else { LIGHTGRAY });
+        fonts.draw_heading(&cache.keys.pages[0], p1_x + 7.0, g_y + 13.0, 10.5, if p1_active { GOLD } else { LIGHTGRAY });
         fonts.draw_text("Тиры 1-8", p1_x + 7.0, g_y + 25.0, 9.0, if p1_active { WHITE } else { GRAY });
         if is_mouse_button_pressed(MouseButton::Left) && p1_hover {
             interaction.set_mob_page = Some(0);
@@ -737,7 +739,7 @@ pub(super) fn draw_director_hud(
         // Кнопка Страница 2
         draw_rectangle(p2_x, g_y, page_tab_w, page_tab_h, if p2_active { Color::new(0.38, 0.14, 0.22, 0.98) } else { Color::new(0.10, 0.10, 0.14, 0.90) });
         draw_rectangle_lines(p2_x, g_y, page_tab_w, page_tab_h, if p2_active { 2.0 } else { 1.0 }, if p2_active { GOLD } else { GRAY });
-        fonts.draw_heading("ЛЕГИОН [2]", p2_x + 5.0, g_y + 13.0, 10.5, if p2_active { GOLD } else { LIGHTGRAY });
+        fonts.draw_heading(&cache.keys.pages[1], p2_x + 5.0, g_y + 13.0, 10.5, if p2_active { GOLD } else { LIGHTGRAY });
         fonts.draw_text("Тиры 9-16", p2_x + 5.0, g_y + 25.0, 9.0, if p2_active { WHITE } else { GRAY });
         if is_mouse_button_pressed(MouseButton::Left) && p2_hover {
             interaction.set_mob_page = Some(1);
@@ -746,7 +748,7 @@ pub(super) fn draw_director_hud(
         // Кнопка Страница 3: ГЕРОИ
         draw_rectangle(p3_x, g_y, page_tab_w, page_tab_h, if p3_active { Color::new(0.48, 0.12, 0.18, 0.98) } else { Color::new(0.10, 0.10, 0.14, 0.90) });
         draw_rectangle_lines(p3_x, g_y, page_tab_w, page_tab_h, if p3_active { 2.0 } else { 1.0 }, if p3_active { GOLD } else { GRAY });
-        fonts.draw_heading("ГЕРОИ [3]", p3_x + 5.0, g_y + 13.0, 10.5, if p3_active { GOLD } else { LIGHTGRAY });
+        fonts.draw_heading(&cache.keys.pages[2], p3_x + 5.0, g_y + 13.0, 10.5, if p3_active { GOLD } else { LIGHTGRAY });
         fonts.draw_text("Титаны", p3_x + 5.0, g_y + 25.0, 9.0, if p3_active { WHITE } else { GRAY });
         if is_mouse_button_pressed(MouseButton::Left) && p3_hover {
             interaction.set_mob_page = Some(2);
@@ -816,7 +818,7 @@ pub(super) fn draw_director_hud(
             draw_rectangle_lines(cx, cy, card_w, card_h, if card_hover && !is_info_hover { 2.2 } else { 1.2 }, border_color);
 
             // Верхняя плашка: Горячая клавиша [Q..F] слева
-            fonts.draw_heading(SUMMON_KEYS[i], cx + 4.0, cy + 13.0, 10.5, if is_unlocked { GOLD } else { GRAY });
+            fonts.draw_heading(&cache.keys.summon[i], cx + 4.0, cy + 13.0, 10.5, if is_unlocked { GOLD } else { GRAY });
 
             // Кнопка [i] справа вверху (только для открытых мобов)
             if is_unlocked {
@@ -913,7 +915,7 @@ pub(super) fn draw_director_hud(
                         },
                     );
                 }
-                let hk_badge = ALTAR_KEYS[i];
+                let hk_badge = cache.keys.altars[i].as_str();
                 let hk_w = fonts.measure_text(hk_badge, 8.5).width;
                 fonts.draw_text(hk_badge, pill_x + 16.0 + (pill_w - 18.0 - hk_w) / 2.0, pill_y + 10.5, 8.5, GRAY);
             } else {
@@ -998,7 +1000,7 @@ pub(super) fn draw_director_hud(
                     fonts.draw_heading(h_txt, hero_bar.x + (hero_bar.w - htw) / 2.0, hero_bar.y + 28.0, 10.0, h_col);
                 } else {
                     // Кнопка алтаря
-                    let hotkey_badge = ALTAR_KEYS[i];
+                    let hotkey_badge = cache.keys.altars[i].as_str();
                     if altar_button_hover {
                         interaction.is_mouse_over_ui = true;
                         hovered_tooltip = Some(HoverTooltip::AltarButton {

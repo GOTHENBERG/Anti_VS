@@ -1,0 +1,2378 @@
+{
+  "current_syn_sha256": "42c49747d605708720ec20da55c4a70d588865722758a81631f958e2e18d3b72",
+  "guest": {
+    "current23_hint_digest": "a4305d6e78e614ba0b5de11df948d9c4be9a068405aa168390e59a130c0f5f64",
+    "current_local_declaration": {
+      "begin": 43,
+      "column": 5,
+      "guards": [],
+      "hint": "",
+      "kind": "field",
+      "line": 43,
+      "markers": [],
+      "name": "local_motion",
+      "owner": "ClientProjection",
+      "paths": [
+        "local_motion::LocalMotion"
+      ],
+      "type": "local_motion :: LocalMotion"
+    },
+    "current_local_hint": {
+      "at": 43,
+      "atomic_claim": false,
+      "path": "ClientProjection.local_motion",
+      "source_path": "src/network/client_projection.rs",
+      "type_observed": "local_motion::LocalMotion"
+    },
+    "guest_lf": "01802c4aa3b1e7bb82314d84145255ada937e1ee3496c8b45a04f37041e11883",
+    "historical22_hint_digest": "2ccdc7b18595cf0ef3dc408738b1e722af3f3940e0a6fd1e0832dfe3e3e1afb5",
+    "module": "src/network/client_projection/local_motion.rs",
+    "module_lf": "b01049ab9257fc3aaced320e290d8cc8d1065c9e86b132efef7ef39424593f53",
+    "scope": "guest-local presentation prediction only; no wire or Authority claim"
+  },
+  "historical_syn_sha256": "de72187131c1d306dfbe29a58d68124980ba5d6f230adec68b70cdad1cf89595",
+  "modules": {
+    "src/main.rs": {
+      "current_imports_sha256": "b21f67371950aba276363a9e6c361795c722530230f70e84ab6f7484c5af28c8",
+      "current_lf": "0fed85a0e1d82748bb8942bf7126b2429e21b0ffd333c0d12b97a4acadaa872d",
+      "current_mapped_witness": "b569f5f027f8c4aba0c453a38ebf35a2659e72e43a7605adb180744f300c3ec1",
+      "mapped": [
+        [
+          "81:5",
+          "81:5",
+          null
+        ],
+        [
+          "280:5",
+          "281:5",
+          null
+        ],
+        [
+          "403:5",
+          "410:5",
+          null
+        ],
+        [
+          "412:5",
+          "419:5",
+          null
+        ],
+        [
+          "415:5",
+          "422:5",
+          null
+        ],
+        [
+          "425:5",
+          "432:5",
+          null
+        ],
+        [
+          "427:5",
+          "434:5",
+          null
+        ],
+        [
+          "482:17",
+          "489:17",
+          null
+        ],
+        [
+          "961:13",
+          "983:13",
+          null
+        ],
+        [
+          "1763:5",
+          "1792:5",
+          null
+        ],
+        [
+          "1837:9",
+          "1866:9",
+          null
+        ],
+        [
+          "1876:13",
+          "1905:13",
+          null
+        ],
+        [
+          "1893:17",
+          "1922:17",
+          null
+        ]
+      ],
+      "old_imports": [
+        [
+          "",
+          "macroquad :: prelude :: *",
+          []
+        ],
+        [
+          "",
+          "anti_vs_sim :: { ai , content , core , ecs , protocol }",
+          []
+        ],
+        [
+          "",
+          "anti_vs_sim :: authority :: { apply_match_pause , apply_remote_action_with_presentation , execute_command_with_presentation , }",
+          []
+        ],
+        [
+          "",
+          "anti_vs_sim :: authority :: { apply_remote_action , execute_command }",
+          [
+            "cfg (test)"
+          ]
+        ],
+        [
+          "",
+          "anti_vs_sim :: presentation :: PresentationSink",
+          []
+        ],
+        [
+          "",
+          "anti_vs_sim :: presentation :: NoPresentation",
+          [
+            "cfg (test)"
+          ]
+        ],
+        [
+          "",
+          "anti_vs_sim :: allocation_profile",
+          [
+            "cfg (feature = \"allocation-profile\")"
+          ]
+        ],
+        [
+          "",
+          "play_scene :: PlayScene",
+          []
+        ],
+        [
+          "",
+          "crate :: audio :: AudioManager",
+          []
+        ],
+        [
+          "",
+          "crate :: content :: mobs :: { get_squad_config , spawn_squad_perimeter }",
+          []
+        ],
+        [
+          "",
+          "crate :: content :: structures :: { can_place_blood_altar , can_place_wall , spawn_blood_altar_with_presentation , spawn_corner_obelisks , snap_to_build_grid , snap_altar_to_grid , altar_cost , structure_type_for_altar_tier , WALL_COST , STRUCTURE_WALL , }",
+          []
+        ],
+        [
+          "",
+          "crate :: core :: time :: { FrameTickAccumulator , GameClock , MatchRules }",
+          []
+        ],
+        [
+          "",
+          "crate :: ecs :: systems :: tick :: { self , BossInput }",
+          []
+        ],
+        [
+          "",
+          "crate :: core :: { MAP_HEIGHT , MAP_WIDTH }",
+          []
+        ],
+        [
+          "",
+          "crate :: ecs :: world :: World",
+          []
+        ],
+        [
+          "",
+          "crate :: network :: driver :: NetworkDriver",
+          []
+        ],
+        [
+          "",
+          "crate :: network :: session :: { GuestUpdate , UdpDriver , WindowNetwork }",
+          []
+        ],
+        [
+          "",
+          "crate :: protocol :: commands :: { Command , MatchOutcome , PlayerAction }",
+          []
+        ],
+        [
+          "",
+          "crate :: render :: codex :: draw_codex",
+          []
+        ],
+        [
+          "",
+          "crate :: render :: cursor :: draw_overlord_cursor",
+          []
+        ],
+        [
+          "",
+          "crate :: render :: dossier :: draw_mob_dossier",
+          []
+        ],
+        [
+          "",
+          "crate :: render :: font :: GameFonts",
+          []
+        ],
+        [
+          "",
+          "crate :: render :: textures :: GameTextures",
+          []
+        ],
+        [
+          "",
+          "crate :: render :: { renderer :: render_world , ui :: render_ui }",
+          []
+        ],
+        [
+          "collect_boss_player_input",
+          "crate :: render :: main_menu :: { BossControlScheme , PlayerControl }",
+          []
+        ],
+        [
+          "runtime_tick_tests",
+          "super :: *",
+          []
+        ],
+        [
+          "runtime_tick_tests::runtime_and_headless_replay_the_same_inputs_per_tick::replay",
+          "crate :: ecs :: world :: MobEntity",
+          []
+        ],
+        [
+          "runtime_tick_tests::runtime_and_headless_replay_the_same_inputs_per_tick::replay",
+          "crate :: protocol :: commands :: NetVec2",
+          []
+        ]
+      ],
+      "old_lf": "ecb9648a6cb9bebe28136dc7afa78cfb26a92ce6277cc147c8322472077a35e4",
+      "retired": [
+        {
+          "column": 13,
+          "guards": [],
+          "hint": "array-init",
+          "kind": "local",
+          "line": 455,
+          "markers": [],
+          "name": "altar_tier_key",
+          "owner": "run_game",
+          "paths": [],
+          "type": ""
+        },
+        {
+          "column": 13,
+          "guards": [],
+          "hint": "array-init",
+          "kind": "local",
+          "line": 1535,
+          "markers": [],
+          "name": "keys",
+          "owner": "handle_player_input",
+          "paths": [],
+          "type": ""
+        }
+      ]
+    },
+    "src/network/client_projection.rs": {
+      "current_imports_sha256": "b515780ac8aea4257c170aa0cf4f95974687fa97df945979de63a79af42ce546",
+      "current_lf": "01802c4aa3b1e7bb82314d84145255ada937e1ee3496c8b45a04f37041e11883",
+      "current_mapped_witness": "cdd1b79a884743356d4b8f6214b12fd0ea71d92c92e45b8624dc85941487f4ce",
+      "mapped": [
+        [
+          "21:9",
+          "23:9",
+          21
+        ],
+        [
+          "22:9",
+          "24:9",
+          22
+        ],
+        [
+          "23:9",
+          "25:9",
+          23
+        ],
+        [
+          "24:9",
+          "26:9",
+          24
+        ],
+        [
+          "25:9",
+          "27:9",
+          25
+        ],
+        [
+          "26:5",
+          "28:5",
+          26
+        ],
+        [
+          "27:5",
+          "29:5",
+          27
+        ],
+        [
+          "28:5",
+          "30:5",
+          28
+        ],
+        [
+          "29:9",
+          "31:9",
+          29
+        ],
+        [
+          "30:5",
+          "32:5",
+          30
+        ],
+        [
+          "31:9",
+          "33:9",
+          31
+        ],
+        [
+          "32:5",
+          "34:5",
+          32
+        ],
+        [
+          "33:9",
+          "35:9",
+          33
+        ],
+        [
+          "34:9",
+          "36:9",
+          34
+        ],
+        [
+          "35:9",
+          "37:9",
+          35
+        ],
+        [
+          "36:9",
+          "38:9",
+          36
+        ],
+        [
+          "37:5",
+          "39:5",
+          37
+        ],
+        [
+          "38:5",
+          "40:5",
+          38
+        ],
+        [
+          "39:5",
+          "41:5",
+          39
+        ],
+        [
+          "40:5",
+          "42:5",
+          40
+        ],
+        [
+          "41:5",
+          "44:5",
+          41
+        ],
+        [
+          "42:5",
+          "45:5",
+          42
+        ],
+        [
+          "78:5",
+          "82:5",
+          78
+        ],
+        [
+          "79:5",
+          "83:5",
+          79
+        ],
+        [
+          "95:5",
+          "99:5",
+          95
+        ],
+        [
+          "96:5",
+          "100:5",
+          96
+        ],
+        [
+          "179:9",
+          "184:9",
+          null
+        ],
+        [
+          "388:9",
+          "414:9",
+          null
+        ]
+      ],
+      "old_imports": [
+        [
+          "",
+          "std :: collections :: HashMap",
+          []
+        ],
+        [
+          "",
+          "std :: hash :: Hash",
+          []
+        ],
+        [
+          "",
+          "std :: time :: Instant",
+          []
+        ],
+        [
+          "",
+          "macroquad :: prelude :: Vec2",
+          []
+        ],
+        [
+          "",
+          "super :: { client_effects :: ClientEffects , snapshot :: WorldSnapshot }",
+          []
+        ],
+        [
+          "",
+          "crate :: core :: { MAP_HEIGHT , MAP_WIDTH , spatial_grid :: SpatialGrid , time :: { FIXED_SIM_DT , MatchRules } , }",
+          []
+        ],
+        [
+          "",
+          "crate :: ecs :: mobs :: VisibleMobs",
+          []
+        ],
+        [
+          "",
+          "crate :: ecs :: world :: { AcidPoolEntity , BlackHoleEntity , BossPlayerState , BossRoster , MatchView , PlayerId , ProjectileEntity , SoulGemEntity , StructureEntity }",
+          []
+        ],
+        [
+          "",
+          "crate :: ecs :: world :: MobEntity",
+          [
+            "cfg (test)"
+          ]
+        ],
+        [
+          "",
+          "crate :: window_presentation :: { PresentationState , RenderFrame }",
+          []
+        ],
+        [
+          "tests",
+          "super :: *",
+          []
+        ],
+        [
+          "tests",
+          "crate :: { ecs :: world :: World , network :: snapshot_v1 as wire , play_scene :: PlayScene }",
+          []
+        ],
+        [
+          "tests",
+          "std :: time :: Duration",
+          []
+        ],
+        [
+          "tests::v1_lost_traces_stay_absent_and_coincident_arcs_share_one_visual",
+          "crate :: network :: snapshot_codec :: { SnapshotDecoder , SnapshotEncoder }",
+          []
+        ]
+      ],
+      "old_lf": "f9501dffdf5e46d0d1bbc8017db42a8ecabce90d31320b3cea642db1dc356a6e",
+      "retired": []
+    },
+    "src/network/queue_budget_tests.rs": {
+      "current_imports_sha256": "07c284d2ea755eaf3cfcab0b2f1a8d1c8303dd1872ecb3f8f63cd9f88af12ddc",
+      "current_lf": "06f3b6115cd0017db8e8bd360fbfb6fe1d1bab6f27e6a83b665839beca3599e7",
+      "current_mapped_witness": "0db69785513d17d4b26f8abf8ebf4ae226ac0b1336b6a0b7643ce57071551b8d",
+      "mapped": [
+        [
+          "17:9",
+          "34:9",
+          null
+        ]
+      ],
+      "old_imports": [
+        [
+          "",
+          "super :: *",
+          []
+        ],
+        [
+          "iroh_queue_overflow_recovers_a_fresh_base_and_replays_the_original_result",
+          "crate :: ecs :: systems :: tick",
+          []
+        ],
+        [
+          "iroh_queue_overflow_recovers_a_fresh_base_and_replays_the_original_result",
+          "crate :: network :: iroh_link :: { BASELINE_RX_QUEUE , BASELINE_TX_QUEUE , CONTROL_QUEUE , SNAPSHOT_QUEUE , TestQueues , new_secret , }",
+          []
+        ]
+      ],
+      "old_lf": "37ac894012751c4fab0747b87bb6f8a01197f7f135fb374432a20b9b432f6e09",
+      "retired": []
+    },
+    "src/network/session.rs": {
+      "current_imports_sha256": "ddd3b83b17b3ec5dba3e471281e017ce6b3487e67d2ea2d9c06e7a6a23c37a13",
+      "current_lf": "dda2102d51b45724025915c9a16ab1e3c240e9e0baa3afdfcc2d0d5483836eec",
+      "current_mapped_witness": "f8cf0cacdbd058c00b2db588c516283f55c32c2f163d1011f1fe50c2d6e86f3b",
+      "mapped": [
+        [
+          "64:18",
+          "64:18",
+          null
+        ],
+        [
+          "71:6",
+          "71:6",
+          null
+        ],
+        [
+          "74:5",
+          "74:5",
+          null
+        ],
+        [
+          "81:9",
+          "81:9",
+          81
+        ],
+        [
+          "83:10",
+          "83:10",
+          83
+        ],
+        [
+          "87:9",
+          "87:9",
+          87
+        ],
+        [
+          "89:10",
+          "89:10",
+          89
+        ],
+        [
+          "132:5",
+          "132:5",
+          132
+        ],
+        [
+          "133:5",
+          "133:5",
+          133
+        ],
+        [
+          "134:5",
+          "134:5",
+          134
+        ],
+        [
+          "135:5",
+          "135:5",
+          135
+        ],
+        [
+          "244:5",
+          "244:5",
+          244
+        ],
+        [
+          "245:5",
+          "245:5",
+          245
+        ],
+        [
+          "265:5",
+          "265:5",
+          264
+        ],
+        [
+          "266:5",
+          "266:5",
+          266
+        ],
+        [
+          "267:5",
+          "267:5",
+          267
+        ],
+        [
+          "268:5",
+          "268:5",
+          268
+        ],
+        [
+          "269:5",
+          "269:5",
+          269
+        ],
+        [
+          "270:5",
+          "270:5",
+          270
+        ],
+        [
+          "271:5",
+          "271:5",
+          271
+        ],
+        [
+          "272:5",
+          "272:5",
+          272
+        ],
+        [
+          "273:5",
+          "273:5",
+          273
+        ],
+        [
+          "274:5",
+          "274:5",
+          274
+        ],
+        [
+          "275:5",
+          "275:5",
+          275
+        ],
+        [
+          "276:5",
+          "276:5",
+          276
+        ],
+        [
+          "277:5",
+          "277:5",
+          277
+        ],
+        [
+          "278:5",
+          "278:5",
+          278
+        ],
+        [
+          "279:5",
+          "279:5",
+          279
+        ],
+        [
+          "281:5",
+          "281:5",
+          280
+        ],
+        [
+          "282:5",
+          "282:5",
+          282
+        ],
+        [
+          "283:5",
+          "283:5",
+          283
+        ],
+        [
+          "284:5",
+          "284:5",
+          284
+        ],
+        [
+          "285:5",
+          "285:5",
+          285
+        ],
+        [
+          "286:5",
+          "286:5",
+          286
+        ],
+        [
+          "287:5",
+          "287:5",
+          287
+        ],
+        [
+          "288:5",
+          "288:5",
+          288
+        ],
+        [
+          "289:5",
+          "289:5",
+          289
+        ],
+        [
+          "292:5",
+          "292:5",
+          292
+        ],
+        [
+          "293:5",
+          "293:5",
+          293
+        ],
+        [
+          "294:5",
+          "294:5",
+          294
+        ],
+        [
+          "295:5",
+          "295:5",
+          295
+        ],
+        [
+          "296:5",
+          "296:5",
+          296
+        ],
+        [
+          "360:5",
+          "360:5",
+          360
+        ],
+        [
+          "361:5",
+          "361:5",
+          361
+        ],
+        [
+          "362:5",
+          "362:5",
+          362
+        ],
+        [
+          "363:5",
+          "363:5",
+          363
+        ],
+        [
+          "364:5",
+          "364:5",
+          364
+        ],
+        [
+          "365:5",
+          "365:5",
+          365
+        ],
+        [
+          "369:5",
+          "369:5",
+          369
+        ],
+        [
+          "370:5",
+          "370:5",
+          370
+        ],
+        [
+          "404:5",
+          "404:5",
+          404
+        ],
+        [
+          "405:5",
+          "405:5",
+          405
+        ],
+        [
+          "406:5",
+          "406:5",
+          406
+        ],
+        [
+          "407:5",
+          "407:5",
+          407
+        ],
+        [
+          "408:5",
+          "408:5",
+          408
+        ],
+        [
+          "409:5",
+          "409:5",
+          409
+        ],
+        [
+          "410:5",
+          "410:5",
+          410
+        ],
+        [
+          "411:5",
+          "411:5",
+          411
+        ],
+        [
+          "413:5",
+          "413:5",
+          413
+        ],
+        [
+          "414:5",
+          "414:5",
+          414
+        ],
+        [
+          "415:5",
+          "415:5",
+          415
+        ],
+        [
+          "416:5",
+          "416:5",
+          416
+        ],
+        [
+          "417:5",
+          "417:5",
+          417
+        ],
+        [
+          "418:5",
+          "418:5",
+          418
+        ],
+        [
+          "419:5",
+          "419:5",
+          419
+        ],
+        [
+          "420:5",
+          "420:5",
+          420
+        ],
+        [
+          "421:5",
+          "421:5",
+          421
+        ],
+        [
+          "423:5",
+          "423:5",
+          422
+        ],
+        [
+          "594:9",
+          "594:9",
+          null
+        ],
+        [
+          "732:9",
+          "732:9",
+          null
+        ],
+        [
+          "769:9",
+          "769:9",
+          null
+        ],
+        [
+          "779:9",
+          "779:9",
+          null
+        ],
+        [
+          "849:5",
+          "849:5",
+          null
+        ],
+        [
+          "873:5",
+          "873:5",
+          873
+        ],
+        [
+          "874:5",
+          "874:5",
+          874
+        ],
+        [
+          "875:5",
+          "875:5",
+          875
+        ],
+        [
+          "876:5",
+          "876:5",
+          876
+        ],
+        [
+          "881:5",
+          "881:5",
+          881
+        ],
+        [
+          "882:5",
+          "882:5",
+          882
+        ],
+        [
+          "883:5",
+          "883:5",
+          883
+        ],
+        [
+          "888:5",
+          "888:5",
+          887
+        ],
+        [
+          "889:5",
+          "889:5",
+          889
+        ],
+        [
+          "890:5",
+          "890:5",
+          890
+        ],
+        [
+          "891:5",
+          "891:5",
+          891
+        ],
+        [
+          "892:5",
+          "892:5",
+          892
+        ],
+        [
+          "893:5",
+          "893:5",
+          893
+        ],
+        [
+          "894:5",
+          "894:5",
+          894
+        ],
+        [
+          "895:5",
+          "895:5",
+          895
+        ],
+        [
+          "896:5",
+          "896:5",
+          896
+        ],
+        [
+          "897:5",
+          "897:5",
+          897
+        ],
+        [
+          "898:5",
+          "898:5",
+          898
+        ],
+        [
+          "899:5",
+          "899:5",
+          899
+        ],
+        [
+          "900:5",
+          "900:5",
+          900
+        ],
+        [
+          "901:5",
+          "901:5",
+          901
+        ],
+        [
+          "902:5",
+          "902:5",
+          902
+        ],
+        [
+          "903:5",
+          "903:5",
+          903
+        ],
+        [
+          "904:5",
+          "904:5",
+          904
+        ],
+        [
+          "905:5",
+          "905:5",
+          905
+        ],
+        [
+          "906:5",
+          "906:5",
+          906
+        ],
+        [
+          "907:5",
+          "907:5",
+          907
+        ],
+        [
+          "908:5",
+          "908:5",
+          908
+        ],
+        [
+          "909:5",
+          "909:5",
+          909
+        ],
+        [
+          "910:5",
+          "910:5",
+          910
+        ],
+        [
+          "911:5",
+          "911:5",
+          911
+        ],
+        [
+          "912:5",
+          "912:5",
+          912
+        ],
+        [
+          "913:5",
+          "913:5",
+          913
+        ],
+        [
+          "914:5",
+          "914:5",
+          914
+        ],
+        [
+          "915:5",
+          "915:5",
+          915
+        ],
+        [
+          "916:5",
+          "916:5",
+          916
+        ],
+        [
+          "917:5",
+          "917:5",
+          917
+        ],
+        [
+          "918:5",
+          "918:5",
+          918
+        ],
+        [
+          "919:5",
+          "919:5",
+          919
+        ],
+        [
+          "920:5",
+          "920:5",
+          920
+        ],
+        [
+          "921:5",
+          "921:5",
+          921
+        ],
+        [
+          "922:5",
+          "922:5",
+          922
+        ],
+        [
+          "923:5",
+          "923:5",
+          923
+        ],
+        [
+          "924:5",
+          "924:5",
+          924
+        ],
+        [
+          "925:5",
+          "925:5",
+          925
+        ],
+        [
+          "926:5",
+          "926:5",
+          926
+        ],
+        [
+          "1267:9",
+          "1277:9",
+          null
+        ],
+        [
+          "1311:21",
+          "1321:21",
+          null
+        ],
+        [
+          "1366:11",
+          "1376:11",
+          1366
+        ],
+        [
+          "1367:10",
+          "1377:10",
+          1367
+        ],
+        [
+          "1368:12",
+          "1378:12",
+          1368
+        ],
+        [
+          "1372:5",
+          "1382:5",
+          1372
+        ],
+        [
+          "1373:5",
+          "1383:5",
+          1373
+        ],
+        [
+          "1768:13",
+          "1778:13",
+          null
+        ],
+        [
+          "1829:13",
+          "1839:13",
+          null
+        ],
+        [
+          "1830:13",
+          "1840:13",
+          null
+        ],
+        [
+          "2093:9",
+          "2103:9",
+          null
+        ],
+        [
+          "2218:9",
+          "2228:9",
+          null
+        ],
+        [
+          "2229:9",
+          "2239:9",
+          null
+        ],
+        [
+          "2335:13",
+          "2345:13",
+          null
+        ],
+        [
+          "2346:9",
+          "2356:9",
+          null
+        ],
+        [
+          "2347:9",
+          "2357:9",
+          null
+        ],
+        [
+          "2367:9",
+          "2377:9",
+          null
+        ],
+        [
+          "2368:9",
+          "2378:9",
+          null
+        ],
+        [
+          "2370:9",
+          "2380:9",
+          null
+        ],
+        [
+          "2372:9",
+          "2382:9",
+          null
+        ],
+        [
+          "2377:13",
+          "2387:13",
+          null
+        ],
+        [
+          "2433:9",
+          "2443:9",
+          null
+        ]
+      ],
+      "old_imports": [
+        [
+          "",
+          "crate :: ecs :: world :: World",
+          [
+            "cfg (test)"
+          ]
+        ],
+        [
+          "",
+          "super :: SNAPSHOT_INTERVAL",
+          []
+        ],
+        [
+          "",
+          "super :: client_projection :: ClientProjection",
+          []
+        ],
+        [
+          "",
+          "std :: collections :: { HashMap , HashSet , VecDeque }",
+          []
+        ],
+        [
+          "",
+          "std :: io",
+          []
+        ],
+        [
+          "",
+          "std :: net :: { SocketAddr , UdpSocket }",
+          []
+        ],
+        [
+          "",
+          "std :: time :: { Duration , Instant }",
+          []
+        ],
+        [
+          "",
+          "serde :: { Deserialize , Serialize }",
+          []
+        ],
+        [
+          "",
+          "crate :: ecs :: world :: { MAX_BOSSES , PRIMARY_BOSS_ID , PlayerId , ReplicationFrame , valid_boss_id }",
+          []
+        ],
+        [
+          "",
+          "crate :: network :: driver :: NetworkDriver",
+          []
+        ],
+        [
+          "",
+          "crate :: network :: snapshot :: { SnapshotBuilder , SnapshotDetail , WorldSnapshot }",
+          []
+        ],
+        [
+          "",
+          "crate :: network :: snapshot_codec :: { MAX_SNAPSHOT_BYTES , SnapshotDecoder , SnapshotEncoder }",
+          []
+        ],
+        [
+          "",
+          "crate :: protocol :: commands :: { Command , MatchOutcome , NetVec2 , PlayerAction }",
+          []
+        ],
+        [
+          "",
+          "diagnostics :: { Flow , Monitor , Probe }",
+          []
+        ],
+        [
+          "",
+          "window_service :: WindowNetwork",
+          []
+        ],
+        [
+          "UdpDriver::host_iroh",
+          "super :: iroh_link :: { IrohLink , invitation , new_secret }",
+          []
+        ],
+        [
+          "UdpDriver::client_iroh",
+          "super :: iroh_link :: { IrohLink , new_secret , parse_invitation }",
+          []
+        ],
+        [
+          "tests",
+          "super :: *",
+          []
+        ],
+        [
+          "tests",
+          "crate :: network :: driver :: NetworkDriver",
+          []
+        ],
+        [
+          "tests::lan_late_join_respects_boss_capacity_and_host_role",
+          "crate :: render :: main_menu :: { GameRole , PlayerSettings }",
+          []
+        ],
+        [
+          "tests::lan_new_epoch_replaces_projection_before_drawing_reused_ids",
+          "crate :: ecs :: world :: MobEntity",
+          []
+        ],
+        [
+          "tests::lan_new_epoch_replaces_projection_before_drawing_reused_ids",
+          "macroquad :: prelude :: { Vec2 , WHITE }",
+          []
+        ],
+        [
+          "tests::lan_v1_projects_equipment_and_accepts_the_displayed_perk_choice",
+          "crate :: ecs :: components :: inventory :: { PassiveSlot , PassiveType , PerkChoice , WeaponType }",
+          []
+        ],
+        [
+          "tests::invalid_snapshot_preserves_guest_state_until_the_next_valid_update",
+          "macroquad :: prelude :: Vec2",
+          []
+        ],
+        [
+          "tests::bounded_decode_and_snapshot_tick",
+          "crate :: network :: snapshot_codec :: MAX_DECOMPRESSED_SNAPSHOT_BYTES",
+          []
+        ],
+        [
+          "tests::bounded_decode_and_snapshot_tick",
+          "flate2 :: { Compression , write :: ZlibEncoder }",
+          []
+        ],
+        [
+          "tests::bounded_decode_and_snapshot_tick",
+          "std :: io :: { Read , Write }",
+          []
+        ]
+      ],
+      "old_lf": "9fd12458f7c400eb2522c895b910c672a3ddf1adbd90c48015fd69ed89061daf",
+      "retired": []
+    },
+    "src/render/main_menu.rs": {
+      "current_imports_sha256": "ee8efa3427ad5bf0edaed46ef06fd4103c89ca4392ecf354ebf7e571fb611077",
+      "current_lf": "769c6b609b7290c60dbc80745597c632354a0fde5cb1784f76bf02024d36557c",
+      "current_mapped_witness": "8a890987a4255f67c42bb9377d9fa893b19f0c3648692e99fdc00609b912db5a",
+      "mapped": [
+        [
+          "56:5",
+          "62:5",
+          null
+        ],
+        [
+          "57:5",
+          "63:5",
+          null
+        ],
+        [
+          "58:5",
+          "64:5",
+          null
+        ],
+        [
+          "59:5",
+          "65:5",
+          null
+        ],
+        [
+          "60:5",
+          "66:5",
+          null
+        ],
+        [
+          "61:5",
+          "67:5",
+          null
+        ],
+        [
+          "118:9",
+          "128:9",
+          null
+        ]
+      ],
+      "old_imports": [
+        [
+          "",
+          "macroquad :: prelude :: *",
+          []
+        ],
+        [
+          "",
+          "serde :: { Deserialize , Serialize }",
+          []
+        ],
+        [
+          "",
+          "crate :: render :: font :: GameFonts",
+          []
+        ],
+        [
+          "",
+          "crate :: render :: textures :: GameTextures",
+          []
+        ]
+      ],
+      "old_lf": "473e22c420964122f79841a13506245ad7e0b1830bde58acee318f7703ab1613",
+      "retired": [
+        {
+          "column": 9,
+          "guards": [],
+          "hint": "macro-init",
+          "kind": "local",
+          "line": 259,
+          "markers": [],
+          "name": "name_text",
+          "owner": "MainMenu::draw",
+          "paths": [],
+          "type": ""
+        },
+        {
+          "column": 9,
+          "guards": [],
+          "hint": "array-init",
+          "kind": "local",
+          "line": 289,
+          "markers": [],
+          "name": "skin_names",
+          "owner": "MainMenu::draw",
+          "paths": [],
+          "type": ""
+        },
+        {
+          "column": 13,
+          "guards": [],
+          "hint": "macro-init",
+          "kind": "local",
+          "line": 327,
+          "markers": [],
+          "name": "mode_text",
+          "owner": "MainMenu::draw",
+          "paths": [],
+          "type": ""
+        },
+        {
+          "column": 13,
+          "guards": [],
+          "hint": "",
+          "kind": "local",
+          "line": 334,
+          "markers": [
+            "ref",
+            "slice",
+            "ref"
+          ],
+          "name": "controls",
+          "owner": "MainMenu::draw",
+          "paths": [
+            "PlayerControl",
+            "str"
+          ],
+          "type": "& [(PlayerControl , & str)]"
+        },
+        {
+          "column": 9,
+          "guards": [],
+          "hint": "macro-init",
+          "kind": "local",
+          "line": 434,
+          "markers": [],
+          "name": "profile",
+          "owner": "MainMenu::draw_multiplayer",
+          "paths": [],
+          "type": ""
+        }
+      ]
+    },
+    "src/render/main_menu/config.rs": {
+      "current_imports_sha256": "d742ad4480d612ada4271159590c3e3f13478dd3ab644e9284046f7573840c82",
+      "current_lf": "60cddab24ef499a6ab86de7eefd290a634f7a412cf0d01346ad53ddb9d62a21b",
+      "current_mapped_witness": "45a3421643a380b6abde63072ff3d7093f405fd9bb96e327f70a9dfe0a1f09a5",
+      "mapped": [
+        [
+          "22:5",
+          "22:5",
+          22
+        ],
+        [
+          "40:5",
+          "40:5",
+          null
+        ],
+        [
+          "55:5",
+          "55:5",
+          null
+        ],
+        [
+          "196:9",
+          "197:9",
+          null
+        ]
+      ],
+      "old_imports": [
+        [
+          "",
+          "std :: fs",
+          []
+        ],
+        [
+          "",
+          "std :: io",
+          []
+        ],
+        [
+          "",
+          "std :: path :: { Path , PathBuf }",
+          []
+        ],
+        [
+          "",
+          "serde :: Serialize",
+          []
+        ],
+        [
+          "",
+          "serde_json :: Value",
+          []
+        ],
+        [
+          "",
+          "super :: PlayerSettings",
+          []
+        ],
+        [
+          "",
+          "crate :: core :: atomic_file",
+          []
+        ],
+        [
+          "tests",
+          "super :: *",
+          []
+        ],
+        [
+          "tests",
+          "std :: time :: { SystemTime , UNIX_EPOCH }",
+          []
+        ]
+      ],
+      "old_lf": "5cb9c1e4a1898b469295f1f705af8995689b5314d97ee6166aa7c7315c614d2f",
+      "retired": []
+    },
+    "src/render/renderer.rs": {
+      "current_imports_sha256": "65b8be6f8e07e91c9ae7785babdbe69c5920c1c8dc4fa6b015c1ca4fd1ed5b27",
+      "current_lf": "a61fc312783e4b5afb4dc8df60d6fac93de77a38034a177eb3ea684874ecd1cc",
+      "current_mapped_witness": "2b3878ab0aa6fae6c7e2d57b92a81cb9a2796ed01dfef4c72ba4d373b7cec643",
+      "mapped": [
+        [
+          "20:7",
+          "20:7",
+          null
+        ],
+        [
+          "908:9",
+          "908:9",
+          null
+        ],
+        [
+          "912:9",
+          "912:9",
+          null
+        ],
+        [
+          "916:9",
+          "916:9",
+          null
+        ],
+        [
+          "922:9",
+          "922:9",
+          null
+        ],
+        [
+          "926:9",
+          "926:9",
+          null
+        ],
+        [
+          "930:9",
+          "930:9",
+          null
+        ]
+      ],
+      "old_imports": [
+        [
+          "",
+          "macroquad :: prelude :: *",
+          []
+        ],
+        [
+          "",
+          "crate :: ecs :: mobs :: VisibleMobRef",
+          []
+        ],
+        [
+          "",
+          "crate :: ecs :: components :: inventory :: WeaponType",
+          []
+        ],
+        [
+          "",
+          "crate :: ecs :: world :: { MatchView , MoveClickEffect }",
+          []
+        ],
+        [
+          "",
+          "crate :: window_presentation :: { RenderFrame }",
+          []
+        ],
+        [
+          "",
+          "crate :: render :: font :: GameFonts",
+          []
+        ],
+        [
+          "",
+          "crate :: render :: mob_hits :: feedback :: { Accents , Meter , MeterId }",
+          []
+        ],
+        [
+          "",
+          "crate :: render :: mob_culling :: { HERO_LABEL_SIZE , ViewBounds , hero_enrage_label }",
+          []
+        ],
+        [
+          "",
+          "crate :: render :: mob_culling :: { MobCullProfile , MobCullingMetrics }",
+          [
+            "cfg (feature = \"allocation-profile\")"
+          ]
+        ],
+        [
+          "",
+          "crate :: render :: sprites :: { draw_blood_altar , draw_environment , draw_mob_details , draw_mob_sprite , draw_obelisk , draw_projectile_sprite , draw_wall , WalkCycles , }",
+          []
+        ],
+        [
+          "",
+          "crate :: render :: textures :: GameTextures",
+          []
+        ],
+        [
+          "",
+          "crate :: render :: sprites :: paladin :: Players",
+          []
+        ],
+        [
+          "layer_selection_tests",
+          "super :: *",
+          []
+        ],
+        [
+          "layer_selection_tests",
+          "crate :: ecs :: components :: combat :: { DamageType , Faction }",
+          []
+        ],
+        [
+          "layer_selection_tests",
+          "crate :: ecs :: world :: { AcidPoolEntity , ProjectileEntity , SoulGemEntity , World }",
+          []
+        ]
+      ],
+      "old_lf": "228970ca03665b062598080c007c1af049ce54ff253944831eec5f191678cb96",
+      "retired": []
+    },
+    "src/render/settings.rs": {
+      "current_imports_sha256": "3e6e23ef1112560d233f8d2649b0943735c73f637a09d3180ffbf6f370232b6f",
+      "current_lf": "bc1f1a65c45d32d41863917454bc5ab76ca979d78b42bed06567cf4ebbb8edc2",
+      "current_mapped_witness": "36e2f78db069fe151b97017ad1d110a77a9d32837f0b5b8a60e80939294f127f",
+      "mapped": [],
+      "old_imports": [
+        [
+          "",
+          "macroquad :: prelude :: *",
+          []
+        ],
+        [
+          "",
+          "crate :: audio :: { AudioEvent , AudioManager }",
+          []
+        ],
+        [
+          "",
+          "crate :: render :: font :: GameFonts",
+          []
+        ],
+        [
+          "",
+          "crate :: render :: main_menu :: MainMenu",
+          []
+        ],
+        [
+          "",
+          "crate :: render :: textures :: GameTextures",
+          []
+        ]
+      ],
+      "old_lf": "849292c9fe58d1acba3b6ae43988101d6dd9bac5898e3b40b9c35a83dbb5af0a",
+      "retired": [
+        {
+          "column": 5,
+          "guards": [],
+          "hint": "macro-init",
+          "kind": "local",
+          "line": 109,
+          "markers": [],
+          "name": "sfx_pct_str",
+          "owner": "draw_pause_settings",
+          "paths": [],
+          "type": ""
+        },
+        {
+          "column": 5,
+          "guards": [],
+          "hint": "macro-init",
+          "kind": "local",
+          "line": 168,
+          "markers": [],
+          "name": "music_pct_str",
+          "owner": "draw_pause_settings",
+          "paths": [],
+          "type": ""
+        },
+        {
+          "column": 5,
+          "guards": [],
+          "hint": "macro-init",
+          "kind": "local",
+          "line": 226,
+          "markers": [],
+          "name": "track_header",
+          "owner": "draw_pause_settings",
+          "paths": [],
+          "type": ""
+        },
+        {
+          "column": 5,
+          "guards": [],
+          "hint": "macro-init",
+          "kind": "local",
+          "line": 235,
+          "markers": [],
+          "name": "time_str",
+          "owner": "draw_pause_settings",
+          "paths": [],
+          "type": ""
+        },
+        {
+          "column": 5,
+          "guards": [],
+          "hint": "macro-init",
+          "kind": "local",
+          "line": 398,
+          "markers": [],
+          "name": "ctrl_label",
+          "owner": "draw_pause_settings",
+          "paths": [],
+          "type": ""
+        }
+      ]
+    },
+    "src/render/sprites/paladin/gait.rs": {
+      "current_imports_sha256": "0494bddb6f02773a2caeb01e5c55a06c7973acd135f3bb7286c5865ff8438b26",
+      "current_lf": "8dde079539b595efe62aa8c96dd8bc7d98fa845ea268ab5976717cf9a6db790a",
+      "current_mapped_witness": "c24c57d5bc57379812c7b87ab3ea1dbcaaf1467a962ad833c393b3e628aafc94",
+      "mapped": [
+        [
+          "15:5",
+          "16:5",
+          15
+        ],
+        [
+          "16:5",
+          "17:5",
+          16
+        ],
+        [
+          "17:5",
+          "18:5",
+          17
+        ],
+        [
+          "18:5",
+          "19:5",
+          18
+        ],
+        [
+          "19:5",
+          "20:5",
+          19
+        ],
+        [
+          "20:5",
+          "21:5",
+          20
+        ],
+        [
+          "21:5",
+          "22:5",
+          21
+        ],
+        [
+          "22:5",
+          "23:5",
+          22
+        ],
+        [
+          "27:5",
+          "28:5",
+          27
+        ],
+        [
+          "28:5",
+          "29:5",
+          28
+        ],
+        [
+          "73:9",
+          "85:9",
+          null
+        ],
+        [
+          "205:16",
+          "218:16",
+          205
+        ],
+        [
+          "206:16",
+          "219:16",
+          206
+        ],
+        [
+          "225:27",
+          "238:27",
+          225
+        ],
+        [
+          "227:10",
+          "240:10",
+          null
+        ],
+        [
+          "252:9",
+          "271:9",
+          null
+        ]
+      ],
+      "old_imports": [
+        [
+          "",
+          "super :: *",
+          []
+        ],
+        [
+          "",
+          "crate :: ecs :: { bosses :: BossRef , world :: { BossRoster , MAX_BOSSES } , }",
+          []
+        ],
+        [
+          "tests",
+          "super :: *",
+          []
+        ],
+        [
+          "tests",
+          "crate :: ecs :: world :: BossPlayerState",
+          []
+        ],
+        [
+          "tests::sampled_translation_tracks_the_real_clock_without_predicting_or_moving_world",
+          "crate :: core :: time :: FrameTickAccumulator",
+          []
+        ]
+      ],
+      "old_lf": "ebcffa97d05d77e690534bf5cd093956338b718100d435b93f31750103125338",
+      "retired": []
+    },
+    "src/render/ui/boss.rs": {
+      "current_imports_sha256": "887a2fdeecf3526c9459cffb252ef3d928e3d8cac743a6448109437a351cd0f3",
+      "current_lf": "c22d611458dced3c3245c955fc5c9da7697294e49e8cdcfc7daa292b022d5e75",
+      "current_mapped_witness": "0bed1854426a150e210a194380e767a068c0bfcb7a8c19b2b3052239ec33cb2a",
+      "mapped": [
+        [
+          "21:5",
+          "22:5",
+          21
+        ],
+        [
+          "22:5",
+          "23:5",
+          22
+        ]
+      ],
+      "old_imports": [
+        [
+          "",
+          "super :: *",
+          []
+        ],
+        [
+          "",
+          "super :: data :: { DisplayText , rounded_key }",
+          []
+        ],
+        [
+          "",
+          "data :: BossLayout",
+          []
+        ],
+        [
+          "",
+          "draft :: DraftCache",
+          []
+        ]
+      ],
+      "old_lf": "c4947c4ad1beb2af47ab7e6499de8e46bf37c5c8e2782c386d3de6b36b1ead49",
+      "retired": []
+    },
+    "src/render/ui/director.rs": {
+      "current_imports_sha256": "6aa0bcb6baaaec0a233d7bc6a91a5b0cc81dc1f1f319aded05ec9511067c1e0c",
+      "current_lf": "a9a9ae0827a01eb4854777d9c24d1fd5eaf07e32148f99e5efda4e03c4a1fdfa",
+      "current_mapped_witness": "ae998fff17c961414707bc883fb1cf6b3b27ec6528c77064c109055b1c01eb0c",
+      "mapped": [
+        [
+          "23:5",
+          "25:5",
+          23
+        ],
+        [
+          "24:5",
+          "26:5",
+          24
+        ],
+        [
+          "31:5",
+          "33:5",
+          31
+        ],
+        [
+          "32:5",
+          "34:5",
+          32
+        ],
+        [
+          "65:5",
+          "67:5",
+          null
+        ],
+        [
+          "664:9",
+          "666:9",
+          null
+        ]
+      ],
+      "old_imports": [
+        [
+          "",
+          "super :: *",
+          []
+        ],
+        [
+          "",
+          "super :: data :: { DisplayText , HudClock , rounded_key }",
+          []
+        ],
+        [
+          "",
+          "crate :: ecs :: components :: inventory :: { MAX_PASSIVE_SLOTS , MAX_WEAPON_SLOTS }",
+          []
+        ],
+        [
+          "",
+          "cards :: { ALTAR_KEYS , SUMMON_KEYS , page_cards }",
+          []
+        ],
+        [
+          "",
+          "world_hover :: WorldHover",
+          []
+        ]
+      ],
+      "old_lf": "9fd88074dc0ef6ce40f615acb55a0d3df02a3c7d58a569d29e6101931dcbdab4",
+      "retired": []
+    },
+    "src/render/ui/feedback.rs": {
+      "current_imports_sha256": "5c032f5556a8c12eade8d74c7919ea4f572f7da1b90aa36618f10d178ae96df5",
+      "current_lf": "148f46d2856795388da8009312a0dee239793e3266701f03373c7fa468f434ce",
+      "current_mapped_witness": "94af9e934076ff72249247bd36574cfd354ba91277e50f522eda1405c5405ed1",
+      "mapped": [
+        [
+          "12:5",
+          "12:5",
+          12
+        ],
+        [
+          "13:5",
+          "13:5",
+          13
+        ],
+        [
+          "14:5",
+          "14:5",
+          14
+        ],
+        [
+          "15:5",
+          "15:5",
+          15
+        ]
+      ],
+      "old_imports": [
+        [
+          "",
+          "super :: { GameFonts , RenderFrame }",
+          []
+        ],
+        [
+          "",
+          "crate :: window_presentation :: { FloatKind , FloatingTextEntity }",
+          []
+        ],
+        [
+          "",
+          "macroquad :: prelude :: *",
+          []
+        ],
+        [
+          "tests",
+          "super :: *",
+          []
+        ]
+      ],
+      "old_lf": "3f1c7b043ce235f9f5aec14369ec6752b18b317b70c553bba1b98976f4edd51b",
+      "retired": []
+    },
+    "src/render/ui/panels.rs": {
+      "current_imports_sha256": "71fec2a04e5a741ddbc85b56289cd832c580ff332d366b78b874d77e2ecc590b",
+      "current_lf": "51c2b8c0a0be5a04200be489efb96e9cd0c8a65a1f1c7582ea430844110fd988",
+      "current_mapped_witness": "53f7b91f6c2261e38fdb8ebe4b4b057a022e5b2caee0cbafcb4ff34c828d3d7c",
+      "mapped": [
+        [
+          "25:5",
+          "25:5",
+          25
+        ],
+        [
+          "134:5",
+          "134:5",
+          null
+        ],
+        [
+          "138:5",
+          "138:5",
+          null
+        ],
+        [
+          "143:5",
+          "143:5",
+          null
+        ],
+        [
+          "175:5",
+          "175:5",
+          null
+        ],
+        [
+          "179:5",
+          "179:5",
+          null
+        ],
+        [
+          "212:5",
+          "212:5",
+          null
+        ],
+        [
+          "238:5",
+          "238:5",
+          null
+        ]
+      ],
+      "old_imports": [
+        [
+          "",
+          "super :: *",
+          []
+        ],
+        [
+          "",
+          "super :: data :: { DisplayText , rounded_key }",
+          []
+        ],
+        [
+          "weapon_panel",
+          "crate :: content :: weapons :: { EvolutionRecipe , evolution_for_base }",
+          []
+        ]
+      ],
+      "old_lf": "453f94912abce91c3d7201605f0b18d22b8bb383573353c116b621de33791395",
+      "retired": []
+    },
+    "src/window_presentation.rs": {
+      "current_imports_sha256": "edd49f497d95fa214151a8ce7197bd92b2589526e05f5825c10d505c51231af0",
+      "current_lf": "0b8c75f9130d766ceeba913d81f289e0103e34dccb9d339f305753c1516f99af",
+      "current_mapped_witness": "d092cecb772d9ce98b020f863b9d39ba0da2506f7386d072eeb1f04e9dea60aa",
+      "mapped": [
+        [
+          "14:5",
+          "14:5",
+          null
+        ],
+        [
+          "15:5",
+          "15:5",
+          null
+        ],
+        [
+          "16:5",
+          "16:5",
+          null
+        ],
+        [
+          "17:5",
+          "17:5",
+          null
+        ],
+        [
+          "18:5",
+          "18:5",
+          null
+        ],
+        [
+          "23:16",
+          "23:16",
+          23
+        ],
+        [
+          "24:16",
+          "24:16",
+          24
+        ],
+        [
+          "25:9",
+          "25:9",
+          25
+        ],
+        [
+          "26:9",
+          "26:9",
+          26
+        ],
+        [
+          "27:9",
+          "27:9",
+          27
+        ],
+        [
+          "28:9",
+          "28:9",
+          28
+        ],
+        [
+          "29:9",
+          "29:9",
+          29
+        ],
+        [
+          "30:9",
+          "30:9",
+          30
+        ],
+        [
+          "35:9",
+          "35:9",
+          35
+        ],
+        [
+          "36:9",
+          "36:9",
+          36
+        ],
+        [
+          "37:9",
+          "37:9",
+          37
+        ],
+        [
+          "38:9",
+          "38:9",
+          38
+        ],
+        [
+          "39:9",
+          "39:9",
+          39
+        ],
+        [
+          "40:9",
+          "40:9",
+          40
+        ],
+        [
+          "44:9",
+          "44:9",
+          44
+        ],
+        [
+          "45:9",
+          "45:9",
+          45
+        ],
+        [
+          "46:16",
+          "46:16",
+          46
+        ],
+        [
+          "47:9",
+          "47:9",
+          47
+        ],
+        [
+          "48:9",
+          "48:9",
+          48
+        ],
+        [
+          "77:5",
+          "103:5",
+          77
+        ],
+        [
+          "78:5",
+          "104:5",
+          78
+        ],
+        [
+          "79:5",
+          "105:5",
+          79
+        ],
+        [
+          "80:5",
+          "106:5",
+          80
+        ],
+        [
+          "81:5",
+          "107:5",
+          81
+        ],
+        [
+          "82:5",
+          "108:5",
+          82
+        ],
+        [
+          "83:5",
+          "109:5",
+          83
+        ],
+        [
+          "84:5",
+          "110:5",
+          84
+        ],
+        [
+          "85:16",
+          "111:16",
+          85
+        ],
+        [
+          "86:5",
+          "112:5",
+          86
+        ],
+        [
+          "87:5",
+          "113:5",
+          87
+        ]
+      ],
+      "old_imports": [
+        [
+          "",
+          "macroquad :: prelude :: { Color , GOLD , Vec2 , YELLOW }",
+          []
+        ],
+        [
+          "",
+          "crate :: core :: visual_rand",
+          []
+        ],
+        [
+          "",
+          "crate :: render :: mob_hits :: HitStore",
+          []
+        ],
+        [
+          "",
+          "crate :: ecs :: world :: { LightningArc , MatchView , MoveClickEffect , World }",
+          []
+        ],
+        [
+          "",
+          "anti_vs_sim :: presentation :: { AudioEvent , Cue , DamageNotice , PresentationEvent , PresentationSink , Tint , }",
+          []
+        ],
+        [
+          "hud_notice_tests",
+          "super :: *",
+          []
+        ]
+      ],
+      "old_lf": "fa678bbf52802b37954b40366edf7d8fe7445eae724f7a072e2eacc19681eddc",
+      "retired": []
+    }
+  },
+  "schema": "anti-vs/repeated-type-transition/1",
+  "v17_rules_digest": "e8807e939d7d447395ac5d7b98e6392fd187cb2f257f9645d1e60d0d62c0a578",
+  "v17_source_identity": "6dc8b5bd132c9e0beb2b9d7eb35fdac3d249c301baee48a2925304e4d44ba5aa"
+}

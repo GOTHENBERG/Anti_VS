@@ -6,6 +6,7 @@ use crate::ecs::components::inventory::{PassiveSlot, PassiveType, WeaponSlot, We
 use crate::ecs::world::{MatchView};
 use crate::window_presentation::{RenderFrame};
 use crate::render::font::GameFonts;
+use crate::render::main_menu::{Hotkey, PlayerSettings, MOB_SLOTS};
 use crate::render::textures::GameTextures;
 
 mod boss;
@@ -43,6 +44,68 @@ pub(crate) use boss::{BossHudCache, boss_hud_blocks_pointer, render_boss_ui};
 pub(crate) use director::DirectorHudCache;
 pub(crate) use minimap::minimap_target;
 
+
+struct HudKeys {
+    revision: Option<u64>,
+    dash: String,
+    mode_keyboard: String,
+    mode_rts: String,
+    sound: [String; 2],
+    track: String,
+    codex: String,
+    wall: String,
+    camera_center: String,
+    grades: [String; 3],
+    pages: [String; 3],
+    summon: [String; 8],
+    altars: [String; 8],
+}
+
+impl HudKeys {
+    fn from_settings(p: &PlayerSettings, revision: Option<u64>) -> Self {
+        let label = |action| p.hotkey_name(action);
+        let mode = label(Hotkey::ControlMode);
+        let mute = label(Hotkey::Mute);
+        let alt = match p.hotkey(Hotkey::AltarMode) {
+            KeyCode::LeftControl | KeyCode::RightControl => "Ctrl".to_owned(),
+            KeyCode::LeftShift | KeyCode::RightShift => "Shift".to_owned(),
+            key => format!("{key:?}"),
+        };
+        Self {
+            revision,
+            dash: label(Hotkey::BossDash),
+            mode_keyboard: format!("Клавиши [{mode}]"),
+            mode_rts: format!("ПКМ RTS [{mode}]"),
+            sound: [format!("Звук: ВКЛ [{mute}]"), format!("Звук: ВЫКЛ [{mute}]")],
+            track: format!("Трек [{}]", label(Hotkey::TrackNext)),
+            codex: format!("Кодекс [{}]", label(Hotkey::Codex)),
+            wall: format!("СТЕНА [{}]", label(Hotkey::Wall)),
+            camera_center: format!("{}: центр босса", label(Hotkey::CameraCenter)),
+            grades: [(Hotkey::Grade1, "Ярость Крови"), (Hotkey::Grade2, "Панцирь"), (Hotkey::Grade3, "Чумные Споры")].map(|(key, name)| format!("[{}] {name}", label(key))),
+            pages: [(Hotkey::Page1, "ОРДА"), (Hotkey::Page2, "ЛЕГИОН"), (Hotkey::Page3, "ГЕРОИ")].map(|(key, name)| format!("{name} [{}]", label(key))),
+            summon: MOB_SLOTS.map(|key| format!("[{}]", label(key))),
+            altars: MOB_SLOTS.map(|key| format!("{alt}+{}", label(key))),
+        }
+    }
+
+    fn refresh(&mut self, p: &PlayerSettings, revision: u64) {
+        if self.revision != Some(revision) {
+            *self = Self::from_settings(p, Some(revision));
+        }
+    }
+}
+
+impl Default for HudKeys {
+    fn default() -> Self { Self::from_settings(&PlayerSettings::default(), None) }
+}
+
+pub(crate) fn update_hud_bindings(
+    boss: &mut BossHudCache, director: &mut DirectorHudCache, settings: &PlayerSettings, revision: u64,
+) {
+    boss.keys.refresh(settings, revision);
+    director.keys.refresh(settings, revision);
+    director.max_batch_held = Some(settings.down(Hotkey::MaxBatch));
+}
 #[derive(Clone, Copy)]
 struct HudViewport {
     size: Vec2,

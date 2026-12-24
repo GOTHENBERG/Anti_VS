@@ -1,0 +1,1044 @@
+# S01.1 address intake, matched by file, declaration kind, coordinate and shape (named sites also check member).
+# 2,717 non-generated Rust addresses; one pass of check_types over the supported file union.
+# Coordinates refer to the selected syntax (field names, not preceding documentation).
+# Witness = digest([path, LF-normalized SHA256, scoped imports, selected syn declarations]).
+# shape-only: original file differs from V17. Nothing here certifies a compiler DefId.
+# 287 logical leaves below are historical nested projections, not 287 physical columns.
+# Generated widths and root types are reconciled separately against compiled schemas.
+schema = "anti-vs/repeated-type-index/1"
+source_identity = "6dc8b5bd132c9e0beb2b9d7eb35fdac3d249c301baee48a2925304e4d44ba5aa"
+address_count = 2717
+intake = "928fd843f14f30b88f116c9c4ff5cbb1fbef1c57ab9e005f688a27b1dc32316e"
+final_v17 = "cc19583726ad3a3616d29c52744a411bf21b1cfc328286e881200feb118141f2"
+
+[source."sim/headless.rs"]
+scope = "same-input"
+addresses = "2:5"
+witness = "948f5e00a50c7c3e10fa999d32c8e73b5227e94aa0797f87187edaec138019d1"
+
+[source."sim/tests/projectile_lifecycle.rs"]
+scope = "same-input"
+addresses = "32:9 32:15 33:14 34:5 38:15 83:5 174:5 293:9"
+witness = "6b8e8cfe0fb60e62c6df9826a37f1b47283dd1b3c90b054b56a82f6d0cc73d96"
+
+[source."sim/tests/replication_v1_interest.rs"]
+scope = "same-input"
+addresses = "15:7 96:5 97:5 131:5 144:9 168:9 173:9 174:9 182:9 185:9 188:9 192:9 207:9"
+witness = "995d4dcfc628ecc5da52ddabc015d029a3a79c2e6b3aa347b6683911482d42ed"
+
+[source."sim/tests/shift_summon.rs"]
+scope = "same-input"
+addresses = "9:15"
+witness = "34ed7e9b17b651e859a51039d905a67024f9ca627a7c81353700132b9add3f11"
+
+[source."sim/tests/table_spatial_epoch.rs"]
+scope = "same-input"
+addresses = "25:5"
+witness = "c3ecc721d2089668069954b224cd77ac04953fe24660e959f6ab05156c9854e9"
+
+[source."src/ai/checkpoint.rs"]
+scope = "same-input"
+addresses = "97:5 101:5 232:5 245:5 299:13 318:5 332:13 470:9"
+witness = "c5854ac050e49633827741bc3e60140df441bb10f51ac86b886f026513a741da"
+
+[source."src/ai/fitness_audit.rs"]
+scope = "same-input"
+addresses = "18:5"
+witness = "5090a0af8a2befdc3281c158e7c23414da4c0d7f6d0341ddcb49672f864fb77b"
+
+[source."src/ai/fitness_audit_pairs.rs"]
+scope = "same-input"
+addresses = "247:9"
+witness = "712b3b2b8f23649b8802f5dbe8acef4883b3b3686c151cd3673c9fdbeb3471ab"
+
+[source."src/ai/fitness_audit_panel.rs"]
+scope = "same-input"
+addresses = "26:7 37:5 38:5 39:5 40:5 41:5 42:5 43:5 55:5 56:5 57:5 58:5 63:5 116:5 117:5 118:5 119:5 120:5 125:5 126:5 127:5 128:5 129:5 130:5 131:5 132:5 133:5 134:5 135:5 136:5 137:5 138:5 139:5 140:5 144:5 187:5 188:5 192:5 206:5 207:5 219:5 220:5 221:5 222:5 223:5 224:5 225:5 226:5 227:5 228:5 229:5 230:5 231:5 232:5 241:5 264:5 265:5 266:5 267:5 268:5 269:5 270:5 271:5 272:5 273:5 278:5 279:5 280:5 281:5 282:5 283:5 284:5 285:5 286:5 287:5 288:5 289:5 298:5 319:5 320:5 321:5 322:5 323:5 334:5 335:5 336:5 337:5 367:5 371:5 378:9 396:5 434:9 435:9 437:9"
+witness = "13d30bd28e36e39980320a31eb02b8830375d540634de9bf44ff3840481469ff"
+
+[source."src/ai/flow_field.rs"]
+scope = "same-input"
+addresses = "7:7 16:9 17:9 18:9 31:9 39:9 67:9 81:9 187:9 200:9 201:9 202:9 204:9 247:9 248:9 249:9 250:9 252:9 257:13 266:13 278:9 291:9"
+witness = "67544b29fbd906391e118a793484c1fe569c9bf720f0351ec7ae0fdc00b2466d"
+
+[source."src/ai/league.rs"]
+scope = "same-input"
+addresses = "16:9 17:9 18:9 19:9 20:9 21:9 22:9 23:9 24:9 29:9 30:9 31:9 32:9 33:9 34:9 35:9 40:9 42:9 43:9 45:9 46:9 48:9 49:9 50:9 51:9 56:5 57:5 58:5 59:5 66:9 67:9 68:5 69:5 190:9 196:9 204:9 205:9 206:9 261:9 276:9 378:5"
+witness = "59588eb2b2cf6d06df18e2096af36f3b27f8f669899320c21b43896e21d92df0"
+
+[source."src/ai/mod.rs"]
+scope = "same-input"
+addresses = "162:9 163:9"
+witness = "48998fe72d7f4748d64969f8a5ccd65c9f713b5dae46e5564532fa58344a1c55"
+
+[source."src/ai/models.rs"]
+scope = "same-input"
+addresses = "26:9 28:9 30:9 31:9 33:9 34:9 35:9 39:9 42:9 43:9 44:9 45:9 46:9 49:9 50:9 51:9 55:9 59:9 69:9 73:9 187:9 189:9 191:9 192:9 194:9 195:9 199:9 201:9 205:9 208:9 209:9"
+witness = "f7b8eed02d6a05ef2769c14e85defaf336944904baf191f02b81a880f347cd14"
+
+[source."src/ai/neural_net.rs"]
+scope = "same-input"
+addresses = "7:5 8:5 13:9 36:9 99:9 131:9 132:9 133:9 134:9 137:5 138:9 141:5 142:9 145:5 146:9 170:9 173:9 176:9 248:9 258:9 268:9 304:9 336:9 337:9 341:9 342:9 357:9 358:9 359:9 362:5 363:9 366:5 367:9 370:5 371:9 374:5 375:9 378:5 379:9 391:9 394:9 397:9 400:9 403:9 511:9 521:9 531:9 662:9 687:9 692:9 694:9 702:9 707:9 723:9 730:9"
+witness = "9fafe128d1c3724cd58d2cc603291dc11632a55335c409c0dccf35d81d49ee3a"
+
+[source."src/ai/pathing.rs"]
+scope = "same-input"
+addresses = "81:9 113:9"
+witness = "8ee3b716f4cc218cf73cc4bc5d24e11f181cfa0f0235f88fd2a921b443d3ab76"
+
+[source."src/ai/sensor_ablation.rs"]
+scope = "same-input"
+addresses = "20:7 45:5 46:5 47:5 48:5 49:5 50:5 162:9 184:5 185:5 186:5 187:5 188:5 240:5 241:5 242:5 247:5 248:5 249:5 250:5 251:5 252:5 253:5 264:5 266:5 267:5 300:5 301:5 302:5 307:5 308:5 309:5 310:5 311:5 312:5 313:5 314:5 315:5 316:5 317:5 322:5 323:5 324:5 325:5 326:5 327:5 328:5 329:5 336:5 339:5 344:9 347:9 376:5 377:5 378:5 379:5 398:5 399:5 413:5 414:5 415:5 416:5 438:5 484:5 520:9"
+witness = "25e4fb0582ee6f0b3ae74ece96de7ea34d431c64aa30d0c4dce426fb72eea8de"
+
+[source."src/ai/sensor_ablation_features.rs"]
+scope = "same-input"
+addresses = "22:22 63:1 85:5 109:13 119:13"
+witness = "27d73de17dee8010c0f083a7a84d492407866764b5193883ddacf163fb669775"
+
+[source."src/ai/sensor_audit.rs"]
+scope = "same-input"
+addresses = "25:7 32:11 33:10 34:15 35:5 36:5 37:5 42:7 79:5 91:9 97:5 351:13 380:13"
+witness = "94181a12902355356b6ada2ef7ceb8ecabb7abbf0d86419e0c2327f2dfa402e7"
+
+[source."src/ai/sensors.rs"]
+scope = "same-input"
+addresses = "12:1 18:5 19:5 20:5 21:5 25:5 26:5 27:5 28:5 33:5 34:5 134:5 143:5 144:5 145:5 146:5 292:5 380:5 382:5 527:5 547:5 595:5 669:5 671:14 672:5 680:9 681:9 682:9 683:9 684:9 685:9 686:9 719:11 792:11 914:9 953:5 995:5 1151:5 1224:5 1283:5 1304:5 1305:5 1398:5 1399:5 1401:5 1630:5 1655:9 1656:9 1963:9 1965:9 1972:9 2021:9 2056:9 2062:9"
+witness = "23e2e3a6ff482c25f9f3af47424f8848c0a53f01514fc23901c70c1589134632"
+
+[source."src/ai/simulation.rs"]
+scope = "same-input"
+addresses = "19:9 20:9 21:9 22:9 23:9 24:9 25:9 26:9 27:9 28:9 29:9 30:9 31:9 32:9 33:9 34:9 35:9 36:9 37:9 38:9 39:9 41:9 43:9 90:5 98:13 192:5 240:5 241:5 405:5 482:5 605:9 665:17 671:17 813:9 877:13 1007:9 1090:9 1101:9"
+witness = "7ff9a50c08972b0473aecbc9b09c2f4a83e1714ab6e5427435511704bc4042e4"
+
+[source."src/ai/trainer.rs"]
+scope = "same-input"
+addresses = "49:9 50:9 51:9 52:9 53:9 54:9 67:9 72:9 89:9 90:9 91:9 92:9 93:9 193:16 194:16 195:16 196:16 197:16 198:16 199:16 200:16 201:16 251:5 252:5 253:5 254:5 255:5 256:5 257:5 258:5 259:5 260:5 261:5 262:5 263:5 264:5 265:5 266:5 267:5 268:5 273:5 274:5 275:5 276:5 277:5 278:5 279:5 280:5 281:5 282:5 283:5 284:5 285:5 286:5 287:5 288:5 289:5 294:5 295:5 296:5 297:5 298:5 299:5 300:5 301:5 302:5 303:5 304:5 305:5 306:5 307:5 308:5 309:5 310:5 311:5 312:5 347:9 376:5 377:5 378:5 379:5 380:5 381:5 382:5 383:5 384:5 385:5 386:5 387:5 388:5 389:5 390:5 391:5 392:5 428:9 548:5 699:5 708:5 709:5 712:5 714:13 733:5 735:13 747:5 749:5 782:9 783:9 784:9 786:9 858:9 882:9 883:9 900:9 905:9 929:9 930:9 988:9 989:9 1099:9 1147:9 1148:9 1155:13 1160:17 1192:9 1193:9 1198:13 1202:17 1284:5 1285:5 1286:5 1304:9 1319:9 1320:9 1325:5 1326:5 1327:5 1328:5 1329:5 1330:5 1354:5 1355:5 1356:5 1517:5 1524:5 1612:5 1626:5 1711:9 1712:9 1713:9 1714:9 1743:9 1744:9 1745:9 1746:9 1813:9 1818:9 1826:9"
+witness = "f36214a39d9720a74bdc43c539e69d7ce37ae0f8b096495e2c2e2cdb3efdd316"
+
+[source."src/ai/training_journal.rs"]
+scope = "same-input"
+addresses = "14:16 15:16 20:9 21:9 22:9 23:9 24:9 29:9 30:9 31:9 32:9 33:9 34:9 59:5 60:5 110:9 111:9 180:5"
+witness = "dd1891af03908f855c5c6e24a7e378d975c093c8065fd91c0fef488179066751"
+
+[source."src/allocation_profile.rs"]
+scope = "same-input"
+addresses = "11:8 17:5 18:5 19:5 20:5 21:5 22:5 30:5 31:5 32:5 110:9 111:9 112:9 116:5"
+witness = "8014cba6c9608d025f16cfa37a34c1be9b1af3f3e0a22fa998538e10567ab2b3"
+
+[source."src/atelier_tests.rs"]
+scope = "same-input"
+addresses = "17:15 84:5 125:5"
+witness = "9d150b99aa2646512dd910f5d20494be03f421c185e055aff97829c8efb0a2bf"
+
+[source."src/audio.rs"]
+scope = "same-input"
+addresses = "9:9 10:9 11:9 15:9 24:5 54:9 66:9 113:9 350:9 351:9 375:5 376:5 377:5 378:5 379:5 380:5 381:5 400:7 675:9"
+witness = "c07d7cbc642f3e18c35106ed7e18a25722e41f7f741ae1541f209a5ab7f92ffc"
+
+[source."src/audio/foley.rs"]
+scope = "same-input"
+addresses = "10:5 11:5 12:5 16:5 17:5 152:11 231:13"
+witness = "26a063777b76ba3f564a67b9270571af1aaf7abcd8c5e282e94f8639d9e3552e"
+
+[source."src/balance_audit.rs"]
+scope = "same-input"
+addresses = "14:5 16:5 41:5 42:5 46:5 51:5 52:5 53:5 54:5 55:5 56:5 57:5 58:5 59:5 60:5 61:5 62:5 146:13"
+witness = "e2df5b348f6a7c89b9438bcc441a57f3f386acd21381719dc8e2273bd696a1ee"
+
+[source."src/bench.rs"]
+scope = "same-input"
+addresses = "43:5 44:5 65:5 224:5 327:5 334:5 341:5 356:9 357:9 358:9 359:9 360:9 374:9 378:9 544:9 557:9 574:13 579:13 583:13 600:5 612:5 625:9 627:9 628:9 662:5 681:9 682:9 683:9 684:9 685:9 686:9 691:9 692:9 714:13 716:13 787:9 788:9 893:5 908:5 936:9 937:9 938:9 939:9 940:9 941:9 942:9 943:9"
+witness = "40002308c8e524dcdd72e04a5c29b02e48645262060f5f50f536b0f0aa5994ba"
+
+[source."src/bench/audit_io.rs"]
+scope = "same-input"
+addresses = "22:5 23:5 24:5 25:5 26:5 27:5 28:5 32:11 87:5 93:5 94:5 95:5 96:5 97:5 100:5 187:5 235:5 236:5 237:5 264:11 268:5 281:9 287:9"
+witness = "2f5a6f81249adb19c5988d10aab6a153c51b2e862972ade445cd3f64277d3c5d"
+
+[source."src/bench/audit_matrix.rs"]
+scope = "same-input"
+addresses = "18:7 19:7 20:7 115:9 156:5 157:5 158:5 198:9 199:9 202:5 278:11 282:13 285:17 286:17"
+witness = "36dc908295b93cd1cf8f24ea2b8fa0b4b558ba00c44356714c4144ab27c52ae0"
+
+[source."src/bench/audit_timing.rs"]
+scope = "same-input"
+addresses = "6:5 7:5 8:5 9:5 10:5 11:5 12:5 13:5 14:5 15:5 16:5 17:5 18:5 19:5 20:5 21:5 22:5 23:5 24:5 28:15 63:5 64:5 77:1"
+witness = "c727a13b0e3f8e7a412a84d7f9f8f80acf9fcb213c5b787d05457aed20071d76"
+
+[source."src/bench/audit_training.rs"]
+scope = "same-input"
+addresses = "54:5 73:5 108:9"
+witness = "1d63ad78edac906f91b53cbb57b3a4542ff56fc39ab68df75939fde41e6ab581"
+
+[source."src/bench/live_matrix.rs"]
+scope = "same-input"
+addresses = "27:7 33:7 38:5 39:5 103:5 104:5 105:5 106:5 171:5 172:5 173:5 174:5 195:5 196:5 197:5 198:5 199:5 200:5 201:5 202:5 203:5 204:5 205:5 206:5 207:5 208:5 209:5 210:5 215:5 216:5 217:5 232:5 233:5 234:5 235:5 236:5 237:5 242:5 243:5 244:5 249:9 265:5 266:5 267:5 268:5 269:5 270:5 271:5 272:5 273:5 274:5 275:5 276:5 277:5 278:5 283:5 284:5 285:5 286:5 287:5 292:5 293:5 294:5 472:5 473:5 474:5 545:5 546:5 600:5 605:5 606:5 626:5 627:5 628:5 629:5 630:5 631:5 632:5 633:5 634:5 635:5 636:5 637:5 638:5 639:5 712:17 754:25 771:25"
+witness = "7b3414e1466ddda063dd85115e7a52fa302bb4fad466feaff5f352b44993297d"
+
+[source."src/bench/network_live.rs"]
+scope = "same-input"
+addresses = "109:21 145:21 146:21 147:21 148:21 280:21 285:21 296:21 328:5 329:5"
+witness = "a9e19dcb034737e738b474207ac61d834f52039d61bb75d82beddbb61b7b53f0"
+
+[source."src/bench/replication_samples.rs"]
+scope = "same-input"
+addresses = "122:17 136:17"
+witness = "d5a53826f46c53854a95fa049249038606a9c89ab38d52e35235968fea672989"
+
+[source."src/camera_input.rs"]
+scope = "same-input"
+addresses = "38:1"
+witness = "99007079ad1357c746710f9b3f41effb0b55d3384b82c92ed7963af922ad24bb"
+
+[source."src/cli.rs"]
+scope = "same-input"
+addresses = "117:9 234:5 235:5 298:5"
+witness = "95c0081127f9c293ed02f711b6974f3b186c096bf3587a44fc050d43a28631ec"
+
+[source."src/content/mobs.rs"]
+scope = "same-input"
+addresses = "9:9 10:9 11:9 12:9 13:9 14:9 15:9 304:5 307:5 565:17 605:9"
+witness = "ac0620bde0aaa35c016f9a6beb6bb3f6e17028f0dac0cb8ef49a9d2a21302ef4"
+
+[source."src/content/passives.rs"]
+scope = "same-input"
+addresses = "13:1 22:11 62:11"
+witness = "e8a790ae2afe099c1406999c208e89d49a819b6e47b95e56d1d0978563140a9c"
+
+[source."src/content/structures.rs"]
+scope = "same-input"
+addresses = "175:5 195:5 222:9 420:5 622:13 623:13"
+witness = "902050701ca615cb208344ef06ade755e81b64c9f90f9f7dae616b8d4df76031"
+
+[source."src/content/structures/placement_contract.rs"]
+scope = "same-input"
+addresses = "57:5 68:5"
+witness = "722d60e1a159ff340e62c4c25cf88f3512b2db727a6101b2a2f639c47783b2f3"
+
+[source."src/content/weapons.rs"]
+scope = "same-input"
+addresses = "7:9 8:9 9:9 37:11 87:9 88:9"
+witness = "e4927f06c654673488e3dd85ebad534c453ccd057efe54ef15412abf0a97a545"
+
+[source."src/core/atomic_file.rs"]
+scope = "same-input"
+addresses = "85:9 86:9"
+witness = "2df27286feb46be14a520a0bbbbf3c69a6687048d084fcf80c9979ec72181fce"
+
+[source."src/core/blue_noise.rs"]
+scope = "same-input"
+addresses = "10:12 47:9"
+witness = "6d23125787800fcf7edddaedbfa3f17107303fa592181ec8ac0f0c2252f833a1"
+
+[source."src/core/crowd.rs"]
+scope = "same-input"
+addresses = "15:9 16:9 17:9 18:5 19:5 20:5 21:5 24:5 25:5 26:5 27:5 28:5 29:5 420:9 421:9 422:9 468:13 522:9 554:9 570:9 612:9"
+witness = "3729e7d66813d0ba056d94a39d5048863bb0948b6c003a4ab414d819107eeee1"
+
+[source."src/core/math.rs"]
+scope = "same-input"
+addresses = "207:5 256:9 286:9 398:9 406:9"
+witness = "57b81c0920cc3e3b4c22d933da9a2ce46cb3efefd654b6b016482867223a8be5"
+
+[source."src/core/random.rs"]
+scope = "same-input"
+addresses = "13:5 14:5 57:1 319:9 323:9"
+witness = "1b1f715d59676fb30597ab65206a5546889b37c707365e559d5cc81e22ff5ff3"
+
+[source."src/core/spatial_grid.rs"]
+scope = "same-input"
+addresses = "16:5 18:5 20:5 28:5 29:5 69:5 77:5 78:5 79:5 80:5 81:5 82:5 83:5 85:5 86:5 87:5 88:5 89:5 91:5 93:5 94:5 95:5 96:5 97:5 200:17 685:9 762:17 797:9 906:9 907:9 975:11 988:17 1044:9 1064:13 1083:13 1092:17 1099:13 1110:13 1129:13 1155:13 1161:13 1175:13 1182:13 1202:9 1213:9 1227:17 1230:17 1264:9 1280:9 1303:9"
+witness = "2a146424c6d739e6791cb1e88c09e44e01ef4c42630a5c455cd1c860dcb26d78"
+
+[source."src/core/time.rs"]
+scope = "same-input"
+addresses = "21:33 48:5 49:5"
+witness = "43276728f8a61c685f0c267082de11ce6b6290f6b926f66fb84df891999bfee8"
+
+[source."src/ecs/components/combat.rs"]
+scope = "same-input"
+addresses = "5:5 6:5 7:5 8:5 9:5 10:5 15:5 16:5 17:5 22:9 23:9 67:9 68:9 69:9 70:9 71:9 72:9 90:5 95:11 95:25 96:17 101:9 102:9 103:9 104:9 105:9 106:9 239:9 240:9 242:5 244:9 246:9 247:9 249:9 250:9 252:5 254:9"
+witness = "15bd53cb286e8a18db6b6c48230d079dc323190a58f0f05b7dd302023f164a58"
+
+[source."src/ecs/components/inventory.rs"]
+scope = "same-input"
+addresses = "12:5 13:5 14:5 16:5 17:5 18:5 19:5 20:5 21:5 22:5 23:5 24:5 25:5 26:5 27:5 28:5 29:5 30:5 31:5 33:5 34:5 35:5 36:5 37:5 38:5 39:5 40:5 41:5 44:5 46:5 48:5 49:5 51:5 52:5 53:5 54:5 55:5 56:5 57:5 58:5 59:5 60:5 61:5 62:5 63:5 64:5 65:5 66:5 67:5 68:5 69:5 70:5 71:5 72:5 73:5 74:5 80:5 81:5 82:5 83:5 84:5 85:5 86:5 88:5 89:5 90:5 91:5 92:5 94:5 95:5 98:5 100:5 102:5 104:5 106:5 107:5 108:5 109:5 110:5 111:5 112:5 113:5 114:5 115:5 117:5 118:5 120:5 122:5 123:5 125:5 126:5 127:5 129:5 134:9 135:9 136:9 137:9 138:9 139:9 140:9 141:9 146:9 147:9 152:19 153:20 154:20 154:38 156:24 156:43 157:26 157:45 158:29 158:48 159:5 160:5 161:5 175:9 176:9 177:9 178:9 179:9 180:9 224:9 225:9 226:9 227:9 230:9 231:9 232:9 233:9 236:9 237:9 238:9 240:9 277:9 278:9 279:9 280:9 281:9 282:9 285:9 286:9 287:9 288:9 289:9 293:9 294:9 297:9 298:9 300:9 302:9 772:9 866:9 868:9"
+witness = "814a533c0a295450470ec890e4c77ea9c51815160626482038699dd776dbbf44"
+
+[source."src/ecs/gems.rs"]
+scope = "same-input"
+addresses = "43:13 44:13 51:13 75:9 79:9 88:9"
+witness = "01fae79d9ace992c87d205f7e14e3b897378c44f98e21d5e459f372d4145b283"
+
+[source."src/ecs/mobs.rs"]
+scope = "shape-only"
+addresses = "40:1 199:1 218:5 219:5 242:9 268:9 277:9 278:9 279:9 284:9 285:9 286:9 287:9 288:9 561:9 566:9"
+witness = "161fcdcdad3cdaebbd4d910bd820b74fa71365581257cc36590551fce1c53b08"
+
+[source."src/ecs/observer.rs"]
+scope = "same-input"
+addresses = "44:10 44:20 44:29 44:39 44:53 44:64 46:14 46:26 46:36 49:16 49:30 52:66 53:29 54:28 68:15 101:9 105:13 131:5 177:9 196:13 224:13 240:13 322:17 326:9 611:9"
+witness = "dd7b84a25f48719fb181ec318c113764a87bf47f156db99a16a511fb4ca11999"
+
+[source."src/ecs/observer/boss_fields.rs"]
+scope = "same-input"
+addresses = "228:9 233:9 400:9"
+witness = "31fdf64ffd7f23a6ec4685819fe97753f395bd1d3560a79d0803cb9f91e825ef"
+
+[source."src/ecs/observer/effect_probe.rs"]
+scope = "same-input"
+addresses = "34:5"
+witness = "93f75f6de8f9a506be94c2a2915d410f277c7a53fb70fcbfe572d2454109bc02"
+
+[source."src/ecs/observer/environment.rs"]
+scope = "same-input"
+addresses = "11:9 43:9 67:9 76:9 89:9 106:9 133:9 138:13 164:9 196:5 200:5"
+witness = "fcacd5b58035cbfed3a273f7d7087bd6311c276e3545c4482050f037397e9df4"
+
+[source."src/ecs/observer/model_fields.rs"]
+scope = "same-input"
+addresses = "55:13"
+witness = "118c3fb8996710bcf19ec81f56384973bbde0829d7257de7d9605162bbb24d0b"
+
+[source."src/ecs/observer/trace_sink.rs"]
+scope = "same-input"
+addresses = "207:9 295:20"
+witness = "1fe59556b87abb38f3be6b389f1370908e6b35401a1ffdfac24a4459eb567c6c"
+
+[source."src/ecs/systems/arena.rs"]
+scope = "same-input"
+addresses = "53:5 66:9"
+witness = "67a95f9bbfa1e9598b4af0c049b0850837dc17c5a6e676af0f9cddcc7711ac20"
+
+[source."src/ecs/systems/arena/tests.rs"]
+scope = "same-input"
+addresses = "19:7"
+witness = "f3d0b50f1cb2040b01873b9a61bca19bf7e76e8f5fe13717d78c36e4b93fc4e8"
+
+[source."src/ecs/systems/boss_ai.rs"]
+scope = "same-input"
+addresses = "227:5 390:5 481:5 483:5 504:5 616:5 968:9"
+witness = "bb8e74a82017a6595bf9c2606acfdb096bd3b219131629c4d531d01e9da1f2f9"
+
+[source."src/ecs/systems/combat.rs"]
+scope = "same-input"
+addresses = "12:6 18:9 19:15 24:5 25:5 26:5 30:5 31:5 32:5 33:5 34:5 35:5 129:5 130:5 131:5 132:5 133:5 134:5 135:5 136:5 137:5 138:5 139:5 140:5 141:5 142:5 143:5 144:5 145:5 146:5 147:5 148:5 149:5 153:5 154:5 155:5 156:5 157:5 158:5 159:5 160:5 161:5 162:5 163:5 164:5 165:5 166:5 167:5 168:5 169:5 170:5 171:5 172:5 173:5 174:5 175:5 567:5 1096:9 1495:5 1499:9 1675:9 1702:25 1708:9 1719:9 1726:9 1761:9 1769:13 1772:17 1774:17 1779:9 1813:14 1814:9 1821:17 1822:21 1839:17 1842:25 1850:21 1899:24"
+witness = "30dfed7625496021bf904783ae124c0ce6694555f179e8b3aa7f3670be46cf5f"
+
+[source."src/ecs/systems/combat/gem_merge_tests.rs"]
+scope = "same-input"
+addresses = "4:6 63:5 71:5 73:5 74:5 93:9 137:5 138:5 145:5 151:5 152:5 161:16 195:9"
+witness = "5f4104ac6dce6bc2c3897b98e83207d551df5a4d71a7d66eaff42aef1f518435"
+
+[source."src/ecs/systems/combat/structure_death_contract.rs"]
+scope = "same-input"
+addresses = "35:19 51:5 73:5 92:5 99:5"
+witness = "07b89b73172a8496aaa01c7f8c38fe2dd289ce7f77bd363a43340174f606d631"
+
+[source."src/ecs/systems/coop.rs"]
+scope = "same-input"
+addresses = "127:5 189:5 195:5 477:5"
+witness = "cbf1a94e5b1d375fbe98d300c56d19f134acfa7df25bad060e9af364b985fb1d"
+
+[source."src/ecs/systems/coop/soul_link_tests.rs"]
+scope = "same-input"
+addresses = "9:11 10:16 11:13 11:28 19:14 106:6 146:13 220:5"
+witness = "fa180845f567796cbdc6c3ff418d8f1191d6cccc39edcb707e6a56b67c20a63f"
+
+[source."src/ecs/systems/movement.rs"]
+scope = "same-input"
+addresses = "10:1 166:5 219:5 453:5 475:13 535:17 537:17 584:9 602:9"
+witness = "c31321a3f8265b560078ea942525f0000c9fccff7f53787bbeb8ed11d28b61fb"
+
+[source."src/ecs/systems/skills.rs"]
+scope = "same-input"
+addresses = "16:6 20:5 21:5 22:5 23:5 24:5 25:5 26:5 27:5 32:5 33:5 34:5 35:5 36:5 37:5 41:5 42:5 43:5 44:5 48:5 49:5 50:5 51:5 52:5 53:5 54:5 55:5 934:29 1708:5 1790:13 1835:25 2024:5 2382:9 2385:9 2393:9 2478:13 2512:13 2555:9 2556:9 2563:13 2588:9 2592:13 2607:9 2626:9 2628:9 2682:9"
+witness = "d4876dd049270ec0f242ac0f8c779bdbbfee99cdae6310882c3cff042301caf1"
+
+[source."src/ecs/systems/skills/ranged_tests.rs"]
+scope = "same-input"
+addresses = "10:19 41:7 94:5 95:5"
+witness = "efa5ef72cd551401dd11088fd0e879b294d2d4ace3ef566192dc247663bcf18f"
+
+[source."src/ecs/systems/tick.rs"]
+scope = "same-input"
+addresses = "13:9 14:9 15:9 20:9 21:9 181:13 229:9 230:9"
+witness = "f17a1d887068fb80b46d03b2875a04ce28a792487093013d30f7c25fd96b64b8"
+
+[source."src/ecs/table.rs"]
+scope = "shape-only"
+addresses = "6:33 9:10"
+witness = "6a3af56357be3b232143a58e6cf19a93a654f272ff184b8a3de8dead9f00fcdc"
+
+[source."src/ecs/world.rs"]
+scope = "same-input"
+addresses = "32:9 92:9 93:9 94:9 95:9 96:9 97:9 98:9 99:9 100:9 101:9 102:9 103:9 104:9 105:9 110:9 111:9 112:9 113:9 135:9 136:9 137:9 138:9 139:9 140:9 141:9 142:9 147:9 148:9 149:9 159:9 163:9 221:10 264:9 270:9 349:9 350:9 351:9 352:9 353:9 354:9 359:9 360:9 361:9 362:9 363:9 384:9 385:9 395:10 406:9 424:9 425:9 426:9 427:9 428:9 429:9 430:5 433:9 436:9 437:24 438:24 441:9 442:9 443:9 444:5 445:5 446:9 447:9 448:9 451:9 454:24 456:9 457:9 458:9 459:9 460:9 461:9 462:9 463:9 464:9 465:9"
+witness = "5157a23dc9d35a855bd867d14ceacadbeadf0f29b73b15322ee68d0fcde87900"
+
+[source."src/main.rs"]
+scope = "same-input"
+addresses = "81:5 280:5 403:5 412:5 415:5 425:5 427:5 455:13 482:17 961:13 1535:13 1763:5 1837:9 1876:13 1893:17"
+witness = "4df7e1b2dc258844b4ab2fab0e87d43e1a490b4eba19dc2c391c39e41a35cab1"
+
+[source."src/network/acceptance.rs"]
+scope = "same-input"
+addresses = "17:5 18:5 19:5 20:5 25:5 26:5 27:5 31:5 32:5 33:5 34:5 35:5 63:5 64:5 65:5 81:5 82:5 83:5 84:5 85:5 86:5 90:5 91:5 92:5 93:5 94:5 95:5 96:5 97:5 98:5 99:5 100:5 101:5 102:5 104:5 105:5 106:5 134:9 229:5 230:5 231:5 232:5 233:5 234:5 235:5 236:5 237:5 238:5 288:5 305:5 307:5 308:5 309:5 310:5 311:5 312:5 313:5 319:5 449:5 450:5 451:5 452:5 453:5 460:5 461:5"
+witness = "dd0c70ee8a2eea42a92e986ad943756f240b4edcaaa109b5f6b51fa7d2e4dfc7"
+
+[source."src/network/acceptance_v5.rs"]
+scope = "same-input"
+addresses = "98:5 223:5 488:5"
+witness = "6c3d8abae0ea56c8459fa64f093452982e3e4211bc44c20d8726d6fdbb67e54a"
+
+[source."src/network/client_effects.rs"]
+scope = "same-input"
+addresses = "18:5 19:5 20:5 21:5 24:6 37:5 40:5"
+witness = "62fbaa7549e4dab4acf0e943950a9a9e10f3a4350c746a55ce6bfa57cd77d707"
+
+[source."src/network/client_projection.rs"]
+scope = "same-input"
+addresses = "21:9 22:9 23:9 24:9 25:9 26:5 27:5 28:5 29:9 30:5 31:9 32:5 33:9 34:9 35:9 36:9 37:5 38:5 39:5 40:5 41:5 42:5 78:5 79:5 95:5 96:5 179:9 388:9"
+witness = "a6991b3209192228b9a26426e9ee6b12469fc76afca12a376978027fddff4bec"
+
+[source."src/network/client_projection/narrow_track_tests.rs"]
+scope = "same-input"
+addresses = "17:5 67:5 69:5 76:5 77:5 105:9"
+witness = "3153d21aa99f2dccc6aba44d9a5dbea9017afa772131f0075d728ad616922e70"
+
+[source."src/network/datagram_limit_tests.rs"]
+scope = "same-input"
+addresses = "14:5 30:9 72:5 74:5 393:5"
+witness = "b3b37485563094fc04043d71502b3d1e3609c271ad30656aa0a89b0d17fbca33"
+
+[source."src/network/diagnostics.rs"]
+scope = "same-input"
+addresses = "6:9 7:9 8:5 9:5 22:9 23:9 24:9 29:9 44:9 45:5 46:5 47:5 48:5 49:5 50:5 51:5 77:13 82:9 166:21 172:17 201:21 203:21"
+witness = "936e1b9acd0f5154fb6a498a3df150822eb0c27463886a8d1c6b121e5b6da515"
+
+[source."src/network/driver.rs"]
+scope = "same-input"
+addresses = "12:9"
+witness = "e2ab6869f5f66ea8a69d2b8a99dfd14c5b6461d2414aa61d1d0197c2dd8cf5e2"
+
+[source."src/network/frame_timing.rs"]
+scope = "same-input"
+addresses = "10:1 91:5 92:5 97:5 98:5 99:5 100:5 101:5 114:5 115:5 116:5 117:5 137:5 138:5 389:13"
+witness = "915af1a59a397612a4af399acda71a04218f36d74beaf85a06e8605c8324ac06"
+
+[source."src/network/iroh_link.rs"]
+scope = "same-input"
+addresses = "19:7 28:6 29:6 32:5 33:5 34:5 35:5 36:5 37:5 38:5 39:5 45:5 47:5 49:5 51:5 52:5 53:5 54:5 135:9 280:5 286:5 298:5 351:5 353:5 354:5 532:9"
+witness = "0629190d00049f1771486e820c798162d7caa8011e0d6b19040998213c048e9d"
+
+[source."src/network/n1_wire_contract.rs"]
+scope = "same-input"
+addresses = "99:5 135:5 158:5 181:5 297:5 301:5"
+witness = "3f9f73a19e2bf5b14813c420551abcb7fd368b1e63f0dd29a0d839194482e475"
+
+[source."src/network/ordered_action_audit.rs"]
+scope = "same-input"
+addresses = "25:5 26:5"
+witness = "fa33c9abc4e037a2c6690ddf41220aa98d1770b06a5e1f0844dbfa15429c11e9"
+
+[source."src/network/ordered_action_link.rs"]
+scope = "same-input"
+addresses = "6:28 7:28 8:28 9:28 12:5 13:5 14:5 24:5 25:5 26:26 27:26 107:13 113:13"
+witness = "c772fb9d6c0d92efcfbfb6537e7e20efe45ec993b9305f22aa786c510c1f3712"
+
+[source."src/network/prediction_audit.rs"]
+scope = "same-input"
+addresses = "82:5 83:5"
+witness = "fc9b7b7823d371794cc39bcf2892ad319ca7fc5c9e3c54e65279eed063f3ca82"
+
+[source."src/network/queue_budget_tests.rs"]
+scope = "same-input"
+addresses = "17:9"
+witness = "d55c83297b4ac05f367f921f35d66e418c378de1a6f4887071d25443639a96dc"
+
+[source."src/network/reconnect_tests.rs"]
+scope = "same-input"
+addresses = "38:5 296:21 384:5"
+witness = "4dc6f657e49ec48c19875e08fc6cb19010760808dfb6a8bc8ee87151e439ce3d"
+
+[source."src/network/replication_audit.rs"]
+scope = "same-input"
+addresses = "6:18 7:7 15:16 16:16 17:5 18:5 19:5 24:5 25:16 26:16 44:5 114:16 115:16 116:16 117:5 151:9 155:9"
+witness = "2c6eb939a40f23506599b5f9a1f009738d7e6155f097366655d497853536f94e"
+
+[source."src/network/replication_delta_tests.rs"]
+scope = "same-input"
+addresses = "8:7 13:17 14:15 26:5 28:5 41:5 87:9 91:9 186:5"
+witness = "1fc09424b3c4a47d4ff012f818cd8b1fe01d2aea332714e885532bb0f9982af6"
+
+[source."src/network/session.rs"]
+scope = "same-input"
+addresses = "64:18 71:6 74:5 81:9 83:10 87:9 89:10 132:5 133:5 134:5 135:5 244:5 245:5 265:5 266:5 267:5 268:5 269:5 270:5 271:5 272:5 273:5 274:5 275:5 276:5 277:5 278:5 279:5 281:5 282:5 283:5 284:5 285:5 286:5 287:5 288:5 289:5 292:5 293:5 294:5 295:5 296:5 360:5 361:5 362:5 363:5 364:5 365:5 369:5 370:5 404:5 405:5 406:5 407:5 408:5 409:5 410:5 411:5 413:5 414:5 415:5 416:5 417:5 418:5 419:5 420:5 421:5 423:5 594:9 732:9 769:9 779:9 849:5 873:5 874:5 875:5 876:5 881:5 882:5 883:5 888:5 889:5 890:5 891:5 892:5 893:5 894:5 895:5 896:5 897:5 898:5 899:5 900:5 901:5 902:5 903:5 904:5 905:5 906:5 907:5 908:5 909:5 910:5 911:5 912:5 913:5 914:5 915:5 916:5 917:5 918:5 919:5 920:5 921:5 922:5 923:5 924:5 925:5 926:5 1267:9 1311:21 1366:11 1367:10 1368:12 1372:5 1373:5 1768:13 1829:13 1830:13 2093:9 2218:9 2229:9 2335:13 2346:9 2347:9 2367:9 2368:9 2370:9 2372:9 2377:13 2433:9"
+witness = "e96cd83de4c50ec02915e02d33aeb65d8fc1e52afd3d255c971b19ed19ea8a93"
+
+[source."src/network/snapshot.rs"]
+scope = "same-input"
+addresses = "33:6 73:5 223:5 224:5 225:5 255:5 256:5 291:9 492:9 497:9 503:9 530:9 531:9 534:9 556:9 557:9 570:9 577:9 631:10 698:15 701:9 702:9 703:9 719:13 721:13"
+witness = "17eb2c5573903f3dbade05a4bd1429586939a9d2295174d45a3f098a4ce1e1e6"
+
+[source."src/network/snapshot_codec.rs"]
+scope = "same-input"
+addresses = "15:5 16:5 17:5 42:9 75:5 76:5 110:9 127:9"
+witness = "c301c8792e408683984eac4dafc30e409d96a7312d13e16835c397673ace9ef7"
+
+[source."src/network/snapshot_guest_tests.rs"]
+scope = "same-input"
+addresses = "90:5"
+witness = "b9a8a7866010520e7697446d551aec0ba443c3088e41d9fa97dc964d5c2c375e"
+
+[source."src/network/snapshot_projection.rs"]
+scope = "same-input"
+addresses = "27:1 85:1 124:1 132:1"
+witness = "21489bc19be6f6058f58f2085767b382ac503162741dd6547cef2777c5d4489b"
+
+[source."src/network/snapshot_v1.rs"]
+scope = "same-input"
+addresses = "7:11 13:5 14:5 15:5 16:5 17:5 18:5 19:5 20:5 21:5 22:5 23:5 24:5 25:5 26:5 27:5 28:5 29:5 30:5 31:5 32:5 33:5 34:5 35:5 36:5 37:5 38:5 39:5 40:5 41:5 42:5 43:5 44:5 45:5 46:5 47:5 48:5 49:5 50:5 51:5 52:5 53:5 54:5 55:5 56:5 57:5 58:5 59:5 60:5 61:5 62:5 63:5 64:5 65:5 66:5 67:5 68:5 74:5 75:5 76:5 77:5 78:5 79:5 80:5 81:5 82:5 83:5 84:5 85:5 86:5 87:5 88:5 89:5 90:5 91:5 92:5 93:5 94:5 95:5 96:5 97:5 98:5 99:5 100:5 101:5 102:5 103:5 104:5 105:5 106:5 107:5 108:5 109:5 110:5 115:5 116:5 117:5 118:5 119:5 120:5 125:5 126:5 127:5 132:19 133:20 134:20 134:36 135:24 135:40 136:26 136:42 137:29 137:45 138:5 139:5 140:5 145:9 146:9 147:9 148:9 149:9 150:9 151:9 152:9 157:9 158:9 163:9 164:9 165:9 166:9 167:9 168:9 169:9 170:9 175:9 176:9 181:9 182:9 183:9 184:9 185:9 186:9 191:9 192:9 193:9 194:9 195:9 196:9 197:9 208:9 210:9 211:9 212:9 213:9 214:9 215:9 216:9 222:9 223:9 224:9 225:9 226:9 227:9 228:9 229:9 230:9 231:9 232:9 233:9 234:9 235:9 236:9 237:9 238:9 239:9 240:9 241:9 242:9 243:9 244:9 249:9 250:9 251:9 252:9 253:9 254:9 255:9 256:9 257:9 258:9 259:9 260:9 265:9 266:9 267:9 268:9 269:9 270:9 271:9 272:9 273:9 278:9 279:9 280:9 281:9 286:9 287:9 288:9 289:9 290:9 291:9 292:9 293:9 294:9 295:9 296:9 297:9 298:9 303:9 304:9 305:9 306:9 307:9 308:9 313:9 314:9 315:9 316:9 317:9 318:9 319:9 320:9 321:9 322:9 332:9 335:9"
+witness = "a1c32dccc697f46a076f6cf6774e6072ecf70d7bcf9dd1c4f97d2f6dc306b52e"
+
+[source."src/network/snapshot_v1_tests.rs"]
+scope = "same-input"
+addresses = "9:5 117:5 199:5 227:9"
+witness = "0c4b03c5cf4b6ccbb1ff38943561896295d9d6132218e7622d88251c371f7c31"
+
+[source."src/network/snapshot_validation.rs"]
+scope = "same-input"
+addresses = "65:9"
+witness = "1fe6138fc151456c8b98f4252ffbdb76ed9abc8f251ed0cb68ecb88f1ac72f6d"
+
+[source."src/network/window_service.rs"]
+scope = "same-input"
+addresses = "114:9 138:9 139:9 166:13"
+witness = "7909a222d63b16e0c19bd9241b540f3e90a1042ad770f622ff95d704d0199efe"
+
+[source."src/presentation.rs"]
+scope = "same-input"
+addresses = "8:5 9:5 10:5 11:5 12:5 13:5 14:5 15:5 16:5 17:5 18:5 19:5 20:5 21:5 22:5 23:5 24:5 25:5 26:5 27:5 28:5 29:5 30:5 31:5 32:5 46:1"
+witness = "b7f06e664137a7b758bebb357659e325895290fa3f570bc1a1177d38a644aa01"
+
+[source."src/protocol/commands.rs"]
+scope = "same-input"
+addresses = "5:9 6:9 31:12 31:31 32:18 32:36 33:13 38:5 39:5 46:9 47:9 51:9 52:9 56:9 57:9 61:9 62:9 66:9 70:9 74:9 75:9 76:9 77:9 81:9 82:9 83:9 84:9 88:9 92:9 93:9 94:9 98:9 99:9 103:9 104:9 108:9 109:9 114:9 115:9 116:9 118:5 130:9 144:9"
+witness = "854b34e34620f571ab94b6f3097c0c87a8905bb24fe04c535fb26cbedf3e0c02"
+
+[source."src/qa/director.rs"]
+scope = "same-input"
+addresses = "10:18"
+witness = "0062cebd2db856368aeb83624d8d775070751b2fe61ec58803e0df0e04faf9a4"
+
+[source."src/qa/lab.rs"]
+scope = "same-input"
+addresses = "23:18 24:18 25:18 26:18 34:18 35:18 36:18 45:18 51:5 52:5 53:15 54:9 55:5 56:10 57:5 58:10 59:5 60:11 61:5 62:5 63:5 64:10 65:11 66:12 67:5 68:5 69:5 70:5 71:11 72:5 73:5 74:5 75:5 76:5 77:11 78:5 79:5 80:5 81:5 82:5 83:5 84:5 85:10 86:11 87:5 88:12 89:5 90:10 91:5 92:11 93:12 94:5 95:11 95:15 96:11 96:17 97:5 98:5 99:5 100:5 101:5 102:5 103:5 104:5 105:5 106:10 107:12 108:13 109:5 110:5 111:5 112:16 113:5 114:5 115:11 116:5 117:5 118:5 119:10 120:9 121:5 122:5 123:5 125:17 137:9 138:9 151:9 188:9 1034:25"
+witness = "e9c6ce93f0bb8281e3a1ccea422f9fd8f29e419561f5a8f413b8019a6e3f2d6d"
+
+[source."src/qa/mod.rs"]
+scope = "same-input"
+addresses = "12:7 59:7"
+witness = "57c3e8ed6ecde23314a014678bd44a62a5af9b2743a90f8fdc81c8039a2b76a9"
+
+[source."src/qa/panel.rs"]
+scope = "same-input"
+addresses = "18:7 56:9 63:5 208:25 260:25 263:25"
+witness = "63be8126b1ffeda7fb06f38b10f1ec4e402001fda079e5c9afb7a912667e461a"
+
+[source."src/qa/smoke.rs"]
+scope = "same-input"
+addresses = "22:5"
+witness = "3b6d334cdd2096f26a0ba2ad61eaedd846d8af04f62ef1b1fc8966a6a628de72"
+
+[source."src/qa/tests.rs"]
+scope = "same-input"
+addresses = "81:5 146:5"
+witness = "4b1d8bdd4bdf97972f9a672daad12401e403b670065ba0773dc5fc6a6e67cd71"
+
+[source."src/render/art_review.rs"]
+scope = "same-input"
+addresses = "37:9 116:9 153:5"
+witness = "38de38fbc95f27ea36ceae4150bab6a91d551b8c4c21098f899e81f8c8123d26"
+
+[source."src/render/codex.rs"]
+scope = "same-input"
+addresses = "60:5 159:5 242:5 561:5"
+witness = "f006d1c3b91d01687038ad4bb059444a8cf8eb6d1c1d66e43912fa65269fd1ed"
+
+[source."src/render/dossier.rs"]
+scope = "same-input"
+addresses = "42:5 142:5 149:5 155:5 164:5 232:5 233:5 234:5 235:5 236:5 237:5 267:5 268:5 269:5 270:5 414:5"
+witness = "832e35796904398cf7196b1c1bd28ae8653d144115423daf7ae66ee014d12ccd"
+
+[source."src/render/font.rs"]
+scope = "same-input"
+addresses = "56:5 98:9 107:9 149:9 156:9 164:9 258:9 311:9"
+witness = "56de9abaf6af181f9aee5422bb315c589db9f5f22498d31cf39813fc11a889fd"
+
+[source."src/render/gl_metrics.rs"]
+scope = "same-input"
+addresses = "8:9 10:9 12:9 15:9 17:9 50:10 52:5 69:9 72:9 73:9 158:5 189:9 205:9 224:9 237:9 244:9 265:9 324:9 352:9 364:9 396:13 401:13"
+witness = "9aecd92519c77536d9655ba1f6d80661922b4cd0d942961213f9a97623060ff0"
+
+[source."src/render/main_menu.rs"]
+scope = "same-input"
+addresses = "56:5 57:5 58:5 59:5 60:5 61:5 118:9 259:9 289:9 327:13 334:13 434:9"
+witness = "ef4f55ba107f001e1eda5e496099bd46828c7019337e4436fc38b77b3ae787cb"
+
+[source."src/render/main_menu/config.rs"]
+scope = "same-input"
+addresses = "22:5 40:5 55:5 196:9"
+witness = "ff5042587f64262840c30d4472e9b356b7cfa68c438a31933750da0ebeaf6b62"
+
+[source."src/render/main_menu/packs.rs"]
+scope = "same-input"
+addresses = "101:9"
+witness = "b7dddd2cb3895b154b01af06ed0e400a623b06f6dc0f0255451aee26da78d3cc"
+
+[source."src/render/mob_culling.rs"]
+scope = "same-input"
+addresses = "96:5 177:9 178:9 179:9 180:9 181:9 182:9 183:9 313:5 317:5 369:9"
+witness = "73db7ec5442b76a863e584aaf80d2e77144feb5692cc0c33b6e0294a78620ec2"
+
+[source."src/render/mob_hits.rs"]
+scope = "same-input"
+addresses = "84:5 85:5 86:5 87:5 88:5 89:5 90:5 91:5 98:16 99:5 100:5 101:5 102:5 103:5 104:5 105:5 106:5 109:17 289:9 382:13 516:9"
+witness = "7bd4ca1744cde9afe7ae055c4af9cddb435e08ae3bafaafe9c3bfafe13148d27"
+
+[source."src/render/mob_hits/boss.rs"]
+scope = "same-input"
+addresses = "16:5 17:5 18:5 19:5 20:5 21:5 22:5 23:5 24:5 25:5 29:27 308:13"
+witness = "534c70b935e623c012e2c4dbecdfa0ab03670cf8a6161a4101528973453fe64d"
+
+[source."src/render/mob_hits/feedback.rs"]
+scope = "same-input"
+addresses = "17:9 17:16 18:15 18:22 19:12 24:5 25:5 26:5 27:5 28:5 162:5 163:5 164:5 165:5 166:5 174:5 250:9 251:5 252:5 253:5"
+witness = "e09480b0ee9958bb4d41b4303f0382339c88f3bd3393fc16d3ef830d9d15fb35"
+
+[source."src/render/renderer.rs"]
+scope = "same-input"
+addresses = "20:7 908:9 912:9 916:9 922:9 926:9 930:9"
+witness = "357ea8a1a0206721d740b5fd45709b0c0b1cb0daa2969413d6f640de2e7a5c47"
+
+[source."src/render/renderer/stage.rs"]
+scope = "same-input"
+addresses = "10:1 165:5 357:9 393:9 399:9 407:9 413:9 423:9 425:13"
+witness = "c07c5a441693619cdd8edadbbf69eb1919e9f0090c80ea300b41edda564f5fb1"
+
+[source."src/render/settings.rs"]
+scope = "same-input"
+addresses = "109:5 168:5 226:5 235:5 398:5"
+witness = "725276818bd27cbfcf773d1748fad408918deaeb6e015cda07737562885906c0"
+
+[source."src/render/sprites.rs"]
+scope = "same-input"
+addresses = "40:9 85:21"
+witness = "e82eae9c0b1bbbda81666bbb7993a26c6a7619675960fd9456dcb92ea97f27c7"
+
+[source."src/render/sprites/lodges.rs"]
+scope = "same-input"
+addresses = "147:9 148:9 149:9 176:9"
+witness = "690f7aa00db2c5a74bc1e25b80ec8040b24b95aba3241daab1ca3f935facd018"
+
+[source."src/render/sprites/paladin.rs"]
+scope = "same-input"
+addresses = "20:5 21:5 22:5 23:5 24:5 25:5 26:5 27:5 28:5 29:5"
+witness = "76b7ed6c6d93d5e575ccd244b33c5380faf3a43ed4bc7bd53669f5cf2e358139"
+
+[source."src/render/sprites/paladin/gait.rs"]
+scope = "same-input"
+addresses = "15:5 16:5 17:5 18:5 19:5 20:5 21:5 22:5 27:5 28:5 73:9 205:16 206:16 225:27 227:10 252:9"
+witness = "12fc3d332c95953034afb7d88da0e2d6f1564811faf402f3d1a830bfe95fb3d6"
+
+[source."src/render/textures.rs"]
+scope = "same-input"
+addresses = "13:9 34:9 35:9 158:5 159:5 192:9 193:9 278:9 281:9 309:9 316:9 718:13"
+witness = "b3b60e67279288cc57c28cfc62abd9f06c1a8527c0e92f3bbc2beec6ddcf852a"
+
+[source."src/render/textures/packs.rs"]
+scope = "same-input"
+addresses = "12:7 18:13 18:20 18:27 22:5 23:5 25:5 27:5 32:5 33:5 77:9 78:9 98:9 123:9"
+witness = "c7a772e74a66d63f95a6571b78a3c1d52deea88fbf0b33f29d2936951a59e40d"
+
+[source."src/render/ui/boss.rs"]
+scope = "same-input"
+addresses = "21:5 22:5"
+witness = "7a11241ad932e31d39bf72c4cd4199f2cb680035312f299983b4101e7a6fb756"
+
+[source."src/render/ui/boss/data.rs"]
+scope = "same-input"
+addresses = "5:9"
+witness = "af6078ddf3f468982a9fba74ef80581b929b102b2a369a6616aff56b607bb968"
+
+[source."src/render/ui/boss/draft.rs"]
+scope = "same-input"
+addresses = "6:5 18:5 19:5 20:5 21:5 22:5 23:5 24:5 25:5 26:5 27:5 28:5 29:5 30:5 31:5"
+witness = "a23b06dd8f735ca77ceab647181e899d01077b84db48c7f4e992ac5afa186497"
+
+[source."src/render/ui/data.rs"]
+scope = "same-input"
+addresses = "7:5 8:5"
+witness = "e01fdc3929392df8cb834426cecd13c8ae062095d0a77ed28648fdef8cae4ad2"
+
+[source."src/render/ui/director.rs"]
+scope = "same-input"
+addresses = "23:5 24:5 31:5 32:5 65:5 664:9"
+witness = "efb816f83485e7a04875a669e0259dda0315f789b38e2bfef7b783a100da8cce"
+
+[source."src/render/ui/director/cards.rs"]
+scope = "same-input"
+addresses = "4:18 5:18 10:16 11:16 12:16 13:16 14:16 18:8"
+witness = "bad0933353b9e9a211a0e1cd0d4c6967b6c32ab70e05bab1e145ee9770245978"
+
+[source."src/render/ui/director/world_hover.rs"]
+scope = "same-input"
+addresses = "187:9"
+witness = "233bd20e5b45730ca97425f960d7c4293da7a1e249612d58053a1d529a28c987"
+
+[source."src/render/ui/feedback.rs"]
+scope = "same-input"
+addresses = "12:5 13:5 14:5 15:5"
+witness = "7eac3f1303b81b161f8e88a7e1237017dd972110f943142d4b8a3583c5896559"
+
+[source."src/render/ui/minimap.rs"]
+scope = "same-input"
+addresses = "31:5"
+witness = "c684841adc4168bd3e5e88f13f0787c5f2f49bcd2fef3074304746beb5164a8b"
+
+[source."src/render/ui/panels.rs"]
+scope = "same-input"
+addresses = "25:5 134:5 138:5 143:5 175:5 179:5 212:5 238:5"
+witness = "22aaf3c5f52f0ffc67225ee32526286985f347565a6c23663e1ccdd1b06e83ef"
+
+[source."src/render/ui/shapes.rs"]
+scope = "same-input"
+addresses = "7:8 8:8 9:8 16:8 37:5 45:5"
+witness = "e506685e93875a829db5ae2f943a59bd6f008c3ba0dec0336e1b5a45375caded"
+
+[source."src/render/ui/structures_contract.rs"]
+scope = "same-input"
+addresses = "42:5"
+witness = "5130dbff4a4fea03b6af9671ae3310137eeb5ea5d5fe82425c75cce1d6aaad97"
+
+[source."src/replay.rs"]
+scope = "same-input"
+addresses = "59:5"
+witness = "cd92ee7000c2787b5e3e7dcca112154924e108326463242fe68e33392f75d65d"
+
+[source."src/replay_fixture.rs"]
+scope = "same-input"
+addresses = "14:5 15:5 16:5 17:5 18:5 19:5 22:11 56:9 57:9 58:9 59:9 60:9 61:9 62:9 67:9 68:9 69:9 70:9 71:9 72:9 77:9 78:9 79:9 88:9 93:9 98:9"
+witness = "40114c475c659a698d3237c7e6164c41c81919d59f816aaac3882ac81cd36da6"
+
+[source."src/window_presentation.rs"]
+scope = "same-input"
+addresses = "14:5 15:5 16:5 17:5 18:5 23:16 24:16 25:9 26:9 27:9 28:9 29:9 30:9 35:9 36:9 37:9 38:9 39:9 40:9 44:9 45:9 46:16 47:9 48:9 77:5 78:5 79:5 80:5 81:5 82:5 83:5 84:5 85:16 86:5 87:5"
+witness = "5e63b90983f851aa2b3f589bc52dabd165807da25aaad502e8be26f3f12325f4"
+
+[leaves]
+AcidPoolTable = [
+  ["corrosive", "bool"],
+  ["dps", "f32"],
+  ["id", "usize"],
+  ["is_director_source", "bool"],
+  ["lifetime", "f32"],
+  ["owner_boss_id.Some", "u8"],
+  ["owner_boss_id.tag", "logical Option::None | Some"],
+  ["pos.x", "f32"],
+  ["pos.y", "f32"],
+  ["radius", "f32"],
+]
+BlackHoleTable = [
+  ["center_pos.x", "f32"],
+  ["center_pos.y", "f32"],
+  ["duration", "f32"],
+  ["id", "usize"],
+  ["is_active", "bool"],
+  ["orbit_angle", "f32"],
+  ["orbit_dist", "f32"],
+  ["orbit_speed", "f32"],
+  ["owner_id", "usize"],
+  ["radius", "f32"],
+  ["spin_angle", "f32"],
+]
+BossTable = [
+  ["accepted_remote_dash.Some.action_id", "u64"],
+  ["accepted_remote_dash.Some.input.aim.x", "f32"],
+  ["accepted_remote_dash.Some.input.aim.y", "f32"],
+  ["accepted_remote_dash.Some.input.dash", "bool"],
+  ["accepted_remote_dash.Some.input.movement.x", "f32"],
+  ["accepted_remote_dash.Some.input.movement.y", "f32"],
+  ["accepted_remote_dash.tag", "logical Option::None | Some"],
+  ["blade_squall_angle", "f32"],
+  ["boss_damage_taken_timer", "f32"],
+  ["boss_dash_cooldown", "f32"],
+  ["boss_facing.x", "f32"],
+  ["boss_facing.y", "f32"],
+  ["boss_health.current", "f32"],
+  ["boss_health.max", "f32"],
+  ["boss_inventory.astral_cloak_charges", "u8"],
+  ["boss_inventory.astral_cloak_timer", "f32"],
+  ["boss_inventory.bonus_move_speed_multiplier", "f32"],
+  ["boss_inventory.current_xp", "f32"],
+  ["boss_inventory.damage_stats.full_health_lethal_hits", "usize"],
+  ["boss_inventory.damage_stats.hazard_hits_count", "usize"],
+  ["boss_inventory.damage_stats.hazard_recent", "f32"],
+  ["boss_inventory.damage_stats.hazard_total", "f32"],
+  ["boss_inventory.damage_stats.melee_hits_count", "usize"],
+  ["boss_inventory.damage_stats.melee_recent", "f32"],
+  ["boss_inventory.damage_stats.melee_total", "f32"],
+  ["boss_inventory.damage_stats.ranged_hits_count", "usize"],
+  ["boss_inventory.damage_stats.ranged_recent", "f32"],
+  ["boss_inventory.damage_stats.ranged_total", "f32"],
+  ["boss_inventory.damage_stats.type_recent.fire", "f32"],
+  ["boss_inventory.damage_stats.type_recent.holy", "f32"],
+  ["boss_inventory.damage_stats.type_recent.ice", "f32"],
+  ["boss_inventory.damage_stats.type_recent.physical", "f32"],
+  ["boss_inventory.damage_stats.type_recent.poison", "f32"],
+  ["boss_inventory.damage_stats.type_recent.true_damage", "f32"],
+  ["boss_inventory.damage_stats.type_total.fire", "f32"],
+  ["boss_inventory.damage_stats.type_total.holy", "f32"],
+  ["boss_inventory.damage_stats.type_total.ice", "f32"],
+  ["boss_inventory.damage_stats.type_total.physical", "f32"],
+  ["boss_inventory.damage_stats.type_total.poison", "f32"],
+  ["boss_inventory.damage_stats.type_total.true_damage", "f32"],
+  ["boss_inventory.has_used_phylactery_revive", "bool"],
+  ["boss_inventory.infinite_dilation_timer", "f32"],
+  ["boss_inventory.last_chosen_perk.Some.bytes.len", "usize"],
+  ["boss_inventory.last_chosen_perk.Some.bytes[*]", "u8"],
+  ["boss_inventory.last_chosen_perk.tag", "logical Option::None | Some"],
+  ["boss_inventory.level", "u32"],
+  ["boss_inventory.magnet_radius", "f32"],
+  ["boss_inventory.melee_damage_recent", "f32"],
+  ["boss_inventory.passives.len", "usize"],
+  ["boss_inventory.passives[*].kind.tag", "logical PassiveType"],
+  ["boss_inventory.passives[*].level", "u8"],
+  ["boss_inventory.perk_announcement_timer", "f32"],
+  ["boss_inventory.ranged_damage_recent", "f32"],
+  ["boss_inventory.scriptures_orbit_angle", "f32"],
+  ["boss_inventory.weapons.len", "usize"],
+  ["boss_inventory.weapons[*].base_cooldown", "f32"],
+  ["boss_inventory.weapons[*].bonus_projectiles", "u32"],
+  ["boss_inventory.weapons[*].cooldown_timer", "f32"],
+  ["boss_inventory.weapons[*].damage", "f32"],
+  ["boss_inventory.weapons[*].is_evolved", "bool"],
+  ["boss_inventory.weapons[*].kind.tag", "logical WeaponType"],
+  ["boss_inventory.weapons[*].level", "u8"],
+  ["boss_inventory.weapons[*].limit_break_level", "u32"],
+  ["boss_inventory.xp_to_next_level", "f32"],
+  ["boss_invulnerable_timer", "f32"],
+  ["boss_mushroom_still_time", "f32"],
+  ["boss_name.bytes.len", "usize"],
+  ["boss_name.bytes[*]", "u8"],
+  ["boss_poison_dps", "f32"],
+  ["boss_poison_timer", "f32"],
+  ["boss_policy_dash", "bool"],
+  ["boss_policy_dash_dir.x", "f32"],
+  ["boss_policy_dash_dir.y", "f32"],
+  ["boss_policy_has_cached_action", "bool"],
+  ["boss_policy_move_dir.x", "f32"],
+  ["boss_policy_move_dir.y", "f32"],
+  ["boss_policy_move_mag", "f32"],
+  ["boss_policy_rest", "bool"],
+  ["boss_policy_think_ticks", "u32"],
+  ["boss_pos.x", "f32"],
+  ["boss_pos.y", "f32"],
+  ["boss_resistances.fire_res", "f32"],
+  ["boss_resistances.flat_armor", "f32"],
+  ["boss_resistances.holy_res", "f32"],
+  ["boss_resistances.ice_res", "f32"],
+  ["boss_resistances.physical_res", "f32"],
+  ["boss_resistances.poison_res", "f32"],
+  ["boss_skin", "u8"],
+  ["boss_still_time", "f32"],
+  ["boss_vel.x", "f32"],
+  ["boss_vel.y", "f32"],
+  ["death_ray_active.Some.0.x", "f32"],
+  ["death_ray_active.Some.0.y", "f32"],
+  ["death_ray_active.Some.1.x", "f32"],
+  ["death_ray_active.Some.1.y", "f32"],
+  ["death_ray_active.Some.2", "f32"],
+  ["death_ray_active.tag", "logical Option::None | Some"],
+  ["human_controlled", "bool"],
+  ["id", "u8"],
+  ["input_aim_dir.x", "f32"],
+  ["input_aim_dir.y", "f32"],
+  ["input_dash_pressed", "bool"],
+  ["input_move_dir.x", "f32"],
+  ["input_move_dir.y", "f32"],
+  ["level_up_options.Some.len", "usize"],
+  ["level_up_options.Some[*].EvolveWeapon.from.tag", "logical WeaponType"],
+  ["level_up_options.Some[*].EvolveWeapon.to.tag", "logical WeaponType"],
+  ["level_up_options.Some[*].LimitBreakCooldown.name.bytes.len", "usize"],
+  ["level_up_options.Some[*].LimitBreakCooldown.name.bytes[*]", "u8"],
+  ["level_up_options.Some[*].LimitBreakCooldown.weapon_idx", "usize"],
+  ["level_up_options.Some[*].LimitBreakDamage.name.bytes.len", "usize"],
+  ["level_up_options.Some[*].LimitBreakDamage.name.bytes[*]", "u8"],
+  ["level_up_options.Some[*].LimitBreakDamage.weapon_idx", "usize"],
+  ["level_up_options.Some[*].LimitBreakProjectiles.name.bytes.len", "usize"],
+  ["level_up_options.Some[*].LimitBreakProjectiles.name.bytes[*]", "u8"],
+  ["level_up_options.Some[*].LimitBreakProjectiles.weapon_idx", "usize"],
+  ["level_up_options.Some[*].UpgradePassive.0.tag", "logical PassiveType"],
+  ["level_up_options.Some[*].UpgradeWeapon.0.tag", "logical WeaponType"],
+  ["level_up_options.Some[*].tag", "logical PerkChoice"],
+  ["level_up_options.tag", "logical Option::None | Some"],
+  ["light_bastion_angle", "f32"],
+  ["pending_level_ups", "usize"],
+  ["pending_relic_choices", "usize"],
+  ["perk_offer_id", "u64"],
+  ["revive_progress", "f32"],
+  ["revive_target_id.Some", "u8"],
+  ["revive_target_id.tag", "logical Option::None | Some"],
+  ["waypoints.len", "usize"],
+  ["waypoints[*].x", "f32"],
+  ["waypoints[*].y", "f32"],
+]
+DirectorTable = [
+  ["altar_cooldown", "f32"],
+  ["altar_max_cooldown", "f32"],
+  ["altar_tier_cooldowns[0..15)", "f32"],
+  ["grade_carapace", "u32"],
+  ["grade_fury", "u32"],
+  ["grade_pestilence", "u32"],
+  ["hero_cooldown", "f32"],
+  ["hero_max_cooldown", "f32"],
+  ["id", "u8"],
+  ["income_rate", "f32"],
+  ["income_timer", "f32"],
+  ["mob_page", "u8"],
+  ["points", "f32"],
+  ["squad_cooldowns[0..16)", "f32"],
+  ["time_since_last_spawn", "f32"],
+  ["total_mobs_spawned", "usize"],
+  ["total_points_spent", "f32"],
+  ["wall_cooldown", "f32"],
+  ["wall_max_cooldown", "f32"],
+]
+GemTable = [
+  ["id", "usize"],
+  ["is_magnet", "bool"],
+  ["pos.x", "f32"],
+  ["pos.y", "f32"],
+  ["xp_value", "f32"],
+]
+MobTable = [
+  ["attack_count", "u32"],
+  ["attack_timer", "f32"],
+  ["damage", "f32"],
+  ["has_duplicated", "bool"],
+  ["health.current", "f32"],
+  ["health.max", "f32"],
+  ["hero_enrage_timer", "f32"],
+  ["hero_skill_timers[0..4)", "f32"],
+  ["id", "usize"],
+  ["is_elite", "bool"],
+  ["is_hero", "bool"],
+  ["is_undead", "bool"],
+  ["knockback_immune", "bool"],
+  ["knockback_vel.x", "f32"],
+  ["knockback_vel.y", "f32"],
+  ["last_hit_boss_id.Some", "u8"],
+  ["last_hit_boss_id.tag", "logical Option::None | Some"],
+  ["owner_hero_id.Some", "usize"],
+  ["owner_hero_id.tag", "logical Option::None | Some"],
+  ["pos.x", "f32"],
+  ["pos.y", "f32"],
+  ["radius", "f32"],
+  ["resistances.fire_res", "f32"],
+  ["resistances.flat_armor", "f32"],
+  ["resistances.holy_res", "f32"],
+  ["resistances.ice_res", "f32"],
+  ["resistances.physical_res", "f32"],
+  ["resistances.poison_res", "f32"],
+  ["speed", "f32"],
+  ["status.burn_boss_id.Some", "u8"],
+  ["status.burn_boss_id.tag", "logical Option::None | Some"],
+  ["status.burn_dps", "f32"],
+  ["status.burn_timer", "f32"],
+  ["status.burned_this_tick", "bool"],
+  ["status.freeze_timer", "f32"],
+  ["status.poison_boss_id.Some", "u8"],
+  ["status.poison_boss_id.tag", "logical Option::None | Some"],
+  ["status.poison_dps", "f32"],
+  ["status.poison_timer", "f32"],
+  ["status.slow_factor", "f32"],
+  ["status.slow_timer", "f32"],
+  ["target_boss_id.Some", "u8"],
+  ["target_boss_id.tag", "logical Option::None | Some"],
+  ["tier", "u8"],
+  ["vel.x", "f32"],
+  ["vel.y", "f32"],
+]
+ProjectileTable = [
+  ["armor_penetration", "f32"],
+  ["damage", "f32"],
+  ["damage_type.tag", "logical DamageType"],
+  ["faction.tag", "logical Faction"],
+  ["homing_strength", "f32"],
+  ["id", "usize"],
+  ["lifetime", "f32"],
+  ["owner_boss_id.Some", "u8"],
+  ["owner_boss_id.tag", "logical Option::None | Some"],
+  ["pierce", "u8"],
+  ["pos.x", "f32"],
+  ["pos.y", "f32"],
+  ["prev_pos.x", "f32"],
+  ["prev_pos.y", "f32"],
+  ["radius", "f32"],
+  ["source_weapon.Some.tag", "logical WeaponType"],
+  ["source_weapon.tag", "logical Option::None | Some"],
+  ["vel.x", "f32"],
+  ["vel.y", "f32"],
+]
+StructureTable = [
+  ["faction.tag", "logical Faction"],
+  ["health.current", "f32"],
+  ["health.max", "f32"],
+  ["id", "usize"],
+  ["is_active", "bool"],
+  ["lifetime", "f32"],
+  ["max_lifetime", "f32"],
+  ["pos.x", "f32"],
+  ["pos.y", "f32"],
+  ["pulse_timer", "f32"],
+  ["radius", "f32"],
+  ["resistances.fire_res", "f32"],
+  ["resistances.flat_armor", "f32"],
+  ["resistances.holy_res", "f32"],
+  ["resistances.ice_res", "f32"],
+  ["resistances.physical_res", "f32"],
+  ["resistances.poison_res", "f32"],
+  ["spawn_timer", "f32"],
+  ["state_timer", "f32"],
+  ["structure_type", "u8"],
+]
+VisibleMobs = [
+  ["health.current", "f32"],
+  ["health.max", "f32"],
+  ["hero_enrage_timer", "f32"],
+  ["id", "usize"],
+  ["is_elite", "bool"],
+  ["is_hero", "bool"],
+  ["is_undead", "bool"],
+  ["pos.x", "f32"],
+  ["pos.y", "f32"],
+  ["radius", "f32"],
+  ["status.burn_boss_id.Some", "u8"],
+  ["status.burn_boss_id.tag", "logical Option::None | Some"],
+  ["status.burn_dps", "f32"],
+  ["status.burn_timer", "f32"],
+  ["status.burned_this_tick", "bool"],
+  ["status.freeze_timer", "f32"],
+  ["status.poison_boss_id.Some", "u8"],
+  ["status.poison_boss_id.tag", "logical Option::None | Some"],
+  ["status.poison_dps", "f32"],
+  ["status.poison_timer", "f32"],
+  ["status.slow_factor", "f32"],
+  ["status.slow_timer", "f32"],
+  ["target_boss_id.Some", "u8"],
+  ["target_boss_id.tag", "logical Option::None | Some"],
+  ["tier", "u8"],
+  ["vel.x", "f32"],
+  ["vel.y", "f32"],
+]

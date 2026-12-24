@@ -1,0 +1,263 @@
+phase	resource	mask	dataset	direction	status	source	positions	unbound_fields
+-	bi	bi	kernel.boss.inventory	R	caller-review	src/ecs/systems/coop.rs	309:14=~bosses[].boss_inventory.perk_announcement_timer	-
+-	bi	bi	kernel.boss.inventory	W	caller-review	src/ecs/systems/coop.rs	308:9=~bosses[].boss_inventory.perk_announcement_timer	-
+-	bin	bin	kernel.boss.roster	R	caller-review	src/ecs/systems/coop.rs	303:13=~bosses[].human_controlled	-
+-	bt	bt	kernel.boss.roster	R	caller-review	src/ecs/systems/coop.rs	306:40=~bosses[].boss_dash_cooldown 307:45=~bosses[].boss_invulnerable_timer	-
+-	bt	bt	kernel.boss.roster	W	caller-review	src/ecs/systems/coop.rs	306:10=~bosses[].boss_dash_cooldown 307:10=~bosses[].boss_invulnerable_timer	-
+P1.combat.chain	?	?	?	R	column-review	src/ecs/systems/combat.rs	1142:80=~mobs[].is_undead 1144:25=~mobs[].knockback_immune	mobs.is_undead:bool=kernel.mobs mobs.knockback_immune:bool=kernel.mobs
+P1.combat.chain	mv	mv	kernel.mobs	RW	present	src/ecs/systems/combat.rs	1146:26=~mobs[].knockback_vel	-
+P1.combat.expire	pr	pr	kernel.projectiles	R	present	src/ecs/systems/combat.rs	1194:13=~projectiles.lifetime[]	-
+P1.combat.expire	pr	pr	kernel.projectiles	RW	present	src/ecs/systems/combat.rs	1193:10=~projectiles.lifetime[]	-
+P1.combat.expire	pr	pr	kernel.projectiles	W	present	src/ecs/systems/combat.rs	1195:14=~projectiles.lifetime[]	-
+P1.combat.fifo	?	?	?	R	column-review	src/ecs/systems/combat.rs	704:80=~mobs[].is_undead	mobs.is_undead:bool=kernel.mobs
+P1.combat.fifo	bi	bi	kernel.boss.inventory	R	present	src/ecs/systems/combat.rs	375:28=~bosses[].boss_inventory.astral_cloak_charges	-
+P1.combat.fifo	bi	bi	kernel.boss.inventory	RW	present	src/ecs/systems/combat.rs	376:13=~bosses[].boss_inventory.astral_cloak_charges	-
+P1.combat.fifo	bid	bid	kernel.boss.roster	R	present	src/ecs/systems/combat.rs	381:11=~bosses[].id	-
+P1.combat.fifo	bp	bp	kernel.boss.roster	R	present	src/ecs/systems/combat.rs	381:23=~bosses[].boss_pos	-
+P1.combat.fifo	bt	bt	kernel.boss.roster	R	present	src/ecs/systems/combat.rs	297:39=~bosses[].boss_invulnerable_timer	-
+P1.combat.fifo	drain	drain	sim.combat.queued_damage_heal	RW	present	src/ecs/systems/combat.rs	678:48=scratch.damage_drains	-
+P1.combat.fifo	drain	drain	sim.combat.queued_damage_heal	W	present	src/ecs/systems/combat.rs	737:11=scratch.damage_drains	-
+P1.combat.fifo	fifo	fifo	sim.combat.damage_fifo	RW	present	src/ecs/systems/combat.rs	677:47=damage_queue	-
+P1.combat.fifo	fifo	fifo	sim.combat.damage_fifo	W	present	src/ecs/systems/combat.rs	739:15=damage_queue	-
+P1.combat.fifo	st	st	kernel.structures	R	present	src/ecs/systems/combat.rs	719:45=~structures[].structure_type 721:70=~structures[].id 725:47=~structures[].pos	-
+P1.combat.fifo	total	total	kernel.world.identity-and-contributors	RW	present	src/ecs/systems/combat.rs	403:11=total_damage_dealt_to_boss	-
+P1.combat.finish	cs	cs	sim.combat.scratch.profiles	W	present	src/ecs/systems/combat.rs	448:11=scratch.combat	-
+P1.combat.init	cs	cs	sim.combat.scratch.profiles	RW	missing-R	src/ecs/systems/combat.rs	418:49=scratch.combat	-
+P1.combat.kamikaze	bi	bi	kernel.boss.inventory	R	present	src/ecs/systems/combat.rs	375:28=~bosses[].boss_inventory.astral_cloak_charges	-
+P1.combat.kamikaze	bi	bi	kernel.boss.inventory	RW	present	src/ecs/systems/combat.rs	376:13=~bosses[].boss_inventory.astral_cloak_charges	-
+P1.combat.kamikaze	bid	bid	kernel.boss.roster	R	missing-R	src/ecs/systems/combat.rs	381:11=~bosses[].id	-
+P1.combat.kamikaze	bp	bp	kernel.boss.roster	R	missing-R	src/ecs/systems/combat.rs	381:23=~bosses[].boss_pos	-
+P1.combat.kamikaze	total	total	kernel.world.identity-and-contributors	RW	missing-R	src/ecs/systems/combat.rs	403:11=total_damage_dealt_to_boss	-
+P1.combat.mob	?	?	?	R	column-review	src/ecs/systems/combat.rs	499:25=~mobs[].damage 531:69=~mobs[].is_undead 534:33=~mobs[].knockback_immune	mobs.damage:f32=kernel.mobs mobs.is_undead:bool=kernel.mobs mobs.knockback_immune:bool=kernel.mobs
+P1.combat.mob	bi	bi	kernel.boss.inventory	R	present	src/ecs/systems/combat.rs	375:28=~bosses[].boss_inventory.astral_cloak_charges	-
+P1.combat.mob	bi	bi	kernel.boss.inventory	RW	present	src/ecs/systems/combat.rs	376:13=~bosses[].boss_inventory.astral_cloak_charges	-
+P1.combat.mob	bid	bid	kernel.boss.roster	R	missing-R	src/ecs/systems/combat.rs	381:11=~bosses[].id	-
+P1.combat.mob	bp	bp	kernel.boss.roster	R	present	src/ecs/systems/combat.rs	381:23=~bosses[].boss_pos	-
+P1.combat.mob	bp	bp	kernel.boss.roster	RW	missing-W	src/ecs/systems/combat.rs	510:31=bosses.boss_vel[]	-
+P1.combat.mob	bt	bt	kernel.boss.roster	R	missing-R	src/ecs/systems/combat.rs	311:31=~bosses[].boss_poison_dps	-
+P1.combat.mob	bt	bt	kernel.boss.roster	W	present	src/ecs/systems/combat.rs	310:6=~bosses[].boss_poison_timer 311:6=~bosses[].boss_poison_dps	-
+P1.combat.mob	mi	mi	kernel.mobs	R	present	src/ecs/systems/combat.rs	492:20=~mobs[].tier 498:30=~mobs[].id 509:24=~mobs[].tier 525:21=~mobs[].id	-
+P1.combat.mob	mv	mv	kernel.mobs	R	present	src/ecs/systems/combat.rs	493:47=~mobs[].pos 535:37=~mobs[].pos	-
+P1.combat.mob	mv	mv	kernel.mobs	RW	missing-W	src/ecs/systems/combat.rs	536:22=~mobs[].knockback_vel	-
+P1.combat.mob	total	total	kernel.world.identity-and-contributors	RW	missing-R	src/ecs/systems/combat.rs	403:11=total_damage_dealt_to_boss	-
+P1.combat.mortar	?	?	?	R	column-review	src/ecs/systems/combat.rs	1183:69=~mobs[].is_undead	mobs.is_undead:bool=kernel.mobs
+P1.combat.mortar	mi	mi	kernel.mobs	R	present	src/ecs/systems/combat.rs	1177:21=~mobs[].id	-
+P1.combat.phylactery	bh	bh	kernel.boss.roster	R	present	src/ecs/systems/combat.rs	1550:42=~bosses[].boss_health.max	-
+P1.combat.phylactery	bh	bh	kernel.boss.roster	W	present	src/ecs/systems/combat.rs	1550:13=~bosses[].boss_health.current	-
+P1.combat.phylactery	bi	bi	kernel.boss.inventory	R	present	src/ecs/systems/combat.rs	1547:17=~bosses[].boss_inventory.has_used_phylactery_revive	-
+P1.combat.phylactery	bi	bi	kernel.boss.inventory	W	present	src/ecs/systems/combat.rs	1549:13=~bosses[].boss_inventory.has_used_phylactery_revive	-
+P1.combat.phylactery	bid	bid	kernel.boss.roster	R	missing-R	src/ecs/systems/combat.rs	1552:38=~bosses[].id	-
+P1.combat.phylactery	bp	bp	kernel.boss.roster	R	missing-R	src/ecs/systems/combat.rs	1552:50=~bosses[].boss_pos	-
+P1.combat.phylactery	bt	bt	kernel.boss.roster	W	present	src/ecs/systems/combat.rs	1551:14=~bosses[].boss_invulnerable_timer	-
+P1.combat.projectiles	?	?	?	R	column-review	src/ecs/systems/combat.rs	875:88=~mobs[].is_undead 959:33=~mobs[].knockback_immune	mobs.is_undead:bool=kernel.mobs mobs.knockback_immune:bool=kernel.mobs
+P1.combat.projectiles	bi	bi	kernel.boss.inventory	R	present	src/ecs/systems/combat.rs	375:28=~bosses[].boss_inventory.astral_cloak_charges	-
+P1.combat.projectiles	bi	bi	kernel.boss.inventory	RW	present	src/ecs/systems/combat.rs	376:13=~bosses[].boss_inventory.astral_cloak_charges	-
+P1.combat.projectiles	bid	bid	kernel.boss.roster	R	present	src/ecs/systems/combat.rs	381:11=~bosses[].id	-
+P1.combat.projectiles	bp	bp	kernel.boss.roster	R	missing-R	src/ecs/systems/combat.rs	381:23=~bosses[].boss_pos	-
+P1.combat.projectiles	bt	bt	kernel.boss.roster	R	present	src/ecs/systems/combat.rs	311:31=~bosses[].boss_poison_dps	-
+P1.combat.projectiles	bt	bt	kernel.boss.roster	W	present	src/ecs/systems/combat.rs	310:6=~bosses[].boss_poison_timer 311:6=~bosses[].boss_poison_dps	-
+P1.combat.projectiles	mi	mi	kernel.mobs	R	present	src/ecs/systems/combat.rs	869:33=~mobs[].id 891:60=~mobs[].id 905:60=~mobs[].id 933:56=~mobs[].id 945:56=~mobs[].id	-
+P1.combat.projectiles	mv	mv	kernel.mobs	R	present	src/ecs/systems/combat.rs	879:53=~mobs[].pos 880:53=~mobs[].pos 890:52=~mobs[].pos 904:52=~mobs[].pos 915:61=~mobs[].pos 932:48=~mobs[].pos 944:48=~mobs[].pos 989:53=~mobs[].pos	-
+P1.combat.projectiles	mv	mv	kernel.mobs	RW	present	src/ecs/systems/combat.rs	961:34=~mobs[].knockback_vel	-
+P1.combat.projectiles	pr	pr	kernel.projectiles	R	present	src/ecs/systems/combat.rs	823:26=~projectiles.pierce[] 824:16=~projectiles.lifetime[] 828:27=~projectiles.faction[] 834:28=~projectiles.prev_pos[] 835:26=~projectiles.pos[] 836:29=~projectiles.radius[] 846:32=~projectiles.owner_boss_id[] 850:30=~projectiles.damage[] 851:35=~projectiles.damage_type[] 852:41=~projectiles.armor_penetration[] 853:37=~projectiles.source_weapon[] 856:24=~projectiles.pierce[] 960:48=~projectiles.vel[] 1017:27=~projectiles.pos[] 1018:50=~projectiles.prev_pos[] 1019:54=~projectiles.radius[] 1041:34=~projectiles.id[] 1042:29=~projectiles.damage[] 1043:29=~projectiles.damage_type[] 1044:29=~projectiles.armor_penetration[]	-
+P1.combat.projectiles	pr	pr	kernel.projectiles	RW	present	src/ecs/systems/combat.rs	855:21=~projectiles.pierce[]	-
+P1.combat.projectiles	pr	pr	kernel.projectiles	W	present	src/ecs/systems/combat.rs	857:25=~projectiles.homing_strength[] 1032:21=~projectiles.lifetime[] 1033:21=~projectiles.pierce[]	-
+P1.combat.projectiles	st	st	kernel.structures	R	present	src/ecs/systems/combat.rs	996:34=~structures[].id 1004:53=~structures[].structure_type 1006:73=~structures[].id 1010:54=~structures[].pos 1011:55=~structures[].pos	-
+P1.combat.projectiles	total	total	kernel.world.identity-and-contributors	RW	present	src/ecs/systems/combat.rs	403:11=total_damage_dealt_to_boss	-
+P1.combat.structure_deaths	?	?	?	RW	column-review	src/ecs/systems/combat.rs	1360:23=boss_altars_destroyed_total 1403:23=boss_obelisks_deactivated_total	boss_altars_destroyed_total:usize=kernel.world.scope boss_obelisks_deactivated_total:usize=kernel.world.scope
+P1.combat.structure_deaths	bh	bh	kernel.boss.roster	R	present	src/ecs/systems/combat.rs	1413:49=~bosses[].boss_health.max	-
+P1.combat.structure_deaths	bh	bh	kernel.boss.roster	RW	missing-W	src/ecs/systems/combat.rs	1646:9=~bosses[].boss_health.max	-
+P1.combat.structure_deaths	bin	bin	kernel.boss.roster	R	missing-R	src/ecs/systems/combat.rs	1415:25=~bosses[].human_controlled	-
+P1.combat.structure_deaths	bo	bo	kernel.boss.roster	RW	missing-R+W	src/ecs/systems/combat.rs	1416:26=~bosses[].pending_relic_choices	-
+P1.combat.structure_deaths	bp	bp	kernel.boss.roster	R	missing-R	src/ecs/systems/combat.rs	1411:32=~bosses[].boss_pos	-
+P1.combat.structure_deaths	br	br	kernel.boss.roster	RW	missing-R+W	src/ecs/systems/combat.rs	1648:9=~bosses[].boss_resistances.flat_armor	-
+P1.combat.structures	st	st	kernel.structures	R	present	src/ecs/systems/combat.rs	595:27=~structures.pos[] 596:26=~structures.radius[] 612:64=~structures[].id 617:41=~structures[].structure_type 618:69=~structures[].id	-
+P1.combat.xp	bp	bp	kernel.boss.roster	R	missing-R	src/ecs/systems/combat.rs	1485:55=bosses.boss_pos[]	-
+P1.dec.ai	?	?	?	R	column-review	src/ecs/systems/boss_ai.rs	222:17=~mobs[].knockback_immune	mobs.knockback_immune:bool=kernel.mobs
+P1.dec.ai	bai	bai	kernel.boss.roster	R	present	src/ecs/systems/boss_ai.rs	40:23=bosses.boss_policy_has_cached_action[] 41:26=bosses.boss_policy_think_ticks[] 77:45=bosses.boss_policy_rest[] 80:23=bosses.boss_policy_move_dir[] 80:78=bosses.boss_policy_move_mag[] 84:23=bosses.boss_policy_dash[] 85:23=bosses.boss_policy_dash_dir[]	-
+P1.dec.ai	bai	bai	kernel.boss.roster	RW	present	src/ecs/systems/boss_ai.rs	39:19=bosses.boss_policy_think_ticks[]	-
+P1.dec.ai	bai	bai	kernel.boss.roster	W	present	src/ecs/systems/boss_ai.rs	43:23=bosses.boss_policy_think_ticks[] 62:23=bosses.boss_policy_move_dir[] 63:23=bosses.boss_policy_move_mag[] 64:23=bosses.boss_policy_dash[] 65:23=bosses.boss_policy_dash_dir[] 72:23=bosses.boss_policy_rest[] 73:23=bosses.boss_policy_has_cached_action[]	-
+P1.dec.ai	bh	bh	kernel.boss.roster	R	present	src/ecs/systems/boss_ai.rs	265:26=bosses.boss_health[].current 265:68=bosses.boss_health[].max	-
+P1.dec.ai	bi	bi	kernel.boss.inventory	R	present	src/ecs/systems/boss_ai.rs	327:35=bosses.boss_inventory[].ranged_damage_recent 175:14=bosses.boss_inventory[].perk_announcement_timer 176:77=bosses.boss_inventory[].perk_announcement_timer	-
+P1.dec.ai	bi	bi	kernel.boss.inventory	W	present	src/ecs/systems/boss_ai.rs	176:15=bosses.boss_inventory[].perk_announcement_timer	-
+P1.dec.ai	bid	bid	kernel.boss.roster	R	missing-R	src/ecs/systems/boss_ai.rs	212:23=bosses.id[]	-
+P1.dec.ai	bp	bp	kernel.boss.roster	R	present	src/ecs/systems/boss_ai.rs	247:69=bosses.boss_pos[] 190:89=bosses.boss_facing[] 191:25=bosses.boss_pos[] 33:26=bosses.boss_pos[] 99:28=~bosses[].boss_vel 100:18=bosses.boss_vel[] 101:53=bosses.boss_vel[] 107:80=bosses.boss_pos[]	-
+P1.dec.ai	bp	bp	kernel.boss.roster	RW	present	src/ecs/systems/boss_ai.rs	99:10=~bosses[].boss_pos	-
+P1.dec.ai	bp	bp	kernel.boss.roster	W	present	src/ecs/systems/boss_ai.rs	247:11=bosses.boss_pos[] 194:11=bosses.boss_pos[] 195:11=bosses.boss_vel[] 196:11=bosses.boss_facing[] 29:15=bosses.boss_vel[] 97:15=bosses.boss_vel[] 101:19=bosses.boss_facing[]	-
+P1.dec.ai	bt	bt	kernel.boss.roster	R	present	src/ecs/systems/boss_ai.rs	329:18=bosses.boss_dash_cooldown[] 84:63=bosses.boss_dash_cooldown[] 169:14=bosses.boss_dash_cooldown[] 170:57=bosses.boss_dash_cooldown[] 172:14=bosses.boss_invulnerable_timer[] 173:62=bosses.boss_invulnerable_timer[]	-
+P1.dec.ai	bt	bt	kernel.boss.roster	W	present	src/ecs/systems/boss_ai.rs	197:11=bosses.boss_invulnerable_timer[] 198:11=bosses.boss_dash_cooldown[] 170:15=bosses.boss_dash_cooldown[] 173:15=bosses.boss_invulnerable_timer[]	-
+P1.dec.ai	g	g	kernel.gems	R	present	src/ecs/systems/boss_ai.rs	285:29=gems.pos[]	-
+P1.dec.ai	model	model	ai.weights	R	present	src/ecs/systems/boss_ai.rs	37:79=boss_model	-
+P1.dec.ai	mv	mv	kernel.mobs	RW	present	src/ecs/systems/boss_ai.rs	223:18=~mobs[].knockback_vel	-
+P1.dec.ai	pr	pr	kernel.projectiles	R	missing-R	src/ecs/systems/boss_ai.rs	206:16=~projectiles.pos[]	-
+P1.dec.ai	pr	pr	kernel.projectiles	W	present	src/ecs/systems/boss_ai.rs	208:13=~projectiles.lifetime[] 209:13=~projectiles.pierce[]	-
+P1.dec.ai	rules	rules	kernel.core.time-and-random	R	present	src/ecs/systems/boss_ai.rs	41:73=match_rules	-
+P1.dec.ai	st	st	kernel.structures	R	missing-R	src/ecs/systems/boss_ai.rs	231:71=~structures.is_active[] 232:16=~structures.pos[] 239:49=~structures.id[]	-
+P1.dec.callback	clock	clock	kernel.core.time-and-random	R	present	src/ecs/systems/tick.rs	121:48=simulation_tick	-
+P1.dec.clock	clock	clock	kernel.core.time-and-random	R	present	src/ecs/systems/tick.rs	116:46=simulation_tick	-
+P1.dec.clock	clock	clock	kernel.core.time-and-random	RW	present	src/ecs/systems/tick.rs	115:11=simulation_tick	-
+P1.dec.clock	clock	clock	kernel.core.time-and-random	W	present	src/ecs/systems/tick.rs	116:11=game_time	-
+P1.dec.input	bid	bid	kernel.boss.roster	R	present	src/ecs/systems/tick.rs	136:26=~bosses[].id	-
+P1.dec.input	bin	bin	kernel.boss.roster	R	present	src/ecs/systems/tick.rs	130:25=~bosses[].human_controlled 131:28=~bosses[].input_move_dir 132:23=~bosses[].input_aim_dir	-
+P1.dec.input	bin	bin	kernel.boss.roster	RW	present	src/ecs/systems/tick.rs	135:28=~bosses[].accepted_remote_dash 133:44=~bosses[].input_dash_pressed	-
+P1.dec.input	bp	bp	kernel.boss.roster	R	present	src/ecs/systems/tick.rs	129:43=~bosses[].boss_facing	-
+P1.dec.log	clock	clock	kernel.core.time-and-random	R	present	src/ecs/systems/tick.rs	141:69=simulation_tick	-
+P1.dec.player	?	?	?	R	column-review	src/ecs/systems/boss_ai.rs	222:17=~mobs[].knockback_immune	mobs.knockback_immune:bool=kernel.mobs
+P1.dec.player	bi	bi	kernel.boss.inventory	R	present	src/ecs/systems/boss_ai.rs	175:14=bosses.boss_inventory[].perk_announcement_timer 176:77=bosses.boss_inventory[].perk_announcement_timer	-
+P1.dec.player	bi	bi	kernel.boss.inventory	W	present	src/ecs/systems/boss_ai.rs	176:15=bosses.boss_inventory[].perk_announcement_timer	-
+P1.dec.player	bid	bid	kernel.boss.roster	R	missing-R	src/ecs/systems/boss_ai.rs	212:23=bosses.id[]	-
+P1.dec.player	bp	bp	kernel.boss.roster	R	present	src/ecs/systems/boss_ai.rs	247:69=bosses.boss_pos[] 190:89=bosses.boss_facing[] 191:25=bosses.boss_pos[] 137:23=bosses.boss_pos[] 148:19=bosses.boss_facing[] 159:28=~bosses[].boss_vel 163:72=bosses.boss_pos[]	-
+P1.dec.player	bp	bp	kernel.boss.roster	RW	present	src/ecs/systems/boss_ai.rs	159:10=~bosses[].boss_pos	-
+P1.dec.player	bp	bp	kernel.boss.roster	W	present	src/ecs/systems/boss_ai.rs	247:11=bosses.boss_pos[] 194:11=bosses.boss_pos[] 195:11=bosses.boss_vel[] 196:11=bosses.boss_facing[] 134:15=bosses.boss_vel[] 139:15=bosses.boss_facing[] 153:15=bosses.boss_vel[]	-
+P1.dec.player	bt	bt	kernel.boss.roster	R	present	src/ecs/systems/boss_ai.rs	169:14=bosses.boss_dash_cooldown[] 170:57=bosses.boss_dash_cooldown[] 172:14=bosses.boss_invulnerable_timer[] 173:62=bosses.boss_invulnerable_timer[] 141:40=bosses.boss_dash_cooldown[]	-
+P1.dec.player	bt	bt	kernel.boss.roster	W	present	src/ecs/systems/boss_ai.rs	197:11=bosses.boss_invulnerable_timer[] 198:11=bosses.boss_dash_cooldown[] 170:15=bosses.boss_dash_cooldown[] 173:15=bosses.boss_invulnerable_timer[]	-
+P1.dec.player	mv	mv	kernel.mobs	RW	present	src/ecs/systems/boss_ai.rs	223:18=~mobs[].knockback_vel	-
+P1.dec.player	pr	pr	kernel.projectiles	R	present	src/ecs/systems/boss_ai.rs	206:16=~projectiles.pos[]	-
+P1.dec.player	pr	pr	kernel.projectiles	W	present	src/ecs/systems/boss_ai.rs	208:13=~projectiles.lifetime[] 209:13=~projectiles.pierce[]	-
+P1.dec.player	st	st	kernel.structures	R	present	src/ecs/systems/boss_ai.rs	231:71=~structures.is_active[] 232:16=~structures.pos[] 239:49=~structures.id[]	-
+P1.dec.upkeep	di	di	kernel.director	R	present	src/ecs/systems/director.rs	16:13=~directors[].altar_cooldown 17:42=~directors[].altar_cooldown 26:13=~directors[].wall_cooldown 27:41=~directors[].wall_cooldown 32:13=~directors[].income_timer 38:34=~directors[].income_rate	-
+P1.dec.upkeep	di	di	kernel.director	RW	present	src/ecs/systems/director.rs	6:10=~directors[].time_since_last_spawn 31:10=~directors[].income_timer 33:14=~directors[].income_timer 38:14=~directors[].points	-
+P1.dec.upkeep	di	di	kernel.director	W	present	src/ecs/systems/director.rs	17:14=~directors[].altar_cooldown 27:14=~directors[].wall_cooldown	-
+P1.entry.gate	clock	clock	kernel.core.time-and-random	R	present	src/ecs/systems/tick.rs	68:11=simulation_tick	-
+P1.entry.gate	pause	pause	kernel.world.scope	R	present	src/ecs/systems/tick.rs	98:14=is_network_paused 87:14=is_network_paused	-
+P1.entry.gate	rules	rules	kernel.core.time-and-random	R	present	src/ecs/systems/tick.rs	68:36=match_rules	-
+P1.move.env	bp	bp	kernel.boss.roster	R	present	src/ecs/systems/coop.rs	463:61=~bosses[].boss_pos 455:63=~bosses[].boss_pos	-
+P1.move.env	bp	bp	kernel.boss.roster	W	present	src/ecs/systems/coop.rs	464:18=~bosses[].boss_pos	-
+P1.move.env	bt	bt	kernel.boss.roster	R	present	src/ecs/systems/coop.rs	445:13=~bosses[].boss_poison_timer 446:43=~bosses[].boss_poison_timer 447:77=~bosses[].boss_poison_dps 448:17=~bosses[].boss_poison_timer	-
+P1.move.env	bt	bt	kernel.boss.roster	W	present	src/ecs/systems/coop.rs	446:14=~bosses[].boss_poison_timer 448:52=~bosses[].boss_poison_dps	-
+P1.move.env	st	st	kernel.structures	R	present	src/ecs/systems/coop.rs	463:78=~structures.pos[] 463:100=~structures.radius[] 455:24=~structures.pos[]	-
+P1.move.env	total	total	kernel.world.identity-and-contributors	RW	present	src/ecs/systems/coop.rs	447:19=total_damage_dealt_to_boss 459:23=total_damage_dealt_to_boss	-
+P1.move.gems	g	g	kernel.gems	R	present	src/ecs/systems/movement.rs	480:55=~gems.pos[] 490:42=~gems.pos[]	-
+P1.move.gems	g	g	kernel.gems	RW	present	src/ecs/systems/movement.rs	492:18=~gems.pos[]	-
+P1.move.mob	?	?	?	R	column-review	src/ecs/systems/movement.rs	191:29=is_headless	is_headless:bool=kernel.world.scope
+P1.move.pools	mh	mh	kernel.mob.health-status-resistance	R	present	src/ecs/systems/movement.rs	392:51=~mobs[].resistances.flat_armor	-
+P1.move.pools	mh	mh	kernel.mob.health-status-resistance	W	present	src/ecs/systems/movement.rs	392:21=~mobs[].resistances.flat_armor	-
+P1.move.pools	mi	mi	kernel.mobs	R	missing-R	src/ecs/systems/movement.rs	397:21=~mobs[].id	-
+P1.move.pools	pools	pools	kernel.pools-and-holes	R	present	src/ecs/systems/movement.rs	374:12=~acid_pools.is_director_source[] 380:19=~acid_pools.pos[] 381:22=~acid_pools.radius[] 388:55=~acid_pools.dps[] 388:78=~acid_pools.owner_boss_id[] 390:20=~acid_pools.corrosive[] 398:21=~acid_pools.dps[] 401:30=~acid_pools.owner_boss_id[]	-
+P1.move.pools	pools	pools	kernel.pools-and-holes	RW	present	src/ecs/systems/movement.rs	373:9=~acid_pools.lifetime[]	-
+P1.move.primary	bp	bp	kernel.boss.roster	R	present	src/ecs/systems/movement.rs	417:51=bosses.boss_pos[] 428:30=bosses.boss_pos[] 441:67=bosses.boss_pos[] 445:36=bosses.boss_vel[]	-
+P1.move.primary	bp	bp	kernel.boss.roster	RW	present	src/ecs/systems/movement.rs	447:23=bosses.boss_vel[]	-
+P1.move.primary	bp	bp	kernel.boss.roster	W	present	src/ecs/systems/movement.rs	442:19=bosses.boss_pos[]	-
+P1.move.primary	bt	bt	kernel.boss.roster	R	present	src/ecs/systems/movement.rs	408:14=bosses.boss_poison_timer[] 409:52=bosses.boss_poison_timer[] 410:25=bosses.boss_poison_dps[] 413:18=bosses.boss_poison_timer[]	-
+P1.move.primary	bt	bt	kernel.boss.roster	W	present	src/ecs/systems/movement.rs	409:15=bosses.boss_poison_timer[] 414:19=bosses.boss_poison_dps[] 419:15=bosses.boss_poison_dps[]	-
+P1.move.primary	st	st	kernel.structures	R	present	src/ecs/systems/movement.rs	441:87=~structures.pos[] 441:109=~structures.radius[] 431:46=~structures.pos[]	-
+P1.move.primary	total	total	kernel.world.identity-and-contributors	RW	present	src/ecs/systems/movement.rs	411:15=total_damage_dealt_to_boss 434:19=total_damage_dealt_to_boss	-
+P1.move.projectile	bid	bid	kernel.boss.roster	R	present	src/ecs/systems/movement.rs	218:28=bosses.id[]	-
+P1.move.projectile	pr	pr	kernel.projectiles	R	present	src/ecs/systems/movement.rs	230:24=~projectiles.lifetime[] 231:31=~projectiles.pierce[] 234:19=~projectiles.pos[] 235:23=~projectiles.faction[] 236:31=~projectiles.homing_strength[] 237:23=~projectiles.vel[] 310:24=~projectiles.owner_boss_id[] 317:28=~projectiles.source_weapon[]	-
+P1.move.projectile	pr	pr	kernel.projectiles	W	present	src/ecs/systems/movement.rs	359:9=~projectiles.prev_pos[] 360:9=~projectiles.pos[] 361:9=~projectiles.vel[]	-
+P1.move.projectile	st	st	kernel.structures	R	missing-owner+R	src/ecs/systems/movement.rs	270:46=~structures.pos[]	-
+P1.move.snapshot	bp	bp	kernel.boss.roster	R	present	src/ecs/systems/movement.rs	163:26=bosses.boss_pos[] 164:26=bosses.boss_vel[]	-
+P1.rev.commit	bh	bh	kernel.boss.roster	R	present	src/ecs/systems/coop.rs	501:43=~bosses[].boss_health.max	-
+P1.rev.commit	bh	bh	kernel.boss.roster	W	present	src/ecs/systems/coop.rs	501:13=~bosses[].boss_health.current	-
+P1.rev.commit	bp	bp	kernel.boss.roster	R	present	src/ecs/systems/coop.rs	505:24=~bosses[].boss_pos 489:68=~bosses[].boss_pos	-
+P1.rev.commit	bt	bt	kernel.boss.roster	W	present	src/ecs/systems/coop.rs	502:14=~bosses[].boss_invulnerable_timer	-
+P1.rev.commit	rev	rev	kernel.coop.soul-link-and-revive	R	present	src/ecs/systems/coop.rs	491:17=~bosses[].revive_progress 498:13=~bosses[].revive_progress 500:13=~bosses[].revive_progress	-
+P1.rev.commit	rev	rev	kernel.coop.soul-link-and-revive	RW	present	src/ecs/systems/coop.rs	499:10=~bosses[].revive_progress	-
+P1.rev.commit	rev	rev	kernel.coop.soul-link-and-revive	W	present	src/ecs/systems/coop.rs	494:14=~bosses[].revive_progress 504:14=~bosses[].revive_progress	-
+P1.skills.heroes	?	?	?	R	column-review	src/ecs/systems/skills.rs	2019:13=~directors[].hero_cooldown 2020:36=~directors[].hero_cooldown 2057:17=~mobs[].hero_enrage_timer 2057:49=~mobs[].hero_enrage_timer 2059:17=~mobs[].hero_enrage_timer 2067:21=~mobs[].hero_skill_timers[] 2068:32=~mobs[].hero_skill_timers[] 2082:20=~mobs[].hero_skill_timers[] 2095:20=~mobs[].hero_skill_timers[] 2108:20=~mobs[].hero_skill_timers[] 2114:20=~mobs[].hero_skill_timers[] 2135:20=~mobs[].hero_skill_timers[] 2154:20=~mobs[].hero_skill_timers[] 2160:20=~mobs[].hero_skill_timers[] 2167:20=~mobs[].hero_skill_timers[] 2187:16=~mobs[].hero_skill_timers[] 2211:21=~mobs[].attack_count 2211:48=~mobs[].has_duplicated	directors.hero_cooldown:f32=kernel.director mobs.attack_count:u32=kernel.mobs mobs.has_duplicated:bool=kernel.mobs mobs.hero_enrage_timer:f32=kernel.mobs mobs.hero_skill_timers:[f32;4]=kernel.mobs
+P1.skills.heroes	?	?	?	RW	column-review	src/ecs/systems/skills.rs	2058:14=~mobs[].hero_enrage_timer 2186:13=~mobs[].hero_skill_timers[] 2189:18=~mobs[].attack_count	mobs.attack_count:u32=kernel.mobs mobs.hero_enrage_timer:f32=kernel.mobs mobs.hero_skill_timers:[f32;4]=kernel.mobs
+P1.skills.heroes	?	?	?	W	column-review	src/ecs/systems/skills.rs	2020:14=~directors[].hero_cooldown 2068:22=~mobs[].hero_skill_timers[] 2083:21=~mobs[].hero_skill_timers[] 2096:21=~mobs[].hero_skill_timers[] 2109:21=~mobs[].hero_skill_timers[] 2115:21=~mobs[].hero_skill_timers[] 2136:21=~mobs[].hero_skill_timers[] 2155:21=~mobs[].hero_skill_timers[] 2161:21=~mobs[].hero_skill_timers[] 2168:21=~mobs[].hero_skill_timers[] 2188:17=~mobs[].hero_skill_timers[] 2212:22=~mobs[].has_duplicated	directors.hero_cooldown:f32=kernel.director mobs.has_duplicated:bool=kernel.mobs mobs.hero_skill_timers:[f32;4]=kernel.mobs
+P1.skills.heroes	mh	mh	kernel.mob.health-status-resistance	R	present	src/ecs/systems/skills.rs	2213:42=~mobs[].health.max	-
+P1.skills.heroes	mh	mh	kernel.mob.health-status-resistance	W	present	src/ecs/systems/skills.rs	2162:21=~mobs[].status.burn_timer 2213:21=~mobs[].health.current	-
+P1.skills.heroes	mi	mi	kernel.mobs	R	present	src/ecs/systems/skills.rs	2055:12=~mobs[].is_hero 2073:27=~mobs[].id 2074:29=~mobs[].tier 2185:13=~mobs[].is_hero 2185:28=~mobs[].tier 2206:41=~mobs[].owner_hero_id 2214:123=~mobs[].owner_hero_id	-
+P1.skills.heroes	mv	mv	kernel.mobs	R	missing-R	src/ecs/systems/skills.rs	2062:33=~mobs[].radius 2072:28=~mobs[].pos 2192:48=~mobs[].pos 2193:37=~mobs[].pos 2195:26=~mobs[].pos 2214:42=~mobs[].pos	-
+P1.skills.heroes	mv	mv	kernel.mobs	RW	missing-R	src/ecs/systems/skills.rs	2061:18=~mobs[].speed	-
+P1.skills.heroes	mv	mv	kernel.mobs	W	present	src/ecs/systems/skills.rs	2062:18=~mobs[].radius	-
+P1.skills.heroes	ss	ss	kernel.skills.scratch	RW	missing-owner+R+W	src/ecs/systems/skills.rs	2043:49=scratch.skills.hero	-
+P1.skills.heroes	ss	ss	kernel.skills.scratch	W	missing-owner+W	src/ecs/systems/skills.rs	2348:11=scratch.skills.hero	-
+P1.skills.holes	bp	bp	kernel.boss.roster	R	present	src/ecs/systems/skills.rs	1992:26=~bosses[].boss_pos 1995:42=~bosses[].boss_pos	-
+P1.skills.holes	bp	bp	kernel.boss.roster	RW	present	src/ecs/systems/skills.rs	1996:22=~bosses[].boss_pos 1999:26=~bosses[].boss_pos	-
+P1.skills.holes	pools	pools	kernel.pools-and-holes	R	present	src/ecs/systems/skills.rs	1964:13=~black_holes[].duration 1968:14=~black_holes[].is_active 1968:31=~black_holes[].duration 1975:22=~black_holes[].center_pos 1977:29=~black_holes[].orbit_speed 1978:48=~black_holes[].orbit_angle 1978:70=~black_holes[].orbit_angle 1978:95=~black_holes[].orbit_dist 1980:25=~black_holes[].radius 1981:35=~black_holes[].center_pos 1981:51=~black_holes[].radius 1974:41=~black_holes[].owner_id	-
+P1.skills.holes	pools	pools	kernel.pools-and-holes	RW	present	src/ecs/systems/skills.rs	1960:10=~black_holes[].duration 1961:10=~black_holes[].spin_angle 1977:10=~black_holes[].orbit_angle	-
+P1.skills.holes	pools	pools	kernel.pools-and-holes	W	present	src/ecs/systems/skills.rs	1965:14=~black_holes[].is_active 1969:10=~black_holes[].is_active 1978:10=~black_holes[].center_pos	-
+P1.skills.holes	ss	ss	kernel.skills.scratch	RW	missing-R	src/ecs/systems/skills.rs	1957:60=scratch.skills.hole_damage_events	-
+P1.skills.holes	ss	ss	kernel.skills.scratch	W	present	src/ecs/systems/skills.rs	2007:11=scratch.skills.hole_damage_events	-
+P1.skills.holes	total	total	kernel.world.identity-and-contributors	RW	missing-R	src/ecs/systems/skills.rs	2000:31=total_damage_dealt_to_boss	-
+P1.skills.levels	bh	bh	kernel.boss.roster	R	present	src/ecs/systems/boss_ai.rs	889:25=~bosses.boss_health[].max	-
+P1.skills.levels	bh	bh	kernel.boss.roster	RW	present	src/ecs/systems/boss_ai.rs	764:27=bosses.boss_health[].max 772:27=bosses.boss_health[].max 780:27=bosses.boss_health[].max 791:27=bosses.boss_health[].max 810:27=bosses.boss_health[].max 888:13=~bosses.boss_health[].max	-
+P1.skills.levels	bh	bh	kernel.boss.roster	RW	present	src/ecs/systems/coop.rs	33:17=~bosses[].boss_health.max 62:13=~bosses[].boss_health.max	-
+P1.skills.levels	bh	bh	kernel.boss.roster	W	present	src/ecs/systems/coop.rs	45:21=~bosses[].boss_health.current 74:19=bosses.boss_health[].current	-
+P1.skills.levels	bi	bi	kernel.boss.inventory	R	present	src/ecs/systems/boss_ai.rs	814:82=bosses.boss_inventory[].xp_to_next_level	-
+P1.skills.levels	bi	bi	kernel.boss.inventory	RW	present	src/ecs/systems/boss_ai.rs	809:27=bosses.boss_inventory[].magnet_radius 921:19=bosses.boss_inventory[].bonus_move_speed_multiplier	-
+P1.skills.levels	bi	bi	kernel.boss.inventory	W	present	src/ecs/systems/boss_ai.rs	814:27=bosses.boss_inventory[].xp_to_next_level 677:11=bosses.boss_inventory[].last_chosen_perk 678:11=bosses.boss_inventory[].perk_announcement_timer	-
+P1.skills.levels	bin	bin	kernel.boss.roster	R	missing-R	src/ecs/systems/coop.rs	25:9=~bosses[].human_controlled	-
+P1.skills.levels	bo	bo	kernel.boss.roster	R	present	src/ecs/systems/coop.rs	29:13=~bosses[].pending_relic_choices 37:41=~bosses[].perk_offer_id 40:20=~bosses[].pending_level_ups 48:41=~bosses[].perk_offer_id 55:17=bosses.pending_relic_choices[] 68:17=bosses.pending_level_ups[]	-
+P1.skills.levels	bo	bo	kernel.boss.roster	RW	present	src/ecs/systems/coop.rs	32:18=~bosses[].pending_relic_choices 43:18=~bosses[].pending_level_ups 57:10=~bosses[].pending_relic_choices 70:10=~bosses[].pending_level_ups	-
+P1.skills.levels	bo	bo	kernel.boss.roster	W	present	src/ecs/systems/coop.rs	37:18=~bosses[].perk_offer_id 38:18=~bosses[].level_up_options 48:18=~bosses[].perk_offer_id 49:18=~bosses[].level_up_options	-
+P1.skills.levels	bp	bp	kernel.boss.roster	R	missing-R	src/ecs/systems/boss_ai.rs	691:26=bosses.boss_pos[]	-
+P1.skills.levels	br	br	kernel.boss.roster	R	missing-R	src/ecs/systems/boss_ai.rs	769:80=bosses.boss_resistances[].physical_res 777:80=bosses.boss_resistances[].physical_res 784:76=bosses.boss_resistances[].fire_res 785:76=bosses.boss_resistances[].holy_res 800:78=bosses.boss_resistances[].poison_res 801:75=bosses.boss_resistances[].ice_res 806:80=bosses.boss_resistances[].physical_res 905:72=bosses.boss_resistances[].physical_res 906:68=bosses.boss_resistances[].fire_res	-
+P1.skills.levels	br	br	kernel.boss.roster	RW	missing-R+W	src/ecs/systems/boss_ai.rs	768:27=bosses.boss_resistances[].flat_armor 776:27=bosses.boss_resistances[].flat_armor 788:27=bosses.boss_resistances[].flat_armor 805:27=bosses.boss_resistances[].flat_armor 904:19=bosses.boss_resistances[].flat_armor	-
+P1.skills.levels	br	br	kernel.boss.roster	RW	missing-R+W	src/ecs/systems/coop.rs	35:17=~bosses[].boss_resistances.flat_armor 64:13=~bosses[].boss_resistances.flat_armor	-
+P1.skills.levels	br	br	kernel.boss.roster	W	missing-W	src/ecs/systems/boss_ai.rs	769:27=bosses.boss_resistances[].physical_res 777:27=bosses.boss_resistances[].physical_res 784:27=bosses.boss_resistances[].fire_res 785:27=bosses.boss_resistances[].holy_res 800:27=bosses.boss_resistances[].poison_res 801:27=bosses.boss_resistances[].ice_res 806:27=bosses.boss_resistances[].physical_res 905:19=bosses.boss_resistances[].physical_res 906:19=bosses.boss_resistances[].fire_res	-
+P1.skills.link	bp	bp	kernel.boss.roster	R	present	src/ecs/systems/coop.rs	191:33=bosses.boss_pos[]	-
+P1.skills.link	bp	bp	kernel.boss.roster	W	present	src/ecs/systems/coop.rs	230:15=bosses.boss_pos[]	-
+P1.skills.link	link	link	kernel.coop.soul-link-and-revive	W	present	src/ecs/systems/coop.rs	183:15=soul_link_tension 227:11=soul_link_tension	-
+P1.skills.meditate	?	?	?	R	column-review	src/ecs/systems/meditation.rs	61:31=bosses.boss_mushroom_still_time[] 65:18=bosses.boss_mushroom_still_time[] 82:69=bosses.boss_mushroom_still_time[]	bosses.boss_mushroom_still_time:f32=kernel.boss.roster
+P1.skills.meditate	?	?	?	RW	column-review	src/ecs/systems/meditation.rs	62:15=bosses.boss_mushroom_still_time[]	bosses.boss_mushroom_still_time:f32=kernel.boss.roster
+P1.skills.meditate	?	?	?	W	column-review	src/ecs/systems/meditation.rs	95:15=bosses.boss_mushroom_still_time[]	bosses.boss_mushroom_still_time:f32=kernel.boss.roster
+P1.skills.meditate	bdt	bdt	kernel.boss.roster	R	present	src/ecs/systems/meditation.rs	15:14=bosses.boss_damage_taken_timer[] 16:62=bosses.boss_damage_taken_timer[] 24:26=bosses.boss_damage_taken_timer[]	-
+P1.skills.meditate	bdt	bdt	kernel.boss.roster	W	present	src/ecs/systems/meditation.rs	16:15=bosses.boss_damage_taken_timer[]	-
+P1.skills.meditate	bh	bh	kernel.boss.roster	R	present	src/ecs/systems/meditation.rs	40:37=bosses.boss_health[].max 66:69=bosses.boss_health[].max 103:27=bosses.boss_health[].max	-
+P1.skills.meditate	bp	bp	kernel.boss.roster	R	present	src/ecs/systems/meditation.rs	11:26=bosses.boss_pos[] 12:26=bosses.boss_vel[] 30:32=bosses.boss_still_time[] 34:18=bosses.boss_still_time[] 52:18=bosses.boss_still_time[] 75:51=~bosses[].boss_pos 101:30=bosses.boss_vel[] 102:27=bosses.boss_pos[] 113:68=bosses.boss_pos[] 118:78=bosses.boss_pos[]	-
+P1.skills.meditate	bp	bp	kernel.boss.roster	RW	present	src/ecs/systems/meditation.rs	31:15=bosses.boss_still_time[]	-
+P1.skills.meditate	bp	bp	kernel.boss.roster	W	present	src/ecs/systems/meditation.rs	53:15=bosses.boss_still_time[]	-
+P1.skills.personal	?	?	?	R	column-review	src/ecs/systems/skills.rs	994:33=~mobs[].knockback_immune	mobs.knockback_immune:bool=kernel.mobs
+P1.skills.personal	bi	bi	kernel.boss.inventory	R	present	src/ecs/systems/skills.rs	180:72=bosses.boss_inventory[].scriptures_orbit_angle 189:18=bosses.boss_inventory[].astral_cloak_timer 191:22=bosses.boss_inventory[].astral_cloak_charges 1489:30=bosses.boss_inventory[].astral_cloak_charges 1498:30=bosses.boss_inventory[].astral_cloak_charges	-
+P1.skills.personal	bi	bi	kernel.boss.inventory	RW	present	src/ecs/systems/skills.rs	188:15=bosses.boss_inventory[].astral_cloak_timer 192:23=bosses.boss_inventory[].astral_cloak_charges 210:49=bosses.boss_inventory[].weapons 1490:31=bosses.boss_inventory[].astral_cloak_charges 1499:31=bosses.boss_inventory[].astral_cloak_charges	-
+P1.skills.personal	bi	bi	kernel.boss.inventory	W	present	src/ecs/systems/skills.rs	180:11=bosses.boss_inventory[].scriptures_orbit_angle 190:19=bosses.boss_inventory[].astral_cloak_timer 1518:11=bosses.boss_inventory[].weapons	-
+P1.skills.personal	bid	bid	kernel.boss.roster	R	present	src/ecs/systems/skills.rs	174:23=bosses.id[]	-
+P1.skills.personal	bp	bp	kernel.boss.roster	R	present	src/ecs/systems/skills.rs	167:26=bosses.boss_pos[]	-
+P1.skills.personal	bs	bs	kernel.boss.roster	R	present	src/ecs/systems/skills.rs	178:53=bosses.blade_squall_angle[] 179:54=bosses.light_bastion_angle[]	-
+P1.skills.personal	bs	bs	kernel.boss.roster	W	present	src/ecs/systems/skills.rs	178:11=bosses.blade_squall_angle[] 179:11=bosses.light_bastion_angle[] 1536:15=bosses.death_ray_active[]	-
+P1.skills.personal	crowd	crowd	kernel.crowd-grid	R	missing-owner+R	src/ecs/systems/skills.rs	119:51=crowd_grid.cell_size	-
+P1.skills.personal	mh	mh	kernel.mob.health-status-resistance	R	present	src/ecs/systems/skills.rs	296:47=~mobs[].health.max 1477:56=~mobs[].health.current	-
+P1.skills.personal	mi	mi	kernel.mobs	R	present	src/ecs/systems/skills.rs	264:33=~mobs[].id 303:33=~mobs[].id 415:33=~mobs[].id 636:37=~mobs[].id 1000:33=~mobs[].id 1480:47=~mobs[].id	-
+P1.skills.personal	mv	mv	kernel.mobs	RW	missing-W	src/ecs/systems/skills.rs	995:34=~mobs[].knockback_vel	-
+P1.skills.personal	ss	ss	kernel.skills.scratch	RW	missing-R	src/ecs/systems/skills.rs	203:57=scratch.skills.projectiles 204:56=scratch.skills.acid_pools 205:53=scratch.skills.nearby_mobs	-
+P1.skills.personal	ss	ss	kernel.skills.scratch	W	present	src/ecs/systems/skills.rs	1647:11=scratch.skills.projectiles 1648:11=scratch.skills.acid_pools 1649:11=scratch.skills.nearby_mobs	-
+P1.skills.personal	st	st	kernel.structures	R	missing-owner+R	src/ecs/systems/skills.rs	85:65=~structures.structure_type[] 85:98=~structures.is_active[] 87:23=~structures.pos[] 275:76=~structures.radius[] 278:33=~structures.id[] 315:76=~structures.radius[] 318:33=~structures.id[] 427:71=~structures.radius[] 430:33=~structures.id[] 1412:64=~structures.radius[] 1415:37=~structures.id[] 1449:67=~structures.radius[] 1452:37=~structures.id[] 1579:21=~structures.id[]	-
+P1.skills.ranged	bp	bp	kernel.boss.roster	R	present	src/ecs/systems/skills.rs	1687:33=~bosses.boss_pos[] 1711:28=bosses.boss_pos[] 1712:28=bosses.boss_vel[]	-
+P1.skills.ranged	ss	ss	kernel.skills.scratch	RW	missing-owner+R+W	src/ecs/systems/skills.rs	1661:53=scratch.skills.enemy_shots	-
+P1.skills.ranged	ss	ss	kernel.skills.scratch	W	missing-owner+W	src/ecs/systems/skills.rs	1704:15=scratch.skills.enemy_shots 1737:11=scratch.skills.enemy_shots	-
+P1.skills.ray	bs	bs	kernel.boss.roster	W	present	src/ecs/systems/coop.rs	326:18=~bosses[].death_ray_active	-
+P1.skills.structures	?	?	?	R	column-review	src/ecs/systems/skills.rs	1788:18=obelisk_cycle_timer	obelisk_cycle_timer:f32=kernel.world.scope
+P1.skills.structures	?	?	?	RW	column-review	src/ecs/systems/skills.rs	1787:15=obelisk_cycle_timer	obelisk_cycle_timer:f32=kernel.world.scope
+P1.skills.structures	?	?	?	W	column-review	src/ecs/systems/skills.rs	1789:19=obelisk_cycle_timer	obelisk_cycle_timer:f32=kernel.world.scope
+P1.skills.structures	di	di	kernel.director	R	missing-R	src/ecs/systems/skills.rs	1895:13=~directors[].income_rate	-
+P1.skills.structures	dspawn	dspawn	kernel.director	RW	present	src/content/mobs.rs	529:10=~directors[].total_mobs_spawned	-
+P1.skills.structures	ss	ss	kernel.skills.scratch	RW	missing-owner+R+W	src/ecs/systems/skills.rs	1754:59=scratch.skills.altar_heal_pulses 1755:54=scratch.skills.altar_spawns	-
+P1.skills.structures	ss	ss	kernel.skills.scratch	W	missing-owner+W	src/ecs/systems/skills.rs	1942:11=scratch.skills.altar_spawns 1943:11=scratch.skills.altar_heal_pulses	-
+P1.skills.structures	st	st	kernel.structures	R	present	src/ecs/systems/skills.rs	1758:26=structures.structure_type[] 1762:17=~structures[].pulse_timer 1764:41=~structures[].pos 1769:17=~structures[].spawn_timer 1771:37=~structures[].pos 1775:22=structures.lifetime[] 1806:32=~structures[].pos 1870:18=structures.structure_type[] 1871:22=structures.is_active[] 1875:17=~structures[].state_timer 1878:37=~structures[].health.max 1879:39=~structures[].id 1879:47=~structures[].pos	-
+P1.skills.structures	st	st	kernel.structures	RW	present	src/ecs/systems/skills.rs	1761:14=~structures[].pulse_timer 1767:14=~structures[].spawn_timer 1774:19=structures.lifetime[] 1874:14=~structures[].state_timer	-
+P1.skills.structures	st	st	kernel.structures	W	present	src/ecs/systems/skills.rs	1763:18=~structures[].pulse_timer 1770:18=~structures[].spawn_timer 1776:23=structures.health[].current 1802:22=~structures[].is_active 1803:22=~structures[].state_timer 1804:21=~structures[].health.max 1805:21=~structures[].health.current 1876:18=~structures[].is_active 1877:17=~structures[].health.max 1878:17=~structures[].health.current	-
+P6.AI1.director_fallback_apply	dspawn	world.director.spawn_count	kernel.director	RW	missing-R	src/content/mobs.rs	314:10=~directors[].total_mobs_spawned	-
+P6.AI1.director_neural_apply	dspawn	world.director.spawn_count	kernel.director	RW	missing-R	src/content/mobs.rs	314:10=~directors[].total_mobs_spawned	-
+P7.combat.boss_projectiles	pr	authority.proj.contact_budget	kernel.projectiles	RW	missing-R	src/ecs/systems/combat.rs	855:21=~projectiles.pierce[]	-
+P7.command.entryperk	bh	authority.boss.hp	kernel.boss.roster	W	missing-owner	src/ecs/systems/coop.rs	117:9=~bosses[].boss_health.current	-
+P7.command.entryperk	bo	authority.boss.offer	kernel.boss.roster	W	missing-owner	src/ecs/systems/coop.rs	119:6=~bosses[].level_up_options	-
+P7.command.entryperk	bo	authority.boss.pending	kernel.boss.roster	R	missing-owner+R	src/ecs/systems/coop.rs	105:27=~bosses[].pending_relic_choices 108:16=~bosses[].pending_level_ups	-
+P7.command.entryperk	bo	authority.boss.pending	kernel.boss.roster	RW	missing-owner+R	src/ecs/systems/coop.rs	106:10=~bosses[].pending_relic_choices 109:10=~bosses[].pending_level_ups	-
+P7.command.maxsquads	dspawn	authority.director.spawn_count	kernel.director	RW	missing-R	src/content/mobs.rs	314:10=~directors[].total_mobs_spawned	-
+P7.command.perk_effects	bh	authority.boss.hp	kernel.boss.roster	R	present	src/ecs/systems/boss_ai.rs	889:25=~bosses.boss_health[].max	-
+P7.command.perk_effects	bh	authority.boss.hp	kernel.boss.roster	RW	present	src/ecs/systems/boss_ai.rs	764:27=bosses.boss_health[].max 772:27=bosses.boss_health[].max 780:27=bosses.boss_health[].max 791:27=bosses.boss_health[].max 810:27=bosses.boss_health[].max 888:13=~bosses.boss_health[].max	-
+P7.command.perk_effects	bi	authority.boss.inventory	kernel.boss.inventory	R	present	src/ecs/systems/boss_ai.rs	814:82=bosses.boss_inventory[].xp_to_next_level	-
+P7.command.perk_effects	bi	authority.boss.inventory	kernel.boss.inventory	RW	present	src/ecs/systems/boss_ai.rs	809:27=bosses.boss_inventory[].magnet_radius 921:19=bosses.boss_inventory[].bonus_move_speed_multiplier	-
+P7.command.perk_effects	bi	authority.boss.inventory	kernel.boss.inventory	W	present	src/ecs/systems/boss_ai.rs	814:27=bosses.boss_inventory[].xp_to_next_level 677:11=bosses.boss_inventory[].last_chosen_perk 678:11=bosses.boss_inventory[].perk_announcement_timer	-
+P7.command.perk_effects	bp	authority.boss.motion	kernel.boss.roster	R	present	src/ecs/systems/boss_ai.rs	691:26=bosses.boss_pos[]	-
+P7.command.perk_effects	br	authority.boss.status	kernel.boss.roster	R	present	src/ecs/systems/boss_ai.rs	769:80=bosses.boss_resistances[].physical_res 777:80=bosses.boss_resistances[].physical_res 784:76=bosses.boss_resistances[].fire_res 785:76=bosses.boss_resistances[].holy_res 800:78=bosses.boss_resistances[].poison_res 801:75=bosses.boss_resistances[].ice_res 806:80=bosses.boss_resistances[].physical_res 905:72=bosses.boss_resistances[].physical_res 906:68=bosses.boss_resistances[].fire_res	-
+P7.command.perk_effects	br	authority.boss.status	kernel.boss.roster	RW	present	src/ecs/systems/boss_ai.rs	768:27=bosses.boss_resistances[].flat_armor 776:27=bosses.boss_resistances[].flat_armor 788:27=bosses.boss_resistances[].flat_armor 805:27=bosses.boss_resistances[].flat_armor 904:19=bosses.boss_resistances[].flat_armor	-
+P7.command.perk_effects	br	authority.boss.status	kernel.boss.roster	W	present	src/ecs/systems/boss_ai.rs	769:27=bosses.boss_resistances[].physical_res 777:27=bosses.boss_resistances[].physical_res 784:27=bosses.boss_resistances[].fire_res 785:27=bosses.boss_resistances[].holy_res 800:27=bosses.boss_resistances[].poison_res 801:27=bosses.boss_resistances[].ice_res 806:27=bosses.boss_resistances[].physical_res 905:19=bosses.boss_resistances[].physical_res 906:19=bosses.boss_resistances[].fire_res	-
+P7.command.squads	dspawn	authority.director.spawn_count	kernel.director	RW	missing-R	src/content/mobs.rs	314:10=~directors[].total_mobs_spawned	-
+P7.skills.hero_clone	ss	authority.skill_scratch	kernel.skills.scratch	RW	missing-R	src/ecs/systems/skills.rs	2043:49=scratch.skills.hero	-
+P7.skills.hero_clone	ss	authority.skill_scratch	kernel.skills.scratch	W	present	src/ecs/systems/skills.rs	2348:11=scratch.skills.hero	-
+P7.skills.holes	ss	authority.skill_scratch	kernel.skills.scratch	RW	missing-owner+R	src/ecs/systems/skills.rs	1957:60=scratch.skills.hole_damage_events	-
+P7.skills.holes	ss	authority.skill_scratch	kernel.skills.scratch	W	missing-owner	src/ecs/systems/skills.rs	2007:11=scratch.skills.hole_damage_events	-
+P7.skills.holes	total	authority.boss.damage_total	kernel.world.identity-and-contributors	RW	missing-owner+R	src/ecs/systems/skills.rs	2000:31=total_damage_dealt_to_boss	-
+P7.skills.link	bp	authority.boss.motion	kernel.boss.roster	W	missing-owner	src/ecs/systems/coop.rs	230:15=bosses.boss_pos[]	-
+P7.skills.ranged	ss	authority.skill_scratch	kernel.skills.scratch	RW	missing-owner+R+W	src/ecs/systems/skills.rs	1661:53=scratch.skills.enemy_shots	-
+P7.skills.ranged	ss	authority.skill_scratch	kernel.skills.scratch	W	missing-owner+W	src/ecs/systems/skills.rs	1704:15=scratch.skills.enemy_shots 1737:11=scratch.skills.enemy_shots	-
+P7.skills.structure_spawn	dspawn	authority.director.spawn_count	kernel.director	RW	missing-R	src/content/mobs.rs	529:10=~directors[].total_mobs_spawned	-
+P7.skills.structure_spawn	ss	authority.skill_scratch	kernel.skills.scratch	RW	missing-owner+R+W	src/ecs/systems/skills.rs	1754:59=scratch.skills.altar_heal_pulses 1755:54=scratch.skills.altar_spawns	-
+P7.skills.structure_spawn	ss	authority.skill_scratch	kernel.skills.scratch	W	missing-owner+W	src/ecs/systems/skills.rs	1942:11=scratch.skills.altar_spawns 1943:11=scratch.skills.altar_heal_pulses	-
+P7.skills.weapon_scratch	ss	authority.skill_scratch	kernel.skills.scratch	RW	missing-R	src/ecs/systems/skills.rs	203:57=scratch.skills.projectiles 204:56=scratch.skills.acid_pools 205:53=scratch.skills.nearby_mobs	-
+P7.skills.weapon_scratch	ss	authority.skill_scratch	kernel.skills.scratch	W	present	src/ecs/systems/skills.rs	1647:11=scratch.skills.projectiles 1648:11=scratch.skills.acid_pools 1649:11=scratch.skills.nearby_mobs	-

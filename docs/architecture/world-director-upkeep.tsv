@@ -1,0 +1,13 @@
+target	file	body	line	column	mode	place	phase	dataset	column_type	row	guard	input_value	output_mask	operation
+anti_vs_sim	src/ecs/systems/director.rs	ecs::systems::director::update_director	6	10	rmw	~directors[].time_since_last_spawn	P1.dec.upkeep	kernel.director	f32	each yielded DirectorMut	each	di@command	di@now	old + dt
+anti_vs_sim	src/ecs/systems/director.rs	ecs::systems::director::update_director	16	13	read	~directors[].altar_cooldown	P1.dec.upkeep	kernel.director	f32	each yielded DirectorMut	each	di@command	-	-
+anti_vs_sim	src/ecs/systems/director.rs	ecs::systems::director::update_director	17	42	read	~directors[].altar_cooldown	P1.dec.upkeep	kernel.director	f32	each yielded DirectorMut	:16 > 0.0	di@command	-	-
+anti_vs_sim	src/ecs/systems/director.rs	ecs::systems::director::update_director	17	14	write	~directors[].altar_cooldown	P1.dec.upkeep	kernel.director	f32	each yielded DirectorMut	:16 > 0.0	-	di@now	(:17:42 - dt).max(0.0)
+anti_vs_sim	src/ecs/systems/director.rs	ecs::systems::director::update_director	26	13	read	~directors[].wall_cooldown	P1.dec.upkeep	kernel.director	f32	each yielded DirectorMut	each	di@command	-	-
+anti_vs_sim	src/ecs/systems/director.rs	ecs::systems::director::update_director	27	41	read	~directors[].wall_cooldown	P1.dec.upkeep	kernel.director	f32	each yielded DirectorMut	:26 > 0.0	di@command	-	-
+anti_vs_sim	src/ecs/systems/director.rs	ecs::systems::director::update_director	27	14	write	~directors[].wall_cooldown	P1.dec.upkeep	kernel.director	f32	each yielded DirectorMut	:26 > 0.0	-	di@now	(:27:41 - dt).max(0.0)
+anti_vs_sim	src/ecs/systems/director.rs	ecs::systems::director::update_director	31	10	rmw	~directors[].income_timer	P1.dec.upkeep	kernel.director	f32	each yielded DirectorMut	each	di@command	di@now	old + dt; superseded iff :32 true
+anti_vs_sim	src/ecs/systems/director.rs	ecs::systems::director::update_director	32	13	read	~directors[].income_timer	P1.dec.upkeep	kernel.director	f32	each yielded DirectorMut	each	same-row local result :31 (before :33)	-	-
+anti_vs_sim	src/ecs/systems/director.rs	ecs::systems::director::update_director	33	14	rmw	~directors[].income_timer	P1.dec.upkeep	kernel.director	f32	each yielded DirectorMut	:32 >= 2.0 on result of :31	same-row local result :31 (before :33)	di@now	result :31 - 2.0 once
+anti_vs_sim	src/ecs/systems/director.rs	ecs::systems::director::update_director	38	34	read	~directors[].income_rate	P1.dec.upkeep	kernel.director	f32	each yielded DirectorMut	:32 >= 2.0 on result of :31	di@command	-	-
+anti_vs_sim	src/ecs/systems/director.rs	ecs::systems::director::update_director	38	14	rmw	~directors[].points	P1.dec.upkeep	kernel.director	f32	each yielded DirectorMut	:32 >= 2.0 on result of :31	di@command	di@now	old + (:38:34 + altar_income from :35-37)

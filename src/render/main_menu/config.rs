@@ -55,6 +55,7 @@ fn decode(bytes: &[u8]) -> io::Result<PlayerSettings> {
     let mut settings: PlayerSettings = serde_json::from_value(payload).map_err(invalid_data)?;
     settings.nickname = settings.nickname.chars().take(32).collect();
     settings.skin %= 5;
+    settings.volumes.normalized();
     Ok(settings)
 }
 

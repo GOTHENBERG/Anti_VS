@@ -93,3 +93,247 @@ jobs:
           path: |
             dist/Anti_VS-Windows.zip
             dist/Anti_VS.exe
+
+  s013-admission:
+    name: Admit one externally reviewed architecture run
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.repository_id == '1459265082' &&
+      github.event.pull_request.head.repo.id == github.event.repository.id &&
+      github.event.pull_request.head.ref == 'audit/s01-3-drift-gate' &&
+      github.event.pull_request.base.ref == 'master' &&
+      startsWith(vars.S013_NATIVE_WINDOW, 'v1 ')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    environment: s013-native-review
+    outputs:
+      attestation: ${{ steps.review.outputs.attestation }}
+      tree: ${{ steps.review.outputs.tree }}
+      manifest: ${{ steps.review.outputs.manifest }}
+    steps:
+      - name: Bind the independent GitHub deployment approval (no checkout)
+        id: review
+        env:
+          S013_WINDOW: ${{ vars.S013_NATIVE_WINDOW }}
+        shell: bash
+        run: |
+          set -eu
+          /usr/bin/python3 -I -S -B - <<'PY'
+          import json, os, re, sys
+          E = os.environ
+          def need(ok, message):
+              if not ok:
+                  sys.exit(message)
+          def dec(s):
+              return bool(re.fullmatch(r"[1-9][0-9]{0,19}", s))
+          def hexn(s, n):
+              return bool(re.fullmatch("[0-9a-f]{" + str(n) + "}", s))
+          fields = E.get("S013_WINDOW", "").split(" ")
+          need(len(fields) == 9 and fields[0] == "v1", "No exact one-run admission window")
+          _, reviewer, environment, base, head, tree_pin, workflow_pin, manifest_oid, manifest_pin = fields
+          need(dec(reviewer) and dec(environment) and all(hexn(x,40) for x in (base,head,tree_pin,manifest_oid))
+               and all(hexn(x,64) for x in (workflow_pin,manifest_pin)), "Invalid admission window")
+          repo = "GOTHENBERG/Anti_VS"
+          repo_id = "1459265082"
+          need(E["GITHUB_SERVER_URL"] == "https://github.com" and E["GITHUB_REPOSITORY"] == repo
+               and E["GITHUB_REPOSITORY_ID"] == repo_id and E["GITHUB_EVENT_NAME"] == "pull_request", "Wrong repository or event")
+          with open(E["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
+              ev = json.load(f)
+          pr = ev["pull_request"]
+          def is_repo(v):
+              return v["id"] == int(repo_id) and v["full_name"] == repo
+          need(is_repo(ev["repository"]) and all(is_repo(pr[x]["repo"]) for x in ("base","head")), "Not a same-repository PR")
+          need(pr["state"] == "open" and pr["base"]["ref"] == "master" and pr["head"]["ref"] == "audit/s01-3-drift-gate"
+               and pr["base"]["sha"] == base and pr["head"]["sha"] == head, "Unapproved base or head")
+          pn, run, attempt, merge = str(pr["number"]), E["GITHUB_RUN_ID"], E["GITHUB_RUN_ATTEMPT"], E["GITHUB_SHA"]
+          need(all(dec(x) for x in (pn,run,attempt)) and hexn(merge,40) and ev["number"] == int(pn), "Invalid run identity")
+          ref = "refs/pull/" + pn + "/merge"
+          need(E["GITHUB_REF"] == ref and E["GITHUB_WORKFLOW_REF"] == repo + "/.github/workflows/ci.yml@" + ref
+               and E["GITHUB_WORKFLOW_SHA"] == merge, "Wrong executed workflow provenance")
+          need(dec(E["GITHUB_ACTOR_ID"]) and reviewer != E["GITHUB_ACTOR_ID"] and pr["user"]["id"] != int(reviewer),
+               "Reviewer cannot be the original actor or PR author")
+          attestation = " ".join(("S013-APPROVE-v1",repo_id,pn,run,attempt,base,head,merge,tree_pin,workflow_pin,manifest_oid,manifest_pin))
+          import subprocess
+          url = "https://api.github.com/repos/" + repo + "/actions/runs/" + run + "/approvals"
+          body = subprocess.check_output(["/usr/bin/curl", "--disable", "--proto", "=https", "--noproxy", "*",
+              "--silent", "--show-error", "--fail", "--max-time", "20", "--max-filesize", "1048576",
+              "--header", "Accept: application/vnd.github+json", url])
+          history = json.loads(body)
+          need(isinstance(history,list), "Missing GitHub deployment review history")
+          matches = [r for r in history if r.get("state") == "approved" and r.get("comment") == attestation
+                     and r["user"]["type"] == "User" and r["user"]["id"] == int(reviewer)
+                     and r["user"]["login"].casefold() not in {E["GITHUB_ACTOR"].casefold(),E["GITHUB_TRIGGERING_ACTOR"].casefold()}
+                     and [(x["id"],x["name"]) for x in r["environments"]] == [(int(environment),"s013-native-review")]]
+          need(len(matches) == 1, "Missing unique matching independent deployment approval")
+          with open(E["GITHUB_OUTPUT"], "a", encoding="utf-8", newline="\n") as f:
+              f.write("attestation=" + attestation + "\ntree=" + tree_pin + "\nmanifest=" + manifest_pin + "\n")
+          PY
+
+  drift-check:
+    name: Architecture drift / ${{ matrix.os }}
+    needs: s013-admission
+    if: needs.s013-admission.result == 'success'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.timeout_minutes }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            target: x86_64-pc-windows-msvc
+            python: python
+            timeout_minutes: 120
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            python: python3
+            timeout_minutes: 180
+    concurrency:
+      group: s013-drift-${{ github.event.pull_request.number }}-${{ matrix.target }}
+      cancel-in-progress: true
+    env:
+      AUDIT_TARGET: ${{ matrix.target }}
+      AUDIT_PYTHON: ${{ matrix.python }}
+      RUSTUP_TOOLCHAIN: '1.99.0'
+      PYTHONUTF8: '1'
+      S013_PR_NUMBER: ${{ github.event.pull_request.number }}
+      S013_WINDOW: ${{ vars.S013_NATIVE_WINDOW }}
+      S013_ATTESTATION: ${{ needs.s013-admission.outputs.attestation }}
+      S013_APPROVED_TREE: ${{ needs.s013-admission.outputs.tree }}
+      S013_APPROVED_MANIFEST: ${{ needs.s013-admission.outputs.manifest }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Refuse absent frozen audit inputs
+        shell: pwsh
+        run: |
+          #Requires -Version 7.4
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($IsLinux) { if (@($env:LD_LIBRARY_PATH,$env:LIBRARY_PATH,$env:LD_PRELOAD,$env:LD_AUDIT).Where({ -not [string]::IsNullOrEmpty($_) }).Count) { throw 'Unexpected inherited GNU loader environment' } }
+          $guard = @'
+          import json, os, re, sys
+          E = os.environ
+          def need(ok, message):
+              if not ok:
+                  sys.exit(message)
+          def dec(s):
+              return bool(re.fullmatch(r"[1-9][0-9]{0,19}", s))
+          def hexn(s, n):
+              return bool(re.fullmatch("[0-9a-f]{" + str(n) + "}", s))
+          fields = E.get("S013_WINDOW", "").split(" ")
+          need(len(fields) == 9 and fields[0] == "v1", "No exact one-run admission window")
+          _, reviewer, environment, base, head, tree_pin, workflow_pin, manifest_oid, manifest_pin = fields
+          need(dec(reviewer) and dec(environment) and all(hexn(x,40) for x in (base,head,tree_pin,manifest_oid))
+               and all(hexn(x,64) for x in (workflow_pin,manifest_pin)), "Invalid admission window")
+          repo = "GOTHENBERG/Anti_VS"
+          repo_id = "1459265082"
+          need(E["GITHUB_SERVER_URL"] == "https://github.com" and E["GITHUB_REPOSITORY"] == repo
+               and E["GITHUB_REPOSITORY_ID"] == repo_id and E["GITHUB_EVENT_NAME"] == "pull_request", "Wrong repository or event")
+          with open(E["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
+              ev = json.load(f)
+          pr = ev["pull_request"]
+          def is_repo(v):
+              return v["id"] == int(repo_id) and v["full_name"] == repo
+          need(is_repo(ev["repository"]) and all(is_repo(pr[x]["repo"]) for x in ("base","head")), "Not a same-repository PR")
+          need(pr["state"] == "open" and pr["base"]["ref"] == "master" and pr["head"]["ref"] == "audit/s01-3-drift-gate"
+               and pr["base"]["sha"] == base and pr["head"]["sha"] == head, "Unapproved base or head")
+          pn, run, attempt, merge = str(pr["number"]), E["GITHUB_RUN_ID"], E["GITHUB_RUN_ATTEMPT"], E["GITHUB_SHA"]
+          need(all(dec(x) for x in (pn,run,attempt)) and hexn(merge,40) and ev["number"] == int(pn), "Invalid run identity")
+          ref = "refs/pull/" + pn + "/merge"
+          need(E["GITHUB_REF"] == ref and E["GITHUB_WORKFLOW_REF"] == repo + "/.github/workflows/ci.yml@" + ref
+               and E["GITHUB_WORKFLOW_SHA"] == merge, "Wrong executed workflow provenance")
+          need(dec(E["GITHUB_ACTOR_ID"]) and reviewer != E["GITHUB_ACTOR_ID"] and pr["user"]["id"] != int(reviewer),
+               "Reviewer cannot be the original actor or PR author")
+          attestation = " ".join(("S013-APPROVE-v1",repo_id,pn,run,attempt,base,head,merge,tree_pin,workflow_pin,manifest_oid,manifest_pin))
+          import hashlib, subprocess
+          need(sys.version_info >= (3,11), "Python 3.11+ required")
+          need(attestation == E["S013_ATTESTATION"] and tree_pin == E["S013_APPROVED_TREE"]
+               and manifest_pin == E["S013_APPROVED_MANIFEST"], "Stale gate or run attempt")
+          def git(*args):
+              return subprocess.check_output(["git","--no-replace-objects",*args])
+          need(git("rev-parse","--verify","HEAD^{commit}").decode("ascii").strip() == merge, "Wrong checked-out commit")
+          headers = git("cat-file","commit",merge).split(b"\n\n",1)[0].splitlines()
+          need([h[5:] for h in headers if h.startswith(b"tree ")] == [tree_pin.encode("ascii")], "Wrong tree")
+          need([h[7:] for h in headers if h.startswith(b"parent ")] == [s.encode("ascii") for s in (base,head)], "Wrong merge parents")
+          need(not git("status","--porcelain=v1","--untracked-files=normal"), "Working checkout is not clean")
+          def leaf(path, sha256, oid=None):
+              entry = git("ls-tree","-z",tree_pin,"--",path)
+              m = re.fullmatch(rb"100644 blob ([0-9a-f]{40})\t" + re.escape(path.encode("ascii")) + rb"\x00",entry)
+              need(m is not None, "Expected a single plain tracked blob")
+              blob_id = m[1].decode("ascii")
+              need(oid is None or blob_id == oid, "Wrong object ID")
+              need(hashlib.sha256(git("cat-file","blob",blob_id)).hexdigest() == sha256, "Wrong canonical blob SHA-256")
+          leaf(".github/workflows/ci.yml",workflow_pin)
+          leaf("scripts/architecture-drift-inputs.json",manifest_pin,manifest_oid)
+          '@
+          & $env:AUDIT_PYTHON -I -S -B -c $guard
+      - name: Install native Linux build dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          [[ -z "${LD_LIBRARY_PATH-}${LIBRARY_PATH-}${LD_PRELOAD-}${LD_AUDIT-}" ]] || exit 1
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libasound2-dev
+          pkg-config --modversion alsa
+      - name: Provision the pinned native compiler
+        shell: pwsh
+        run: |
+          #Requires -Version 7.4
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($IsLinux) { if (@($env:LD_LIBRARY_PATH,$env:LIBRARY_PATH,$env:LD_PRELOAD,$env:LD_AUDIT).Where({ -not [string]::IsNullOrEmpty($_) }).Count) { throw 'Unexpected inherited GNU loader environment' } }
+          rustup toolchain install 1.99.0 --profile minimal --component rustc-dev
+          if ($IsLinux) { rustup component add --toolchain 1.99.0 llvm-tools }
+      - name: Freeze the isolated audit snapshot, fetch locked inputs and audit offline
+        shell: pwsh
+        run: |
+          #Requires -Version 7.4
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($IsLinux) {
+            if (@($env:LD_LIBRARY_PATH,$env:LIBRARY_PATH,$env:LD_PRELOAD,$env:LD_AUDIT).Where({ -not [string]::IsNullOrEmpty($_) }).Count) { throw 'Unexpected inherited GNU loader environment' }
+            if ($env:AUDIT_TARGET -cne 'x86_64-unknown-linux-gnu' -or $env:RUNNER_OS -cne 'Linux') { throw 'Unexpected native target' }
+            $homePath = '/home/runner/.rustup'
+            if ($env:HOME -cne '/home/runner' -or ($env:RUSTUP_HOME -and $env:RUSTUP_HOME -cne $homePath)) { throw 'Unexpected hosted toolchain home' }
+            $root = "$homePath/toolchains/1.99.0-x86_64-unknown-linux-gnu"
+            $bin = "$root/bin"
+            $lib = "$root/lib"
+            foreach ($dir in @($homePath,$root,$bin,$lib)) {
+              if (-not [IO.Directory]::Exists($dir) -or (& /usr/bin/realpath -e -- $dir) -cne $dir) { throw 'Missing or aliased native tool directory' }
+            }
+            $repo = [string](& /usr/bin/realpath -e -- $env:GITHUB_WORKSPACE)
+            if ($root -ceq $repo -or $root.StartsWith("$repo/", [StringComparison]::Ordinal) -or $repo.StartsWith("$root/", [StringComparison]::Ordinal)) { throw 'Toolchain/workspace overlap' }
+            $pins = [ordered]@{
+              'bin/rustc' = 'f3834d26669b03f6855fa54bd2381443123e860167bc0c7a8dd137e5cf6e5e4f'
+              'bin/cargo' = 'e951141cc55a6cd7b9876d187bd30a3720e6086b99413af95e3b8de1cdd72f14'
+              'lib/librustc_driver-999a121de2f042be.so' = 'f45c41337f1516bb9f4d504a2a507202a01c431fc2063334913dde5480ffee03'
+              'lib/libLLVM-23-rust-1.99.0-stable.so' = '805279dd64ec14a4d5034a0809cb9569a5247d66350d992db173d04fe0ea5300'
+              'lib/libLLVM.so.23.1-rust-1.99.0-stable' = '7c2c7ebb79211f07e3b32e408a1a65b4d205656792f9c51bdbefcb21c0868cbd'
+            }
+            foreach ($rel in $pins.Keys) {
+              $file = "$root/$rel"
+              if ((& /usr/bin/realpath -e -- $file) -cne $file -or -not [IO.File]::Exists($file)) { throw 'Missing or aliased native leaf' }
+              $metadata = [string](& /usr/bin/stat --format='%f:%h' -- $file)
+              if ($metadata -cnotmatch '^8[0-9a-f]{3}:1$') { throw 'Native leaf must be regular and single-linked' }
+              if ((Microsoft.PowerShell.Utility\Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant() -cne $pins[$rel]) { throw 'Native leaf digest mismatch' }
+            }
+            $env:LIBRARY_PATH = $lib
+            $env:LD_LIBRARY_PATH = $lib
+            $env:RUSTC = "$bin/rustc"
+            $env:CARGO = "$bin/cargo"
+            $env:PATH = $bin + ':' + $env:PATH
+            $v = @(& "$bin/rustc" -vV)
+            if ($v -cnotcontains 'host: x86_64-unknown-linux-gnu' -or $v -cnotcontains 'release: 1.99.0' -or $v -cnotcontains 'commit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4') { throw 'Unexpected native compiler identity' }
+          }
+          # Keep the wrapper's detailed output on this ephemeral runner; publish no raw audit artifact.
+          $privateOutput = [IO.Path]::Combine($env:RUNNER_TEMP, 's013-architecture-drift.log')
+          if (Test-Path -LiteralPath $privateOutput) { throw 'Audit output already exists' }
+          $PSNativeCommandUseErrorActionPreference = $false
+          & $env:AUDIT_PYTHON -B scripts/architecture_drift.py --target $env:AUDIT_TARGET --jobs 1 *> $privateOutput
+          if ($LASTEXITCODE -ne 0) { throw 'Architecture audit failed; no raw log published' }
+          Write-Output 'Architecture audit passed on this native runner; semantic acceptance is separate.'
