@@ -106,7 +106,7 @@ class CurrentEpochTests(unittest.TestCase):
 class RegistryProofTests(unittest.TestCase):
     def test_same_type_row_remap_and_stale_hash_are_rejected(self):
         with TemporaryDirectory() as temp:
-            root = Path(temp)
+            root = Path(temp).resolve()
             table = root / "src/ecs/table.rs"
             table.parent.mkdir(parents=True)
             source = (

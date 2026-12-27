@@ -37,7 +37,7 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 5
+          fetch-depth: 6
           persist-credentials: false
           submodules: false
           lfs: false
@@ -59,8 +59,8 @@ jobs:
           merge=os.environ["GITHUB_SHA"]; need(re.fullmatch("[0-9a-f]{40}",merge))
           need(git("rev-parse","--verify","HEAD").decode().strip()==merge)
           changed=git("diff-tree","--no-commit-id","--no-renames","-r","--name-only","-z",previous,merge).decode().split("\0")[:-1]
-          need(set(changed)=={".github/workflows/s013-pr-observed.yml","scripts/s013_pr_observed.py","scripts/architecture_drift.py","scripts/architecture-drift-inputs.json"})
-          paths = {"scripts/s013_pr_observed.py":"8b257437960267aa982d80297434807710ed6778d8ccf12d19df8565e6f5ca99","scripts/architecture_drift.py":"21e717e657ddbefc896e7b75f92ea144cf075046ab422c6d8b468743c8b11351"}
+          need(set(changed)=={".github/workflows/s013-pr-observed.yml","scripts/s013_pr_observed.py","scripts/architecture_drift.py","scripts/architecture-drift-inputs.json","tools/architecture/audit/test_world_phase_now.py"})
+          paths = {"scripts/s013_pr_observed.py":"c50a7ce02056b46019b7968fc8634bb4c73cec0a3852bf698a41953667d4f8d3","scripts/architecture_drift.py":"21e717e657ddbefc896e7b75f92ea144cf075046ab422c6d8b468743c8b11351","tools/architecture/audit/test_world_phase_now.py":"8c082392b8f28b6052764f3d71bb9ba378cee21a8531f298f815fbe155ff8a41"}
           for path,digest in paths.items():
               b=git("ls-tree","-z","HEAD","--",path)
               m=re.fullmatch(rb"100644 blob ([0-9a-f]{40})\t"+re.escape(path.encode())+rb"\x00",b)

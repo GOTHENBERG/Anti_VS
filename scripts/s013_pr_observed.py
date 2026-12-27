@@ -18,6 +18,11 @@ ANCHOR = "b4ac34f15b972ba1e775fbcbe55b6730ef359e0f"
 ANCHOR_TREE = "aec19db07c0703b4eeb4a13488649f480140986e"
 FIX1 = "11f49a054ddcf2bdb6c7c4fb0cb831e17346b7db"
 FIX1_TREE = "39b0fd548381e10ee05e69f870c0bf558c946dd9"
+FIX2 = "18f5569d4e95f8d39272cb76adb63e3d114f9897"
+FIX2_TREE = "4b79efd33562a0f794b3a0e4f892211654611fff"
+TEST_FIX = "tools/architecture/audit/test_world_phase_now.py"
+TEST_OLD_SHA = "686482ea0215341d116c968a27b7fad6e935e182f7f83f5aeaa9be008b410258"
+TEST_NEW_SHA = "8c082392b8f28b6052764f3d71bb9ba378cee21a8531f298f815fbe155ff8a41"
 LEGACY_MANIFEST = "f80d6b22f4ac86ae2b6500d7f992c28eeadd0fa91381befaa83c2211ab48fcb6"
 BRANCH = "audit/s01-3-drift-gate"
 REF = f"refs/pull/{PR}/merge"
@@ -26,6 +31,8 @@ HELPER = "scripts/s013_pr_observed.py"
 WRAPPER = "scripts/architecture_drift.py"
 CHANGE = {WF, HELPER, WRAPPER, a.INPUTS}
 FOLLOWUP = {WF, HELPER, a.INPUTS}
+CORRECTION_CHANGE = CHANGE | {TEST_FIX}
+CORRECTION_FOLLOWUP = FOLLOWUP | {TEST_FIX}
 stage = "initialization"
 REGISTERS = ("world-types.tsv", "world-functions.tsv", "world-structural.tsv")
 RUNNERS = dict(zip(a.TARGETS, ("windows-2022", "ubuntu-24.04")))
@@ -116,15 +123,23 @@ def provenance():
     stage = "checkout"
     _, tree = a.checked_checkout(merge)
     stage = "merge-head-parents"
-    need(headers(merge)==([tree],[BASE,head]) and headers(head)==([tree],[FIX1]),
+    need(headers(merge)==([tree],[BASE,head]) and headers(head)==([tree],[FIX2]),
          "unexpected candidate parent, merge parents or non-identical candidate/merge trees")
     stage = "reviewed-ancestor"
-    need(headers(ANCHOR)==([ANCHOR_TREE],[PREVIOUS]) and headers(FIX1)==([FIX1_TREE],[ANCHOR]), "wrong reviewed ancestor chain")
+    need(headers(ANCHOR)==([ANCHOR_TREE],[PREVIOUS]) and headers(FIX1)==([FIX1_TREE],[ANCHOR]) and headers(FIX2)==([FIX2_TREE],[FIX1]), "wrong reviewed ancestor chain")
     stage = "scope"
-    need(changed_paths(PREVIOUS, ANCHOR)==CHANGE and changed_paths(ANCHOR,FIX1)==FOLLOWUP and changed_paths(FIX1,head)==FOLLOWUP
-         and changed_paths(PREVIOUS,head)==CHANGE, "unknown candidate change scope: HOLD")
+    need(changed_paths(PREVIOUS, ANCHOR)==CHANGE and changed_paths(ANCHOR,FIX1)==FOLLOWUP and changed_paths(FIX1,FIX2)==FOLLOWUP
+         and changed_paths(FIX2,head)==CORRECTION_FOLLOWUP
+         and changed_paths(PREVIOUS,head)==CORRECTION_CHANGE, "unknown candidate change scope: HOLD")
     stage = "control-blobs"
-    controls = {path:raw_git(path,tree) for path in CHANGE}
+    controls = {path:raw_git(path,tree) for path in CORRECTION_CHANGE}
+    # Independently reviewed, exactly one fixture-only normalization; no production guard or test ID changes.
+    old_test=raw_git(TEST_FIX,FIX2)[1]
+    new_test=controls[TEST_FIX][1]
+    need(a.sha(old_test)==TEST_OLD_SHA and a.sha(new_test)==TEST_NEW_SHA
+         and old_test.count(b"root = Path(temp)\n")==1
+         and old_test.replace(b"root = Path(temp)\n", b"root = Path(temp).resolve()\n")==new_test,
+         "unexpected fixture correction")
     ctx.update(tree=tree, workflow_oid=controls[WF][0], workflow_sha256=a.sha(controls[WF][1]),
                manifest_oid=controls[a.INPUTS][0], manifest_sha256=a.sha(controls[a.INPUTS][1]))
     stage = "manifest-baseline"
@@ -134,8 +149,10 @@ def provenance():
     stage = "manifest-candidate"
     before,after,tests = a.parse_manifest(controls[a.INPUTS][1])
     need(len(prior_tests["rust"])==8 and sum(map(len,prior_tests["rust"].values()))==32 and len(prior_tests["python"])==140 and len(prior_pre)==352 and set(before)==set(prior_pre)|{WF,HELPER} and tests==prior_tests
-         and all(before[k]==prior_pre[k] and after[k]==prior_post[k] for k in set(prior_pre)-{WRAPPER})
-         and all(before[k]==after[k]==a.sha(controls[k][1]) for k in (WF,HELPER,WRAPPER)),
+         and all(before[k]==prior_pre[k] and after[k]==prior_post[k] for k in set(prior_pre)-{WRAPPER,TEST_FIX})
+         and prior_pre[TEST_FIX]==prior_post[TEST_FIX]==TEST_OLD_SHA
+         and before[TEST_FIX]==after[TEST_FIX]==TEST_NEW_SHA
+         and all(before[k]==after[k]==a.sha(controls[k][1]) for k in (WF,HELPER,WRAPPER,TEST_FIX)),
          "drift of frozen baseline or observed controls")
     stage = "manifest-scope"
     a.require_scope(before,a.tree_entries(tree))
