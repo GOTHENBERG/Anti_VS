@@ -16,6 +16,8 @@ BASE = "de998d2602c07d0991b69a29195ea95c7b184d2d"
 PREVIOUS = "78519c46232e76387e4b7fb2cadef2a6dc5c0a53"
 ANCHOR = "b4ac34f15b972ba1e775fbcbe55b6730ef359e0f"
 ANCHOR_TREE = "aec19db07c0703b4eeb4a13488649f480140986e"
+FIX1 = "11f49a054ddcf2bdb6c7c4fb0cb831e17346b7db"
+FIX1_TREE = "39b0fd548381e10ee05e69f870c0bf558c946dd9"
 LEGACY_MANIFEST = "f80d6b22f4ac86ae2b6500d7f992c28eeadd0fa91381befaa83c2211ab48fcb6"
 BRANCH = "audit/s01-3-drift-gate"
 REF = f"refs/pull/{PR}/merge"
@@ -114,12 +116,12 @@ def provenance():
     stage = "checkout"
     _, tree = a.checked_checkout(merge)
     stage = "merge-head-parents"
-    need(headers(merge)==([tree],[BASE,head]) and headers(head)==([tree],[ANCHOR]),
+    need(headers(merge)==([tree],[BASE,head]) and headers(head)==([tree],[FIX1]),
          "unexpected candidate parent, merge parents or non-identical candidate/merge trees")
     stage = "reviewed-ancestor"
-    need(headers(ANCHOR)==([ANCHOR_TREE],[PREVIOUS]), "wrong reviewed anchor")
+    need(headers(ANCHOR)==([ANCHOR_TREE],[PREVIOUS]) and headers(FIX1)==([FIX1_TREE],[ANCHOR]), "wrong reviewed ancestor chain")
     stage = "scope"
-    need(changed_paths(PREVIOUS, ANCHOR)==CHANGE and changed_paths(ANCHOR,head)==FOLLOWUP
+    need(changed_paths(PREVIOUS, ANCHOR)==CHANGE and changed_paths(ANCHOR,FIX1)==FOLLOWUP and changed_paths(FIX1,head)==FOLLOWUP
          and changed_paths(PREVIOUS,head)==CHANGE, "unknown candidate change scope: HOLD")
     stage = "control-blobs"
     controls = {path:raw_git(path,tree) for path in CHANGE}
@@ -184,6 +186,65 @@ def validate(r,ctx,target):
     need(type(reg) is dict and set(reg)==set(REGISTERS) and all(type(x) is dict and set(x)=={"rows","sha256"}
          and type(x["rows"]) is int and 0<x["rows"]<1000000 and a.HEX.fullmatch(x["sha256"]) for x in reg.values()),"register evidence")
 
+def python_failure_kind(exc, root):
+    # The backend raises trusted fixed strings. Never emit the exception text.
+    if isinstance(exc,a.DriftError):
+        reason=str(exc)
+        if re.fullmatch(r"python-audit-tests failed \(exit -?[0-9]+\); raw logs not uploaded",reason):
+            return "python-suite-exit"
+        if reason in ("missing or malformed Python unittest result",
+                      "Python unittest reported failed, skipped, expected-failure or unexpected-success tests",
+                      "Python unittest IDs differ from reviewed inventory"):
+            return "python-suite-inventory"
+    # If the wrapper failed after entering the Python group but before even
+    # attempting the next group, this is a last-group diagnostic, not a cause.
+    try:
+        logs=root/"logs"
+        a.pure_dir(logs)
+        if (logs/"python-audit-tests.txt").exists():
+            a.plain(logs/"python-audit-tests.txt")
+            if not any((logs/name).exists() for name in
+                       ("structural-membership-0.txt","typed-world-cfg-macro-matrix.txt")):
+                return "python-suite-unclassified"
+    except (a.DriftError,OSError,ValueError):
+        pass
+    return None
+
+
+def python_diagnostic(root, expected):
+    """Diagnostic only, never an acceptance substitute; no private IDs/contents."""
+    prefix="S013-PYTHON-DIAG "
+    path=root/"python-outcome.json"
+    try:
+        a.pure_dir(root)
+        if not path.exists():
+            return prefix+"outcome-not-produced"
+        size=a.plain(path).st_size
+        need(0<size<=65536,"diagnostic ledger size")
+        with path.open("rb") as f: raw=f.read(65537)
+        need(len(raw)==size,"diagnostic ledger changed")
+        o=json.loads(raw,object_pairs_hook=a.unique_object)
+        need(type(o) is dict and set(o)==a.PY_RESULT_KEYS and type(o["successful"]) is bool,"diagnostic ledger schema")
+        fields=("tests_run","errors","failures","skips","loader_errors","expected_failures","unexpected_successes")
+        need(all(type(o[k]) is int and 0<=o[k]<=768 for k in fields),"diagnostic ledger counts")
+        need(all(type(o[k]) is list and len(o[k])<=768 and all(type(v) is str and len(v)<=512 for v in o[k])
+                 for k in ("discovered","passed")),"diagnostic ledger IDs")
+        need(type(expected) is list and len(expected)==140 and a.unique_ids(expected,a.PY_CASE),"diagnostic expected IDs")
+        ordered=sorted(expected)
+        fixed=set(ordered)
+        discovered=o["discovered"]
+        passed=o["passed"]
+        missing="".join("1" if x not in passed else "0" for x in ordered)
+        numbers=[int(o["successful"]),len(discovered),o["tests_run"],len(passed),o["errors"],o["failures"],o["skips"],
+                 o["loader_errors"],o["expected_failures"],o["unexpected_successes"],
+                 len(set(discovered)-fixed),len(set(passed)-fixed)]
+        keys=("success","discovered","run","passed","errors","failures","skips","loader_errors",
+              "expected_failures","unexpected_successes","unknown_discovered","unknown_passed")
+        return prefix+"ledger "+" ".join(f"{k}={n}" for k,n in zip(keys,numbers))+" missing_mask="+missing
+    except (a.DriftError,OSError,ValueError,TypeError,KeyError):
+        return prefix+"invalid-ledger"
+
+
 def run_target(ctx,target):
     global stage
     stage = "native-runner"
@@ -214,8 +275,23 @@ def run_target(ctx,target):
         stage = "native-wrapper"
         return env
     stage = "native-raw-inputs"
-    ev=a.native(argparse.Namespace(target=target,jobs=1),binding,manifest,child_environment)
     root=Path(os.environ["RUNNER_TEMP"])/"s013-architecture"
+    try:
+        ev=a.native(argparse.Namespace(target=target,jobs=1),binding,manifest,child_environment)
+    except (a.DriftError,KeyError,ValueError,OSError,TypeError,AttributeError,IndexError,a.subprocess.SubprocessError) as exc:
+        # The helper only observes evidence from its exact runner output directory.
+        # Even a diagnostic failure cannot turn the backend failure into success.
+        kind=python_failure_kind(exc,root)
+        if kind is not None:
+            stage=kind
+            try:
+                _, raw=raw_git(a.INPUTS,ctx["tree"])
+                need(a.sha(raw)==ctx["manifest_sha256"],"diagnostic manifest")
+                expected=a.parse_manifest(raw)[2]["python"]
+                print(python_diagnostic(root,expected),file=sys.stderr,flush=True)
+            except (a.DriftError,OSError,ValueError,TypeError,KeyError,a.subprocess.SubprocessError):
+                print("S013-PYTHON-DIAG invalid-ledger",file=sys.stderr,flush=True)
+        raise
     need(provenance()==ctx,"observed identity changed")
     stage = "native-receipt"
     r=dict(trust="pr-observed/v1",identity=ctx,target=target,runner=RUNNERS[target],image=os.environ["ImageVersion"],
