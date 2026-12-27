@@ -1,7 +1,7 @@
 {
   "audit_sha256": {
     ".gitattributes": "43bfc73b3a68e57de87b90ade5b4b27d11c435d1e25b058b1e02d2caa03a3b4d",
-    ".github/workflows/ci.yml": "22062cded12ec3dd2077cd744e52c5f2991b2b330dee3654cac6dd0d3eaccd90",
+    ".github/workflows/ci.yml": "50eb3c0e58fbf6109e4290e07886806a71bd4ef2ac82f6981d1ca3f283def184",
     "Cargo.lock": "c9feb3683c4c6763f7493752592e22b6251912965d8d63263e0b32da4499a613",
     "Cargo.toml": "e747e4e7bc1c97ee4685d0876a43e7b5693a5f427e6892e318ab570275c46851",
     "assets/flow/v_raw.bin": "b8f497a10fda1c13be2900d617c5711180284a0774277c581800f67304993487",
@@ -355,7 +355,7 @@
   },
   "canonical_sha256": {
     ".gitattributes": "43bfc73b3a68e57de87b90ade5b4b27d11c435d1e25b058b1e02d2caa03a3b4d",
-    ".github/workflows/ci.yml": "22062cded12ec3dd2077cd744e52c5f2991b2b330dee3654cac6dd0d3eaccd90",
+    ".github/workflows/ci.yml": "50eb3c0e58fbf6109e4290e07886806a71bd4ef2ac82f6981d1ca3f283def184",
     "Cargo.lock": "c9feb3683c4c6763f7493752592e22b6251912965d8d63263e0b32da4499a613",
     "Cargo.toml": "e747e4e7bc1c97ee4685d0876a43e7b5693a5f427e6892e318ab570275c46851",
     "assets/flow/v_raw.bin": "b8f497a10fda1c13be2900d617c5711180284a0774277c581800f67304993487",

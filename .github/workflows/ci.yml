@@ -324,9 +324,10 @@ jobs:
             }
             $env:LIBRARY_PATH = $lib
             $env:LD_LIBRARY_PATH = $lib
-            $env:RUSTC = "$bin/rustc"
+            if (Test-Path Env:RUSTC) { throw 'Unexpected inherited RUSTC override' }
             $env:CARGO = "$bin/cargo"
             $env:PATH = $bin + ':' + $env:PATH
+            & /usr/bin/python3 -I -S -B -c 'import os,shutil,sys; sys.exit(0 if all(shutil.which(n) == os.path.join(sys.argv[1], n) for n in ("rustc","cargo")) else "Unexpected native tool PATH")' $bin
             $v = @(& "$bin/rustc" -vV)
             if ($v -cnotcontains 'host: x86_64-unknown-linux-gnu' -or $v -cnotcontains 'release: 1.99.0' -or $v -cnotcontains 'commit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4') { throw 'Unexpected native compiler identity' }
           }
