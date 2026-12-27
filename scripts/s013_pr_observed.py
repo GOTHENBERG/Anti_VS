@@ -14,6 +14,8 @@ REPO = "GOTHENBERG/Anti_VS"
 REPO_ID, PR = 1459265082, 2
 BASE = "de998d2602c07d0991b69a29195ea95c7b184d2d"
 PREVIOUS = "78519c46232e76387e4b7fb2cadef2a6dc5c0a53"
+ANCHOR = "b4ac34f15b972ba1e775fbcbe55b6730ef359e0f"
+ANCHOR_TREE = "aec19db07c0703b4eeb4a13488649f480140986e"
 LEGACY_MANIFEST = "f80d6b22f4ac86ae2b6500d7f992c28eeadd0fa91381befaa83c2211ab48fcb6"
 BRANCH = "audit/s01-3-drift-gate"
 REF = f"refs/pull/{PR}/merge"
@@ -21,6 +23,8 @@ WF = ".github/workflows/s013-pr-observed.yml"
 HELPER = "scripts/s013_pr_observed.py"
 WRAPPER = "scripts/architecture_drift.py"
 CHANGE = {WF, HELPER, WRAPPER, a.INPUTS}
+FOLLOWUP = {WF, HELPER, a.INPUTS}
+stage = "initialization"
 REGISTERS = ("world-types.tsv", "world-functions.tsv", "world-structural.tsv")
 RUNNERS = dict(zip(a.TARGETS, ("windows-2022", "ubuntu-24.04")))
 need = a.require
@@ -32,19 +36,36 @@ def dec(s):
     return isinstance(s,str) and re.fullmatch(r"[1-9][0-9]{0,19}",s) is not None
 
 def event_identity(e, ev):
+    global stage
+    stage = "event-repository"
     p = ev["pull_request"]
     need(e["GITHUB_SERVER_URL"] == "https://github.com" and e["GITHUB_REPOSITORY"] == REPO
          and e["GITHUB_REPOSITORY_ID"] == str(REPO_ID) and e["GITHUB_EVENT_NAME"] == "pull_request"
          and ev["action"] in ("opened","reopened","synchronize"), "wrong GitHub PR event")
     need(all(v["id"] == REPO_ID and v["full_name"] == REPO for v in
              (ev["repository"],p["base"]["repo"],p["head"]["repo"])), "not a same-repository candidate")
+    stage = "event-pr"
     need(p["state"] == "open" and ev["number"] == p["number"] == PR and p["base"]["ref"] == "master"
          and p["head"]["ref"] == BRANCH and p["base"]["sha"] == BASE, "unknown PR/branch/base: HOLD")
-    merge, head = e["GITHUB_SHA"], p["head"]["sha"]
-    need(a.OBJ.fullmatch(merge) and a.OBJ.fullmatch(head) and len({BASE,merge,head})==3
-         and p.get("merge_commit_sha") in (None,merge) and e["GITHUB_REF"] == REF
-         and e["GITHUB_WORKFLOW_REF"] == f"{REPO}/{WF}@{REF}" and e["GITHUB_WORKFLOW_SHA"] == merge,
-         "workflow or merge identity missing/stale")
+    stage = "event-payload-merge"
+    # The webhook's test-merge field may describe an earlier calculation. The
+    # run/ref/workflow SHA is authoritative and must be bound to exact Git parents/tree.
+    payload_merge = p.get("merge_commit_sha")
+    need(payload_merge is None or type(payload_merge) is str and a.OBJ.fullmatch(payload_merge),
+         "malformed informational merge metadata")
+    stage = "event-merge-sha"
+    merge=e["GITHUB_SHA"]
+    need(a.OBJ.fullmatch(merge) and merge!=BASE,"invalid actual merge SHA")
+    stage = "event-head-sha"
+    head=p["head"]["sha"]
+    need(a.OBJ.fullmatch(head) and len({BASE,merge,head})==3,"invalid event head SHA")
+    stage = "event-run-ref"
+    need(e["GITHUB_REF"] == REF,"wrong run ref")
+    stage = "event-workflow-ref"
+    need(e["GITHUB_WORKFLOW_REF"] == f"{REPO}/{WF}@{REF}", "wrong workflow ref")
+    stage = "event-workflow-sha"
+    need(e["GITHUB_WORKFLOW_SHA"] == merge, "wrong workflow SHA")
+    stage = "event-run"
     need(all(dec(e[k]) for k in ("GITHUB_RUN_ID","GITHUB_RUN_ATTEMPT")), "invalid run identity")
     return dict(repository=REPO, repository_id=REPO_ID, pr=PR, base=BASE, head=head, merge=merge,
                 ref=REF, workflow_ref=e["GITHUB_WORKFLOW_REF"], workflow_sha=merge,
@@ -80,27 +101,45 @@ def register_contract(rev):
             refs[t][k]={"rows":len(selected)-1,"sha256":a.sha(b"".join(selected))}
     return {t:a.sha(encoded(v)) for t,v in refs.items()}
 
+def changed_paths(left, right):
+    return set(a.read_git("diff-tree","--no-commit-id","--name-only","--no-renames","-r","-z",left,right).decode().split("\0")[:-1])
+
+
 def provenance():
-    ctx = event_identity(os.environ, a.read_json(Path(os.environ["GITHUB_EVENT_PATH"])))
+    global stage
+    stage = "event-load"
+    payload = a.read_json(Path(os.environ["GITHUB_EVENT_PATH"]))
+    ctx = event_identity(os.environ, payload)
     merge, head = ctx["merge"], ctx["head"]
+    stage = "checkout"
     _, tree = a.checked_checkout(merge)
-    need(headers(merge)==([tree],[BASE,head]) and headers(head)==([tree],[PREVIOUS]),
+    stage = "merge-head-parents"
+    need(headers(merge)==([tree],[BASE,head]) and headers(head)==([tree],[ANCHOR]),
          "unexpected candidate parent, merge parents or non-identical candidate/merge trees")
-    changed = set(a.read_git("diff-tree","--no-commit-id","--name-only","--no-renames","-r","-z",PREVIOUS,head).decode().split("\0")[:-1])
-    need(changed == CHANGE, "unknown candidate change scope: HOLD")
+    stage = "reviewed-ancestor"
+    need(headers(ANCHOR)==([ANCHOR_TREE],[PREVIOUS]), "wrong reviewed anchor")
+    stage = "scope"
+    need(changed_paths(PREVIOUS, ANCHOR)==CHANGE and changed_paths(ANCHOR,head)==FOLLOWUP
+         and changed_paths(PREVIOUS,head)==CHANGE, "unknown candidate change scope: HOLD")
+    stage = "control-blobs"
     controls = {path:raw_git(path,tree) for path in CHANGE}
     ctx.update(tree=tree, workflow_oid=controls[WF][0], workflow_sha256=a.sha(controls[WF][1]),
                manifest_oid=controls[a.INPUTS][0], manifest_sha256=a.sha(controls[a.INPUTS][1]))
+    stage = "manifest-baseline"
     old = raw_git(a.INPUTS, PREVIOUS)[1]
     need(a.sha(old)==LEGACY_MANIFEST, "wrong previous manifest")
     prior_pre,prior_post,prior_tests = a.parse_manifest(old)
+    stage = "manifest-candidate"
     before,after,tests = a.parse_manifest(controls[a.INPUTS][1])
     need(len(prior_tests["rust"])==8 and sum(map(len,prior_tests["rust"].values()))==32 and len(prior_tests["python"])==140 and len(prior_pre)==352 and set(before)==set(prior_pre)|{WF,HELPER} and tests==prior_tests
          and all(before[k]==prior_pre[k] and after[k]==prior_post[k] for k in set(prior_pre)-{WRAPPER})
          and all(before[k]==after[k]==a.sha(controls[k][1]) for k in (WF,HELPER,WRAPPER)),
          "drift of frozen baseline or observed controls")
+    stage = "manifest-scope"
     a.require_scope(before,a.tree_entries(tree))
+    stage = "register-contract"
     ctx.update(register_contract=register_contract(tree),canonical=a.snapshot_digest(before), materialized=a.snapshot_digest(after), tests_sha256=a.sha(encoded(tests)))
+    stage = "ready"
     return ctx
 
 def clean_env(outer):
@@ -146,18 +185,39 @@ def validate(r,ctx,target):
          and type(x["rows"]) is int and 0<x["rows"]<1000000 and a.HEX.fullmatch(x["sha256"]) for x in reg.values()),"register evidence")
 
 def run_target(ctx,target):
+    global stage
+    stage = "native-runner"
     need(os.environ["RUNNER_OS"]==("Windows" if target==a.TARGETS[0] else "Linux")
          and os.environ["S013_RUNNER_ENVIRONMENT"]=="github-hosted","wrong runner")
+    bindings=0
     def binding(s):
+        global stage
+        nonlocal bindings
+        stage = "native-checkout"
         head,tree=a.checked_checkout(s)
         need((head,tree)==(ctx["merge"],ctx["tree"]),"observed checkout changed")
+        bindings+=1
+        stage = ("native-raw-inputs" if bindings==1 else
+                 "native-materialization-compiler" if bindings==2 else "native-wrapper-finalize")
         return head,tree
     def manifest(raw):
+        global stage
+        stage = "native-manifest"
         need(a.sha(raw)==ctx["manifest_sha256"],"observed manifest changed")
-        return a.parse_manifest(raw)
-    ev=a.native(argparse.Namespace(target=target,jobs=1),binding,manifest,clean_env)
+        doc=a.parse_manifest(raw)
+        stage = "native-raw-inputs"
+        return doc
+    def child_environment(outer):
+        global stage
+        stage = "native-environment"
+        env=clean_env(outer)
+        stage = "native-wrapper"
+        return env
+    stage = "native-raw-inputs"
+    ev=a.native(argparse.Namespace(target=target,jobs=1),binding,manifest,child_environment)
     root=Path(os.environ["RUNNER_TEMP"])/"s013-architecture"
     need(provenance()==ctx,"observed identity changed")
+    stage = "native-receipt"
     r=dict(trust="pr-observed/v1",identity=ctx,target=target,runner=RUNNERS[target],image=os.environ["ImageVersion"],
            isolation="cargo-offline;os-egress-not-enforced",compiler=ev["host"],
            tests={**ev["tests"],"suites":8,"structural_modes":ev["structural_modes"]},
@@ -183,13 +243,23 @@ def aggregate(ctx, results):
     return digests
 
 def main():
+    global stage
     cmd=sys.argv[1:]
     if cmd==["aggregate"]:
+        stage = "aggregate-results"
         need(all(os.environ.get(k+"_RESULT")=="success" for k in ("MSVC","GNU")), "HOLD: both native jobs must succeed")
     ctx=provenance()
-    if cmd==["check"]: return
+    if cmd==["check"]:
+        payload = a.read_json(Path(os.environ["GITHUB_EVENT_PATH"]))
+        # Report a bounded enum only, after authoritative Git binding succeeded.
+        if payload["pull_request"].get("merge_commit_sha") not in (None, ctx["merge"]):
+            print("PR-observed preflight PASS: informational webhook merge differs; exact run Git graph matched.")
+        else:
+            print("PR-observed preflight PASS: exact run Git graph matched.")
+        return
     if cmd==["native"]: return run_target(ctx,os.environ["AUDIT_TARGET"])
     need(cmd==["aggregate"],"bad command")
+    stage = "aggregate-receipt"
     result=aggregate(ctx,{t:(os.environ[k+"_RESULT"],os.environ[k+"_RECEIPT"].encode("ascii"),os.environ[k+"_SHA"])
                           for t,k in zip(a.TARGETS,("MSVC","GNU"))})
     for t,h in result.items(): print(t,h)
@@ -197,6 +267,8 @@ def main():
 
 if __name__=="__main__":
     try: main()
-    except (a.DriftError,KeyError,ValueError,OSError,TypeError) as e:
-        print("HOLD: missing, stale or invalid PR-observed evidence",file=sys.stderr)
+    except (a.DriftError,KeyError,ValueError,OSError,TypeError,AttributeError,IndexError,a.subprocess.SubprocessError):
+        # stage is assigned only from literals in this file. Never print event
+        # fields, exception values, filesystem paths, environment or credentials.
+        print("HOLD: PR-observed preflight/evidence stage="+stage,file=sys.stderr)
         sys.exit(1)

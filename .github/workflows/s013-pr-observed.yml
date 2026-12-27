@@ -37,7 +37,7 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
           submodules: false
           lfs: false
@@ -60,7 +60,7 @@ jobs:
           need(git("rev-parse","--verify","HEAD").decode().strip()==merge)
           changed=git("diff-tree","--no-commit-id","--no-renames","-r","--name-only","-z",previous,merge).decode().split("\0")[:-1]
           need(set(changed)=={".github/workflows/s013-pr-observed.yml","scripts/s013_pr_observed.py","scripts/architecture_drift.py","scripts/architecture-drift-inputs.json"})
-          paths = {"scripts/s013_pr_observed.py":"db3f362de2c0f3cb4c7007007e9c310b037ff6a92b8b9784241eb959c6ad6235","scripts/architecture_drift.py":"21e717e657ddbefc896e7b75f92ea144cf075046ab422c6d8b468743c8b11351"}
+          paths = {"scripts/s013_pr_observed.py":"9e51042f16f996d7002b72fde10f2acf88d436535d4e59ed710eb7b23eacc944","scripts/architecture_drift.py":"21e717e657ddbefc896e7b75f92ea144cf075046ab422c6d8b468743c8b11351"}
           for path,digest in paths.items():
               b=git("ls-tree","-z","HEAD","--",path)
               m=re.fullmatch(rb"100644 blob ([0-9a-f]{40})\t"+re.escape(path.encode())+rb"\x00",b)
@@ -149,7 +149,22 @@ jobs:
           if (Test-Path -LiteralPath $privateOutput) { throw 'Audit output already exists' }
           $PSNativeCommandUseErrorActionPreference = $false
           & $env:AUDIT_PYTHON -I -S -B scripts/s013_pr_observed.py native *> $privateOutput
-          if ($LASTEXITCODE -ne 0) { throw 'Native PR-observed audit did not pass; no raw log published' }
+          if ($LASTEXITCODE -ne 0) {
+            # Enumerated diagnostics only, with no raw log lines ever emitted.
+            $safeStage = 'unknown'
+            $safeGroup = 'none'
+            $stages = @('event-load','event-repository','event-pr','event-payload-merge','event-merge-sha','event-head-sha','event-run-ref','event-workflow-ref','event-workflow-sha','event-run','checkout','merge-head-parents','reviewed-ancestor','scope','control-blobs','manifest-baseline','manifest-candidate','manifest-scope','register-contract','ready','native-runner','native-checkout','native-manifest','native-raw-inputs','native-materialization-compiler','native-environment','native-wrapper','native-wrapper-finalize','native-receipt')
+            $groups = @('fetch-pinned-game-dependencies','fetch-pinned-audit-dependencies','rust-audit-tests','audit-examples','python-audit-tests','structural-membership-0','structural-membership-1','structural-membership-2','structural-membership-3','structural-membership-4','typed-world-cfg-macro-matrix')
+            try {
+              if ([IO.File]::Exists($privateOutput) -and [IO.FileInfo]::new($privateOutput).Length -le 131072) {
+                foreach ($line in [IO.File]::ReadLines($privateOutput)) {
+                  if ($line -cmatch '^HOLD: PR-observed preflight/evidence stage=([a-z0-9-]+)$' -and $stages -ccontains $Matches[1]) { $safeStage = $Matches[1] }
+                  if ($line -cmatch '^::group::([a-z0-9-]+)$' -and $groups -ccontains $Matches[1]) { $safeGroup = $Matches[1] }
+                }
+              }
+            } catch { $safeStage = 'unknown'; $safeGroup = 'none' }
+            throw "Native PR-observed audit failed; stage=$safeStage; last-reviewed-group=$safeGroup; no raw log published"
+          }
       - name: Publish only the validated receipt
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
