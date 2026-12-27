@@ -193,7 +193,7 @@ def check_leaf(root, name):
     return file
 
 
-def approved_checkout(checkout_sha):
+def checked_checkout(checkout_sha):
     pure_dir(ROOT)
     plain(ROOT / ".git", directory=True)
     owner = read_git("rev-parse", "--show-toplevel", "--absolute-git-dir").decode("utf-8").splitlines()
@@ -204,6 +204,11 @@ def approved_checkout(checkout_sha):
     head = read_git("rev-parse", "--verify", "HEAD").decode().strip()
     tree = read_git("rev-parse", "--verify", "HEAD^{tree}").decode().strip()
     require(head == checkout_sha and OBJ.fullmatch(head) and OBJ.fullmatch(tree), "wrong event checkout")
+    return head, tree
+
+
+def approved_checkout(checkout_sha):
+    head, tree = checked_checkout(checkout_sha)
     require(tree == os.environ.get("S013_APPROVED_TREE"), "tree not separately approved")
     return head, tree
 
@@ -268,6 +273,10 @@ def read_blobs(entries, names):
 
 def frozen_manifest(raw):
     require(sha(raw) == os.environ.get("S013_APPROVED_MANIFEST"), "manifest not separately approved")
+    return parse_manifest(raw)
+
+
+def parse_manifest(raw):
     document = json.loads(raw, object_pairs_hook=unique_object)
     require(type(document) is dict and set(document) == {"version", "canonical_sha256", "audit_sha256", "tests"}
             and type(document["version"]) is int and document["version"] == 2,
@@ -542,17 +551,22 @@ def main():
     if args.python_suite_report is not None:
         python_tests(args.python_suite_report)
         return
+    native(args, approved_checkout, frozen_manifest)
+
+
+def native(args, checkout, manifest, child_environment=None):
+    # The historical CLI always supplies the separately approved policy.
     require(os.environ["GITHUB_EVENT_NAME"] == "pull_request", "wrong event")
     require(Path.cwd() == ROOT, "run from the checkout root")
-    head, tree = approved_checkout(os.environ["GITHUB_SHA"])
+    head, tree = checkout(os.environ["GITHUB_SHA"])
     entries = tree_entries(tree)
     raw_manifest = read_blobs(entries, (INPUTS,))[INPUTS]
     manifest_digest = sha(raw_manifest)
-    before, after, tests = frozen_manifest(raw_manifest)
+    before, after, tests = manifest(raw_manifest)
     require_scope(before, entries)
     blobs = read_blobs(entries, before)
     planned = plan_snapshot(blobs, before, after)
-    require(approved_checkout(os.environ["GITHUB_SHA"]) == (head, tree), "checkout changed during snapshot")
+    require(checkout(os.environ["GITHUB_SHA"]) == (head, tree), "checkout changed during snapshot")
     require(tomllib.loads(planned["rust-toolchain.toml"].decode("utf-8"))["toolchain"]["channel"] == TOOLCHAIN,
             "rust-toolchain.toml does not match the reviewed compiler")
     cfg = compiler_identity(subprocess.check_output(("rustc", "-Vv"), text=True,
@@ -568,7 +582,7 @@ def main():
     logs.mkdir()
     out = outer / "audit"
     cargo_target = outer / "target"
-    env = os.environ.copy()
+    env = os.environ.copy() if child_environment is None else child_environment(outer)
     require(not any(k in env for k in ("RUSTC", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC_WRAPPER",
                                        "RUSTC_WORKSPACE_WRAPPER", "RUSTC_BOOTSTRAP", "CARGO_BUILD_TARGET",
                                        "CARGO_TARGET_DIR")), "unexpected Cargo/compiler override")
@@ -599,7 +613,7 @@ def main():
          "--target-dir", str(cargo_target), "-j", str(args.jobs)], env, audit_copy)
     evidence = matrix_receipt(out, args.target)
     validate_materialized(audit_copy, after, entries)
-    require(approved_checkout(os.environ["GITHUB_SHA"]) == (head, tree), "original checkout changed")
+    require(checkout(os.environ["GITHUB_SHA"]) == (head, tree), "original checkout changed")
     run_id, attempt = (os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"])
     require(run_id.isdecimal() and attempt.isdecimal(), "invalid runner identity")
     evidence.update(status="drift-only", host=cfg, commit=head, tree=tree,
@@ -610,6 +624,7 @@ def main():
                     python=".".join(map(str, sys.version_info[:3])), structural_modes=len(STRUCTURAL))
     (outer / "receipt.json").write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("::notice::Architecture drift checks passed. Semantic acceptance is still open.")
+    return evidence
 
 
 if __name__ == "__main__":

@@ -1,0 +1,202 @@
+"""Observed PR only. No deployment, reviewer or separate-approval claim."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import architecture_drift as a
+
+REPO = "GOTHENBERG/Anti_VS"
+REPO_ID, PR = 1459265082, 2
+BASE = "de998d2602c07d0991b69a29195ea95c7b184d2d"
+PREVIOUS = "78519c46232e76387e4b7fb2cadef2a6dc5c0a53"
+LEGACY_MANIFEST = "f80d6b22f4ac86ae2b6500d7f992c28eeadd0fa91381befaa83c2211ab48fcb6"
+BRANCH = "audit/s01-3-drift-gate"
+REF = f"refs/pull/{PR}/merge"
+WF = ".github/workflows/s013-pr-observed.yml"
+HELPER = "scripts/s013_pr_observed.py"
+WRAPPER = "scripts/architecture_drift.py"
+CHANGE = {WF, HELPER, WRAPPER, a.INPUTS}
+REGISTERS = ("world-types.tsv", "world-functions.tsv", "world-structural.tsv")
+RUNNERS = dict(zip(a.TARGETS, ("windows-2022", "ubuntu-24.04")))
+need = a.require
+
+def encoded(x):
+    return json.dumps(x, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("ascii")
+
+def dec(s):
+    return isinstance(s,str) and re.fullmatch(r"[1-9][0-9]{0,19}",s) is not None
+
+def event_identity(e, ev):
+    p = ev["pull_request"]
+    need(e["GITHUB_SERVER_URL"] == "https://github.com" and e["GITHUB_REPOSITORY"] == REPO
+         and e["GITHUB_REPOSITORY_ID"] == str(REPO_ID) and e["GITHUB_EVENT_NAME"] == "pull_request"
+         and ev["action"] in ("opened","reopened","synchronize"), "wrong GitHub PR event")
+    need(all(v["id"] == REPO_ID and v["full_name"] == REPO for v in
+             (ev["repository"],p["base"]["repo"],p["head"]["repo"])), "not a same-repository candidate")
+    need(p["state"] == "open" and ev["number"] == p["number"] == PR and p["base"]["ref"] == "master"
+         and p["head"]["ref"] == BRANCH and p["base"]["sha"] == BASE, "unknown PR/branch/base: HOLD")
+    merge, head = e["GITHUB_SHA"], p["head"]["sha"]
+    need(a.OBJ.fullmatch(merge) and a.OBJ.fullmatch(head) and len({BASE,merge,head})==3
+         and p.get("merge_commit_sha") in (None,merge) and e["GITHUB_REF"] == REF
+         and e["GITHUB_WORKFLOW_REF"] == f"{REPO}/{WF}@{REF}" and e["GITHUB_WORKFLOW_SHA"] == merge,
+         "workflow or merge identity missing/stale")
+    need(all(dec(e[k]) for k in ("GITHUB_RUN_ID","GITHUB_RUN_ATTEMPT")), "invalid run identity")
+    return dict(repository=REPO, repository_id=REPO_ID, pr=PR, base=BASE, head=head, merge=merge,
+                ref=REF, workflow_ref=e["GITHUB_WORKFLOW_REF"], workflow_sha=merge,
+                run=int(e["GITHUB_RUN_ID"]), attempt=int(e["GITHUB_RUN_ATTEMPT"]))
+
+def raw_git(path, rev):
+    row = a.read_git("ls-tree","-z",rev,"--",path)
+    m = re.fullmatch(rb"100644 blob ([0-9a-f]{40})\t"+re.escape(path.encode("ascii"))+rb"\x00",row)
+    need(m is not None, "expected a plain control blob")
+    oid = m[1].decode()
+    size = int(a.read_git("cat-file","-s",oid))
+    need(0 < size <= 1<<20,"control blob size")
+    raw = a.read_git("cat-file","blob",oid)
+    need(len(raw)==size and hashlib.sha1(b"blob "+str(size).encode()+b"\0"+raw).hexdigest()==oid,
+         "raw control blob identity")
+    return oid, raw
+
+def headers(sha):
+    lines = a.read_git("cat-file","commit",sha).split(b"\n\n",1)[0].splitlines()
+    return ([x[5:].decode() for x in lines if x.startswith(b"tree ")],
+            [x[7:].decode() for x in lines if x.startswith(b"parent ")])
+
+def register_contract(rev):
+    refs={t:{} for t in a.TARGETS}
+    for k in REGISTERS:
+        raw=raw_git("docs/architecture/"+k,rev)[1].replace(b"\r\n",b"\n")
+        lines=raw.splitlines(keepends=True)
+        for t in refs:
+            selected=lines
+            if k=="world-functions.tsv" and t==a.TARGETS[1]:
+                selected=[line for line in lines if line.split(b"\t",4)[3:4]!=[b"msvc"]]
+                need(len(lines)-len(selected)==1, "missing unique target-specific reference body")
+            refs[t][k]={"rows":len(selected)-1,"sha256":a.sha(b"".join(selected))}
+    return {t:a.sha(encoded(v)) for t,v in refs.items()}
+
+def provenance():
+    ctx = event_identity(os.environ, a.read_json(Path(os.environ["GITHUB_EVENT_PATH"])))
+    merge, head = ctx["merge"], ctx["head"]
+    _, tree = a.checked_checkout(merge)
+    need(headers(merge)==([tree],[BASE,head]) and headers(head)==([tree],[PREVIOUS]),
+         "unexpected candidate parent, merge parents or non-identical candidate/merge trees")
+    changed = set(a.read_git("diff-tree","--no-commit-id","--name-only","--no-renames","-r","-z",PREVIOUS,head).decode().split("\0")[:-1])
+    need(changed == CHANGE, "unknown candidate change scope: HOLD")
+    controls = {path:raw_git(path,tree) for path in CHANGE}
+    ctx.update(tree=tree, workflow_oid=controls[WF][0], workflow_sha256=a.sha(controls[WF][1]),
+               manifest_oid=controls[a.INPUTS][0], manifest_sha256=a.sha(controls[a.INPUTS][1]))
+    old = raw_git(a.INPUTS, PREVIOUS)[1]
+    need(a.sha(old)==LEGACY_MANIFEST, "wrong previous manifest")
+    prior_pre,prior_post,prior_tests = a.parse_manifest(old)
+    before,after,tests = a.parse_manifest(controls[a.INPUTS][1])
+    need(len(prior_tests["rust"])==8 and sum(map(len,prior_tests["rust"].values()))==32 and len(prior_tests["python"])==140 and len(prior_pre)==352 and set(before)==set(prior_pre)|{WF,HELPER} and tests==prior_tests
+         and all(before[k]==prior_pre[k] and after[k]==prior_post[k] for k in set(prior_pre)-{WRAPPER})
+         and all(before[k]==after[k]==a.sha(controls[k][1]) for k in (WF,HELPER,WRAPPER)),
+         "drift of frozen baseline or observed controls")
+    a.require_scope(before,a.tree_entries(tree))
+    ctx.update(register_contract=register_contract(tree),canonical=a.snapshot_digest(before), materialized=a.snapshot_digest(after), tests_sha256=a.sha(encoded(tests)))
+    return ctx
+
+def clean_env(outer):
+    # A narrow process environment, NOT a syscall, network, or filesystem sandbox.
+    src=os.environ
+    forbidden=("RUSTC","RUSTFLAGS","RUSTC_WRAPPER","RUSTC_WORKSPACE_WRAPPER","RUSTC_BOOTSTRAP","CARGO_ENCODED_RUSTFLAGS",
+               "CARGO_BUILD_TARGET","CARGO_TARGET_DIR","LD_PRELOAD","LD_AUDIT","DYLD_INSERT_LIBRARIES")
+    need(not any(k in src for k in forbidden),"unexpected inherited tool override")
+    copy=("PATH","HOME","USERPROFILE","SYSTEMROOT","WINDIR","TEMP","TMP","TMPDIR","COMSPEC","PATHEXT","LOCALAPPDATA","APPDATA",
+          "PROGRAMFILES","PROGRAMFILES(X86)","PROGRAMDATA","PROGRAMW6432","NUMBER_OF_PROCESSORS","PROCESSOR_ARCHITECTURE",
+          "ALLUSERSPROFILE","HOMEDRIVE","HOMEPATH","INCLUDE","LIB","LIBPATH","VCINSTALLDIR","VCTOOLSINSTALLDIR",
+          "WINDOWSSDKDIR","WINDOWSSDKVERSION","UNIVERSALCRTSDKDIR","UCRTVERSION",
+          "LANG","LC_ALL","LIBRARY_PATH","LD_LIBRARY_PATH","RUSTUP_HOME","RUSTUP_TOOLCHAIN","CARGO")
+    env = {k:src[k] for k in copy if k in src}
+    home = outer/"cargo-home"
+    home.mkdir(exist_ok=False)
+    env.update(CARGO_HOME=str(home),GIT_CONFIG_NOSYSTEM="1",GIT_CONFIG_GLOBAL=os.devnull,GIT_TERMINAL_PROMPT="0")
+    for path in (outer,*outer.parents):
+        need(not any((path/".cargo"/f).exists() for f in ("config","config.toml")), "unexpected ancestor Cargo config")
+    return env
+
+def file_record(path):
+    size=a.plain(path).st_size
+    need(0<size<=a.MAX_FILE,"register size")
+    raw=path.read_bytes()
+    return {"rows":len(raw.splitlines())-1,"sha256":a.sha(raw)}
+
+def validate(r,ctx,target):
+    shape={"trust","identity","target","runner","image","isolation","compiler","tests","matrix","registers","summary_sha256","semantic_complete"}
+    need(type(r) is dict and set(r)==shape and r["trust"]=="pr-observed/v1" and type(r["identity"]) is dict
+         and encoded(r["identity"])==encoded(ctx) and r["target"]==target and r["runner"]==RUNNERS[target]
+         and re.fullmatch(r"[0-9][0-9.]{1,40}",r["image"]) and r["isolation"]=="cargo-offline;os-egress-not-enforced"
+         and r["semantic_complete"] is False and a.HEX.fullmatch(r["summary_sha256"]), "receipt identity/schema")
+    need(r["compiler"]=={"host":target,"release":a.TOOLCHAIN,"commit":a.RUST_COMMIT}
+         and encoded(r["tests"])==encoded({"python":140,"rust":32,"suites":8,"structural_modes":5}), "native tests or compiler")
+    m=r["matrix"]
+    exact=dict(profiles=64,dep_info=704,cfg=416,rejected_profiles=32,qa_diagnostics=64)
+    need(type(m) is dict and set(m)==set(exact)|{"world_sites"} and all(type(m[k]) is int and m[k]==v for k,v in exact.items())
+         and type(m["world_sites"]) is int and 0<m["world_sites"]<10000000, "native matrix")
+    reg=r["registers"]
+    need(a.sha(encoded(reg))==ctx["register_contract"][target],"register bytes or counts differ from target-specific reviewed registers")
+    need(type(reg) is dict and set(reg)==set(REGISTERS) and all(type(x) is dict and set(x)=={"rows","sha256"}
+         and type(x["rows"]) is int and 0<x["rows"]<1000000 and a.HEX.fullmatch(x["sha256"]) for x in reg.values()),"register evidence")
+
+def run_target(ctx,target):
+    need(os.environ["RUNNER_OS"]==("Windows" if target==a.TARGETS[0] else "Linux")
+         and os.environ["S013_RUNNER_ENVIRONMENT"]=="github-hosted","wrong runner")
+    def binding(s):
+        head,tree=a.checked_checkout(s)
+        need((head,tree)==(ctx["merge"],ctx["tree"]),"observed checkout changed")
+        return head,tree
+    def manifest(raw):
+        need(a.sha(raw)==ctx["manifest_sha256"],"observed manifest changed")
+        return a.parse_manifest(raw)
+    ev=a.native(argparse.Namespace(target=target,jobs=1),binding,manifest,clean_env)
+    root=Path(os.environ["RUNNER_TEMP"])/"s013-architecture"
+    need(provenance()==ctx,"observed identity changed")
+    r=dict(trust="pr-observed/v1",identity=ctx,target=target,runner=RUNNERS[target],image=os.environ["ImageVersion"],
+           isolation="cargo-offline;os-egress-not-enforced",compiler=ev["host"],
+           tests={**ev["tests"],"suites":8,"structural_modes":ev["structural_modes"]},
+           matrix={k:ev[k] for k in ("profiles","dep_info","cfg","rejected_profiles","qa_diagnostics","world_sites")},
+           registers={k:file_record(root/"audit"/k) for k in REGISTERS},summary_sha256=ev["reconciliation_sha256"],
+           semantic_complete=ev["semantic_complete"])
+    validate(r,ctx,target)
+    raw=encoded(r)
+    need(len(raw)<=8192,"large receipt")
+    with (root/"observed.json").open("xb") as f: f.write(raw)
+    with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8",newline="\n") as f:
+        f.write("receipt="+raw.decode()+"\nsha256="+a.sha(raw)+"\n")
+
+def aggregate(ctx, results):
+    need(set(results)==set(a.TARGETS),"missing native job")
+    digests={}
+    for target,(result,raw,digest) in results.items():
+        need(result=="success" and 0<len(raw)<=8192 and a.HEX.fullmatch(digest) and a.sha(raw)==digest,"missing/failed native receipt")
+        r=json.loads(raw,object_pairs_hook=a.unique_object)
+        need(encoded(r)==raw, "noncanonical native receipt")
+        validate(r,ctx,target)
+        digests[target]=digest
+    return digests
+
+def main():
+    cmd=sys.argv[1:]
+    if cmd==["aggregate"]:
+        need(all(os.environ.get(k+"_RESULT")=="success" for k in ("MSVC","GNU")), "HOLD: both native jobs must succeed")
+    ctx=provenance()
+    if cmd==["check"]: return
+    if cmd==["native"]: return run_target(ctx,os.environ["AUDIT_TARGET"])
+    need(cmd==["aggregate"],"bad command")
+    result=aggregate(ctx,{t:(os.environ[k+"_RESULT"],os.environ[k+"_RECEIPT"].encode("ascii"),os.environ[k+"_SHA"])
+                          for t,k in zip(a.TARGETS,("MSVC","GNU"))})
+    for t,h in result.items(): print(t,h)
+    print("Two native PR-observed receipts matched. Not semantic acceptance or deployment approval.")
+
+if __name__=="__main__":
+    try: main()
+    except (a.DriftError,KeyError,ValueError,OSError,TypeError) as e:
+        print("HOLD: missing, stale or invalid PR-observed evidence",file=sys.stderr)
+        sys.exit(1)
