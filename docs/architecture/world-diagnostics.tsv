@@ -1,0 +1,699 @@
+target	file	body	line	column	expanded	mode	place	callee	normal_cfg	queue	status	direction	phase	owner	mask	origin
+Anti_VS	src/balance_audit.rs	balance_audit::Observation::update	68	37	False	borrow	bosses	anti_vs_sim::ecs::world::BossRoster::iter	ffffffffffffffff	other	review-borrow	-	-	-	-	-
+Anti_VS	src/balance_audit.rs	balance_audit::Observation::update	77	57	False	read	simulation_tick	std::option::Option::<T>::get_or_insert	ffffffffffffffff	other	review-terminal	-	-	-	-	-
+Anti_VS	src/balance_audit.rs	balance_audit::run::{closure#1}::{closure#0}	21	40	False	borrow	*	balance_audit::Observation::update	ffffffffffffffff	other	review-whole	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::benchmark_step	466	48	False	borrow-mut	*	anti_vs_sim::ecs::systems::tick::step_match_with_presentation	ffffffffffffffff	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::benchmark_step::{closure#0}	467	79	False	borrow-mut	*	anti_vs_sim::ai::simulation::update_director_policy_with_presentation	ffffffffffffffff	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::benchmark_step::{closure#0}	467	92	False	read	game_time	anti_vs_sim::ai::simulation::update_director_policy_with_presentation	ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::measure_tick_block	519	57	False	read	is_headless	bench::benchmark_presentation	ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::measure_tick_block	522	43	False	borrow-mut	*	bench::benchmark_step	ffffffffffffffff	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::measure_tick_block	525	26	False	borrow	*	bench::workload_fingerprint	ffffffffffffffff	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::populate_bench_world	216	21	False	value	*		ffffffffffffffff	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::populate_bench_world	217	11	False	borrow-mut	spatial_grid	anti_vs_sim::core::spatial_grid::SpatialGrid::set_backend	ffffffffffffffff	bench	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::populate_bench_world	220	11	False	write	bosses.boss_pos[]		ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::populate_bench_world	221	11	False	write	bosses.boss_health[]		ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::populate_bench_world	222	37	False	borrow-mut	bosses.boss_inventory[]	bench::equip_benchmark_boss	ffffffffffffffff	bench	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::populate_bench_world	229	9	False	borrow-mut	*	anti_vs_sim::ecs::world::World::add_coop_boss	ffffffffffffffff	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::populate_bench_world	230	37	False	borrow-mut	bosses	anti_vs_sim::ecs::world::BossRoster::others_mut	ffffffffffffffff	bench	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::populate_bench_world	241	18	False	borrow-mut	*	anti_vs_sim::content::structures::spawn_blood_altar	ffffffffffffffff	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::populate_bench_world	245	32	False	borrow-mut	*	anti_vs_sim::content::structures::spawn_corner_obelisks	ffffffffffffffff	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::populate_bench_world	248	18	False	borrow-mut	*	anti_vs_sim::content::structures::try_spawn_wall	ffffffffffffffff	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::populate_bench_world	253	27	False	borrow-mut	*	bench::spawn_bench_mobs	ffffffffffffffff	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::populate_bench_world	261	19	False	borrow-mut	*	anti_vs_sim::ecs::world::World::alloc_id	ffffffffffffffff	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::populate_bench_world	262	15	False	borrow-mut	projectiles	anti_vs_sim::ecs::projectiles::ProjectileTable::push	ffffffffffffffff	bench	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::populate_bench_world	283	15	False	borrow-mut	acid_pools	anti_vs_sim::ecs::acid_pools::AcidPoolTable::push	ffffffffffffffff	bench	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::populate_bench_world	295	18	False	borrow-mut	*	anti_vs_sim::ecs::world::World::alloc_id	ffffffffffffffff	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::populate_bench_world	298	15	False	borrow-mut	gems	anti_vs_sim::ecs::gems::GemTable::push	ffffffffffffffff	bench	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::populate_bench_world	306	5	False	borrow-mut	*	anti_vs_sim::ecs::world::World::rebuild_spatial_grid	ffffffffffffffff	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::populate_bench_world	307	5	False	value	*		ffffffffffffffff	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::run_allocation_profile	551	25	False	value	*		cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::run_allocation_profile	555	52	False	borrow-mut	*	bench::benchmark_step	cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::run_allocation_profile::{closure#0}	537	38	False	value	*		cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::run_allocation_profile::{closure#0}	537	59	False	value	*	std::hint::black_box	cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::run_allocation_profile::{closure#1}::{closure#0}	558	72	False	borrow-mut	*	bench::benchmark_step	cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::run_allocation_profile::{closure#6}	573	59	False	borrow	*	anti_vs_sim::ecs::world::World::replication_frame	cccccccccccccccc	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::run_allocation_profile::{closure#6}	573	92	False	read	simulation_tick	anti_vs_sim::protocol::snapshot::<impl anti_vs_sim::protocol::snapshot::WorldSnapshot>::from_frame_for	cccccccccccccccc	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::run_full_tick_matrix	634	33	False	value	*		ffffffffffffffff	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::run_full_tick_matrix	635	59	False	borrow-mut	*	bench::measure_tick_block	ffffffffffffffff	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::run_live_frame_profile::{closure#0}	923	25	False	value	*		ffffffffffffffff	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::run_live_frame_profile::{closure#0}	932	48	False	borrow	*	anti_vs_sim::core::time::GameClock::from_world	ffffffffffffffff	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::run_live_frame_profile::{closure#0}	934	29	False	read	bosses.boss_pos[]		ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::run_live_frame_profile::{closure#0}	965	56	False	borrow-mut	*	bench::benchmark_step	ffffffffffffffff	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::run_live_frame_profile::{closure#0}	966	29	False	borrow	*	anti_vs_sim::core::time::GameClock::sync	ffffffffffffffff	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::run_live_frame_profile::{closure#0}	986	60	False	borrow	*	window_presentation::PresentationState::authority_frame	ffffffffffffffff	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::run_live_frame_profile::{closure#0}	1032	39	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::iter	ffffffffffffffff	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::run_live_frame_profile::{closure#0}	1033	40	False	borrow	projectiles	anti_vs_sim::ecs::projectiles::ProjectileTable::iter	ffffffffffffffff	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::run_live_frame_profile::{closure#0}	1034	39	False	borrow	gems	anti_vs_sim::ecs::gems::GemTable::iter	ffffffffffffffff	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::run_network_traffic_benchmark	672	21	False	value	*		ffffffffffffffff	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::run_network_traffic_benchmark	700	55	False	borrow	*	anti_vs_sim::ecs::world::World::replication_frame	ffffffffffffffff	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::spawn_bench_mobs	151	11	False	borrow-mut	mobs	anti_vs_sim::ecs::mobs::MobTable::reserve	ffffffffffffffff	bench	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::spawn_bench_mobs	177	15	False	write	next_entity_id		ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::spawn_bench_mobs	177	38	False	read	next_entity_id	std::cmp::Ord::max	ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::spawn_bench_mobs	179	15	False	borrow-mut	mobs	anti_vs_sim::ecs::mobs::MobTable::push	ffffffffffffffff	bench	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	476	25	False	read	simulation_tick	std::convert::From::from	ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	477	15	False	read	bosses.boss_health[].current	core::f32::<impl f32>::to_bits	ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	478	15	False	read	bosses.boss_pos[].x	core::f32::<impl f32>::to_bits	ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	479	15	False	read	bosses.boss_pos[].y	core::f32::<impl f32>::to_bits	ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	480	15	False	read	bosses.boss_inventory[].current_xp	core::f32::<impl f32>::to_bits	ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	481	23	False	borrow	bosses	anti_vs_sim::ecs::world::BossRoster::others	ffffffffffffffff	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	482	23	False	read	~bosses[].id	std::convert::From::from	ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	483	13	False	read	~bosses[].boss_health.current	core::f32::<impl f32>::to_bits	ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	484	13	False	read	~bosses[].boss_pos.x	core::f32::<impl f32>::to_bits	ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	485	13	False	read	~bosses[].boss_pos.y	core::f32::<impl f32>::to_bits	ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	486	13	False	read	~bosses[].boss_inventory.current_xp	core::f32::<impl f32>::to_bits	ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	488	15	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	ffffffffffffffff	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	489	22	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::iter	ffffffffffffffff	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	490	13	False	read	~mobs[].id		ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	491	13	False	read	~mobs[].pos.x	core::f32::<impl f32>::to_bits	ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	492	13	False	read	~mobs[].pos.y	core::f32::<impl f32>::to_bits	ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	493	13	False	read	~mobs[].health.current	core::f32::<impl f32>::to_bits	ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	494	13	False	read	~mobs[].status.burn_timer	core::f32::<impl f32>::to_bits	ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	495	13	False	read	~mobs[].status.poison_timer	core::f32::<impl f32>::to_bits	ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	497	15	False	borrow	projectiles	anti_vs_sim::ecs::projectiles::ProjectileTable::len	ffffffffffffffff	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	498	29	False	borrow	projectiles	anti_vs_sim::ecs::projectiles::ProjectileTable::iter	ffffffffffffffff	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	499	13	False	read	~projectiles[].id		ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	500	13	False	read	~projectiles[].pos.x	core::f32::<impl f32>::to_bits	ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	501	13	False	read	~projectiles[].pos.y	core::f32::<impl f32>::to_bits	ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	502	23	False	read	~projectiles[].pierce	std::convert::From::from	ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	504	15	False	borrow	gems	anti_vs_sim::ecs::gems::GemTable::len	ffffffffffffffff	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	505	22	False	borrow	gems	anti_vs_sim::ecs::gems::GemTable::iter	ffffffffffffffff	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	506	13	False	read	~gems[].id		ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench.rs	bench::workload_fingerprint	507	13	False	read	~gems[].xp_value	core::f32::<impl f32>::to_bits	ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench/audit_io.rs	bench::audit_io::profile_snapshot_builder::{closure#0}	177	21	False	borrow	*	anti_vs_sim::ecs::world::World::replication_frame	ffffffffffffffff	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench/audit_io.rs	bench::audit_io::profile_snapshot_scene	81	21	False	value	*		ffffffffffffffff	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/audit_io.rs	bench::audit_io::profile_snapshot_scene	85	11	False	write	simulation_tick		ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench/audit_io.rs	bench::audit_io::profile_snapshot_scene	86	11	False	write	game_time		ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench/audit_io.rs	bench::audit_io::profile_snapshot_scene	86	29	False	read	simulation_tick		ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench/audit_io.rs	bench::audit_io::profile_snapshot_scene	104	21	False	borrow	*	anti_vs_sim::ecs::world::World::replication_frame	ffffffffffffffff	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench/audit_io.rs	bench::audit_io::profile_snapshot_scene	140	56	False	borrow	simulation_tick		ffffffffffffffff	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/audit_io.rs	bench::audit_io::profile_snapshot_scene	170	31	False	borrow	*	bench::audit_io::profile_snapshot_builder	ffffffffffffffff	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::Scenario::build	43	25	False	value	*		cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::Scenario::build	46	15	False	write	simulation_tick		cccccccccccccccc	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::Scenario::build	47	15	False	write	game_time		cccccccccccccccc	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::Scenario::build	47	50	False	read	simulation_tick	anti_vs_sim::core::time::ticks_to_seconds	cccccccccccccccc	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::Scenario::build	48	15	False	write	boss_model		cccccccccccccccc	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::Scenario::build	50	19	False	borrow-mut	acid_pools	anti_vs_sim::ecs::acid_pools::AcidPoolTable::clear	cccccccccccccccc	bench	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::Scenario::build	52	19	False	borrow-mut	structures	anti_vs_sim::ecs::structures::StructureTable::retain	cccccccccccccccc	bench	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::Scenario::build	63	31	False	borrow-mut	bosses	anti_vs_sim::ecs::world::BossRoster::iter_mut	cccccccccccccccc	bench	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::Scenario::build	64	18	False	write	~bosses[].boss_inventory		cccccccccccccccc	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::Scenario::build	67	27	False	borrow-mut	bosses	anti_vs_sim::ecs::world::BossRoster::iter_mut	cccccccccccccccc	bench	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::Scenario::build	69	14	False	write	~bosses[].boss_health		cccccccccccccccc	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::Scenario::build	73	19	False	borrow-mut	structures	anti_vs_sim::ecs::structures::StructureTable::clear	cccccccccccccccc	bench	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::Scenario::build	75	9	False	value	*		cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::Scenario::step	80	56	False	borrow-mut	*	anti_vs_sim::ecs::systems::tick::step_match_with_presentation	cccccccccccccccc	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::Scenario::step	82	42	False	borrow-mut	*	bench::benchmark_step	cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::Scenario::warm	88	37	False	borrow-mut	*	bench::audit_matrix::Scenario::step	cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::fingerprint	126	27	False	borrow	*	bench::workload_fingerprint	cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::fingerprint	126	35	False	borrow	*	anti_vs_sim::ecs::world::World::simulation_rng_preview	cccccccccccccccc	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::measure_dispatch	243	21	False	value	*		cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::measure_dispatch	247	28	False	borrow-mut	structures	anti_vs_sim::ecs::structures::StructureTable::iter_mut	cccccccccccccccc	bench	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::measure_dispatch	248	10	False	write	~structures[].spawn_timer		cccccccccccccccc	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::measure_dispatch	250	26	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	cccccccccccccccc	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::measure_dispatch	253	12	False	read	~mobs[].tier		cccccccccccccccc	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::measure_dispatch	253	18	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::row	cccccccccccccccc	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::measure_dispatch	254	19	False	borrow-mut	mobs	anti_vs_sim::ecs::mobs::MobTable::tiers_mut	cccccccccccccccc	bench	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::measure_dispatch	256	25	False	borrow-mut	mobs	anti_vs_sim::ecs::mobs::MobTable::row_mut	cccccccccccccccc	bench	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::measure_dispatch	257	10	False	write	~mobs[].health		cccccccccccccccc	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::measure_dispatch	273	22	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	cccccccccccccccc	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::measure_dispatch	274	18	False	borrow	*	bench::audit_matrix::fingerprint	cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::measure_dispatch::{closure#0}	260	57	False	borrow-mut	*	anti_vs_sim::ecs::systems::tick::step_match_with_presentation	cccccccccccccccc	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::measure_dispatch::{closure#1}	264	23	False	borrow-mut	*	<indirect>	cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::measure_dispatch::{closure#1}::{closure#0}	268	92	False	borrow-mut	*	<indirect>	cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::print_capacity	135	15	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::capacity	cccccccccccccccc	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::print_capacity	135	38	False	borrow	projectiles	anti_vs_sim::ecs::projectiles::ProjectileTable::capacity	cccccccccccccccc	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::print_capacity	135	68	False	borrow	gems	anti_vs_sim::ecs::gems::GemTable::capacity	cccccccccccccccc	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::print_capacity	136	15	False	borrow	structures	anti_vs_sim::ecs::structures::StructureTable::capacity	cccccccccccccccc	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::print_capacity	136	44	False	borrow	acid_pools	anti_vs_sim::ecs::acid_pools::AcidPoolTable::capacity	cccccccccccccccc	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::print_capacity	136	73	False	borrow	black_holes	anti_vs_sim::ecs::black_holes::BlackHoleTable::capacity	cccccccccccccccc	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::print_capacity	137	15	False	borrow	directors	anti_vs_sim::ecs::directors::DirectorTable::capacity	cccccccccccccccc	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::print_capacity	138	15	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::capacity_bytes	cccccccccccccccc	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::print_capacity	138	45	False	borrow	projectiles	anti_vs_sim::ecs::projectiles::ProjectileTable::capacity_bytes	cccccccccccccccc	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::print_capacity	138	82	False	borrow	gems	anti_vs_sim::ecs::gems::GemTable::capacity_bytes	cccccccccccccccc	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::print_capacity	139	21	False	borrow	structures	anti_vs_sim::ecs::structures::StructureTable::capacity_bytes	cccccccccccccccc	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::print_capacity	139	57	False	borrow	acid_pools	anti_vs_sim::ecs::acid_pools::AcidPoolTable::capacity_bytes	cccccccccccccccc	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::print_capacity	140	21	False	borrow	black_holes	anti_vs_sim::ecs::black_holes::BlackHoleTable::capacity_bytes	cccccccccccccccc	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::print_capacity	140	58	False	borrow	directors	anti_vs_sim::ecs::directors::DirectorTable::capacity_bytes	cccccccccccccccc	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::run_scenario	159	21	False	value	*		cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::run_scenario	161	43	False	borrow-mut	*	bench::audit_matrix::Scenario::warm	cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::run_scenario	162	35	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	cccccccccccccccc	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::run_scenario	166	47	False	borrow-mut	*	bench::audit_matrix::Scenario::step	cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::run_scenario	168	49	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	cccccccccccccccc	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::run_scenario	169	51	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	cccccccccccccccc	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::run_scenario	171	33	False	borrow	*	bench::audit_matrix::fingerprint	cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::run_scenario	172	10	False	value	*	std::mem::drop	cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::run_scenario	174	21	False	value	*		cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::run_scenario	176	43	False	borrow-mut	*	bench::audit_matrix::Scenario::warm	cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::run_scenario	180	29	False	borrow	*	bench::audit_matrix::fingerprint	cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::run_scenario	181	10	False	value	*	std::mem::drop	cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::run_scenario	192	29	False	borrow	*	bench::audit_matrix::fingerprint	cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::run_scenario	215	21	False	borrow	*	bench::audit_matrix::print_capacity	cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::run_scenario::{closure#0}	178	93	False	borrow-mut	*	bench::audit_matrix::Scenario::step	cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::run_scenario::{closure#1}	183	82	False	value	*		cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::run_scenario::{closure#2}	184	92	False	borrow-mut	*	bench::audit_matrix::Scenario::warm	cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/audit_matrix.rs	bench::audit_matrix::run_scenario::{closure#3}	186	102	False	borrow-mut	*	bench::audit_matrix::Scenario::step	cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/live_matrix.rs	bench::live_matrix::fixture	67	21	False	value	*		cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/live_matrix.rs	bench::live_matrix::fixture	85	11	False	borrow-mut	mobs	anti_vs_sim::ecs::mobs::MobTable::reserve	cccccccccccccccc	bench	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/bench/live_matrix.rs	bench::live_matrix::fixture	88	38	False	borrow-mut	*	anti_vs_sim::content::mobs::spawn_single_mob_at_pos	cccccccccccccccc	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench/live_matrix.rs	bench::live_matrix::fixture	95	38	False	borrow-mut	*	anti_vs_sim::content::mobs::spawn_single_mob_at_pos	cccccccccccccccc	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench/live_matrix.rs	bench::live_matrix::fixture	97	5	False	borrow-mut	*	anti_vs_sim::ecs::world::World::rebuild_spatial_grid	cccccccccccccccc	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench/live_matrix.rs	bench::live_matrix::fixture	98	8	False	value	*	std::prelude::v1::Ok	cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/live_matrix.rs	bench::live_matrix::run::{closure#0}	701	29	False	value	*		cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/live_matrix.rs	bench::live_matrix::run::{closure#0}	703	22	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::iter	cccccccccccccccc	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/live_matrix.rs	bench::live_matrix::run::{closure#0}	707	55	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	cccccccccccccccc	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/live_matrix.rs	bench::live_matrix::run::{closure#0}	713	34	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::iter	cccccccccccccccc	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/live_matrix.rs	bench::live_matrix::run::{closure#0}	714	49	False	read	~mobs[].tier		cccccccccccccccc	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench/live_matrix.rs	bench::live_matrix::run::{closure#0}	716	52	False	borrow	*	anti_vs_sim::core::time::GameClock::from_world	cccccccccccccccc	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench/live_matrix.rs	bench::live_matrix::run::{closure#0}	718	29	False	borrow	*	anti_vs_sim::ecs::world::World::match_view	cccccccccccccccc	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench/live_matrix.rs	bench::live_matrix::run::{closure#0}	743	71	False	borrow	*	window_presentation::PresentationState::authority_frame	cccccccccccccccc	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/live_matrix.rs	bench::live_matrix::run::{closure#0}	810	47	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	cccccccccccccccc	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::run::{closure#0}	94	37	False	value	*		ffffffffffffffff	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::run::{closure#0}	104	27	False	borrow-mut	structures	anti_vs_sim::ecs::structures::StructureTable::clear	ffffffffffffffff	bench	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::run::{closure#0}	106	44	False	borrow-mut	*	bench::network_live::spread_bosses	ffffffffffffffff	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::run::{closure#0}	116	34	False	borrow-mut	*	apply_pending_frame_commands_with_presentation	ffffffffffffffff	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::run::{closure#0}	121	55	False	borrow	*	anti_vs_sim::ecs::world::World::replication_frame	ffffffffffffffff	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::run::{closure#0}	128	38	False	borrow	bosses	anti_vs_sim::ecs::world::BossRoster::iter	ffffffffffffffff	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::run::{closure#0}	150	46	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	ffffffffffffffff	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::run::{closure#0}	176	57	False	read	simulation_tick	core::num::<impl u32>::saturating_sub	f0f0f0f0f0f0f0f0	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::run::{closure#0}	193	34	False	borrow-mut	*	advance_runtime_frame_with_presentation	ffffffffffffffff	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::run::{closure#0}	213	55	False	borrow	*	anti_vs_sim::ecs::world::World::replication_frame	ffffffffffffffff	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::run::{closure#0}	214	55	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	ffffffffffffffff	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::run::{closure#0}	215	55	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	ffffffffffffffff	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::run::{closure#0}	216	69	False	borrow	projectiles	anti_vs_sim::ecs::projectiles::ProjectileTable::len	ffffffffffffffff	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::run::{closure#0}	217	55	False	borrow	gems	anti_vs_sim::ecs::gems::GemTable::len	ffffffffffffffff	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::run::{closure#0}	220	44	False	read	bosses.boss_pos[]		ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::run::{closure#0}	226	69	False	borrow	*	window_presentation::PresentationState::authority_frame	ffffffffffffffff	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::run::{closure#0}	228	67	False	borrow	*	window_presentation::PresentationState::authority_frame	ffffffffffffffff	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::run::{closure#0}	229	79	False	borrow	*	anti_vs_sim::core::time::GameClock::from_world	ffffffffffffffff	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::run::{closure#0}	257	137	False	borrow	simulation_tick		ffffffffffffffff	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::run::{closure#0}	288	34	False	read	simulation_tick		ffffffffffffffff	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::run::{closure#0}	299	79	False	borrow	simulation_tick	serde_json::to_value	ffffffffffffffff	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::run::{closure#0}::{closure#4}	203	37	False	borrow-mut	*	apply_pending_frame_commands_with_presentation	0f0f0f0f0f0f0f0f	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::run::{closure#0}::{closure#5}	203	37	False	borrow-mut	*	apply_pending_frame_commands_with_presentation	f0f0f0f0f0f0f0f0	bench	review-whole	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::run::{closure#0}::{closure#7}	291	61	False	read	simulation_tick	core::num::<impl u32>::saturating_sub	0f0f0f0f0f0f0f0f	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::run::{closure#0}::{closure#8}	291	61	False	read	simulation_tick	core::num::<impl u32>::saturating_sub	f0f0f0f0f0f0f0f0	bench	review-terminal	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::spread_bosses	327	24	False	borrow	bosses	anti_vs_sim::ecs::world::BossRoster::len	ffffffffffffffff	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::spread_bosses	328	29	False	borrow	bosses	anti_vs_sim::ecs::world::BossRoster::iter	ffffffffffffffff	bench	review-borrow	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::spread_bosses	337	25	False	borrow-mut	bosses	anti_vs_sim::ecs::world::BossRoster::iter_mut	ffffffffffffffff	bench	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::spread_bosses	340	22	False	borrow-mut	mobs	anti_vs_sim::ecs::mobs::MobTable::positions_mut	ffffffffffffffff	bench	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::spread_bosses	352	25	False	borrow-mut	projectiles	anti_vs_sim::ecs::projectiles::ProjectileTable::iter_mut	ffffffffffffffff	bench	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::spread_bosses	357	25	False	borrow-mut	gems	anti_vs_sim::ecs::gems::GemTable::iter_mut	ffffffffffffffff	bench	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/bench/network_live.rs	bench::network_live::spread_bosses	360	5	False	borrow-mut	*	anti_vs_sim::ecs::world::World::rebuild_spatial_grid	ffffffffffffffff	bench	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/director.rs	qa::director::<impl qa::Room>::director_key	195	20	False	read	~directors[].mob_page		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Room.lab.world>ref:195:35
+Anti_VS	src/qa/director.rs	qa::director::<impl qa::Room>::director_key	195	35	False	borrow	directors	anti_vs_sim::ecs::directors::DirectorTable::row	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/director.rs	qa::director::<impl qa::Room>::director_key	215	56	False	borrow	*	anti_vs_sim::ecs::systems::tick::match_finished	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/director.rs	qa::director::<impl qa::Room>::draw_modal	143	50	False	borrow	*	window_presentation::PresentationState::authority_frame	ff000000ff000000	qa	review-whole	-	-	-	-	-
+Anti_VS	src/qa/director.rs	qa::director::<impl qa::Room>::hud_action	250	34	False	borrow	*	anti_vs_sim::ecs::systems::tick::match_finished	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/director.rs	qa::director::<impl qa::lab::Lab>::available	51	51	False	borrow	*	anti_vs_sim::ecs::systems::tick::match_finished	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/director.rs	qa::director::<impl qa::lab::Lab>::available	54	28	False	borrow	directors	anti_vs_sim::ecs::directors::DirectorTable::row	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/director.rs	qa::director::<impl qa::lab::Lab>::available	56	30	False	read	~directors[].wall_cooldown		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world>ref:54:28
+Anti_VS	src/qa/director.rs	qa::director::<impl qa::lab::Lab>::available	58	20	False	read	~directors[].total_points_spent		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world>ref:54:28
+Anti_VS	src/qa/director.rs	qa::director::<impl qa::lab::Lab>::available	61	36	False	borrow	~directors[]	anti_vs_sim::ecs::directors::DirectorRef::<'_>::altar_cooldown_for_tier	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/director.rs	qa::director::<impl qa::lab::Lab>::available	68	12	False	read	~directors[].points		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world>ref:54:28
+Anti_VS	src/qa/director.rs	qa::director::<impl qa::lab::Lab>::card	44	51	False	borrow	*	anti_vs_sim::ecs::systems::tick::match_finished	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/director.rs	qa::director::<impl qa::lab::Lab>::change_page	78	27	False	read	~directors[].id		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world>ref:78:38
+Anti_VS	src/qa/director.rs	qa::director::<impl qa::lab::Lab>::change_page	78	38	False	borrow	directors	anti_vs_sim::ecs::directors::DirectorTable::row	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/director.rs	qa::director::<impl qa::lab::Lab>::preview	94	33	False	borrow	*	anti_vs_sim::content::structures::can_place_wall	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/director.rs	qa::director::<impl qa::lab::Lab>::preview	97	40	False	borrow	*	anti_vs_sim::content::structures::can_place_blood_altar	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::build_at	520	22	False	borrow-mut	*		ff000000ff000000	qa	review-whole	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::build_at	521	19	False	borrow	structures	anti_vs_sim::ecs::structures::StructureTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::build_at	525	31	False	read	~directors[].id		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:520>ref:525:33
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::build_at	525	33	False	borrow	directors	anti_vs_sim::ecs::directors::DirectorTable::row	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::build_at	536	13	False	borrow-mut	*	anti_vs_sim::ecs::world::World::run_authoritative	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::build_at	545	24	False	borrow	structures	anti_vs_sim::ecs::structures::StructureTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::build_at::{closure#0}	538	72	False	borrow-mut	*	anti_vs_sim::content::structures::try_spawn_wall_with_presentation	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::build_at::{closure#0}	540	78	False	borrow-mut	*	anti_vs_sim::content::structures::try_spawn_tier_altar_with_presentation	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::clean	464	22	False	borrow-mut	*		ff000000ff000000	qa	review-whole	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::clean	465	11	False	borrow-mut	projectiles	anti_vs_sim::ecs::projectiles::ProjectileTable::clear	ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::clean	466	11	False	borrow-mut	black_holes	anti_vs_sim::ecs::black_holes::BlackHoleTable::clear	ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::clean	467	11	False	borrow-mut	acid_pools	anti_vs_sim::ecs::acid_pools::AcidPoolTable::clear	ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::clean	468	11	False	borrow-mut	gems	anti_vs_sim::ecs::gems::GemTable::clear	ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::clean	469	9	False	borrow-mut	*	anti_vs_sim::ecs::world::World::replace_replicated_arcs	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::clean	470	11	False	borrow-mut	bosses.death_ray_active	core::slice::<impl [T]>::fill	ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::command	415	62	False	borrow-mut	*	anti_vs_sim::authority::execute_command_with_presentation	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::new	195	20	False	value	*		ff000000ff000000	qa	review-whole	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::note	236	65	False	borrow	simulation_tick		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::perk	418	9	False	borrow-mut	*	anti_vs_sim::ecs::world::World::run_authoritative	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::perk::{closure#0}	419	72	False	borrow-mut	*	anti_vs_sim::ecs::systems::boss_ai::apply_perk_choice_with_presentation	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::player	243	20	False	read	bosses.human_controlled[]		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::reset	247	9	False	write	*		ff000000ff000000	qa	review-whole	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::reset	247	22	False	value	*		ff000000ff000000	qa	review-whole	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::reset	263	22	False	borrow-mut	*		ff000000ff000000	qa	review-whole	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::reset	264	11	False	write	bosses.human_controlled[]		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:263
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::reset	265	9	False	borrow-mut	*	anti_vs_sim::ecs::world::World::run_authoritative	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::reset	326	9	False	borrow-mut	*	anti_vs_sim::ecs::world::World::rebuild_spatial_grid	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::reset::{closure#0}	266	35	False	borrow-mut	*	anti_vs_sim::content::structures::spawn_corner_obelisks	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::reset::{closure#0}	274	23	False	write	bosses.boss_pos[]		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:263>run_authoritative:265>reset-callback
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::reset::{closure#0}	279	33	False	borrow-mut	*	anti_vs_sim::content::structures::try_spawn_wall_with_presentation	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::reset::{closure#0}	284	56	False	borrow-mut	*	anti_vs_sim::content::mobs::spawn_single_mob_at_pos_with_elite	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::reset::{closure#0}	303	60	False	borrow-mut	*	anti_vs_sim::content::mobs::spawn_single_mob_at_pos_with_elite	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::reset::{closure#0}	308	21	False	borrow-mut	*	anti_vs_sim::ecs::world::World::add_coop_boss	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::reset::{closure#0}	309	23	False	write	bosses.boss_health[].current		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:263>run_authoritative:265>reset-callback
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::reset::{closure#0}	315	29	False	borrow-mut	*	anti_vs_sim::content::structures::try_spawn_tier_altar_with_presentation	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::reset::{closure#0}	323	72	False	borrow-mut	*	anti_vs_sim::content::structures::spawn_blood_altar_with_presentation	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	561	22	False	borrow-mut	*		ff000000ff000000	qa	review-whole	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	573	38	False	read	simulation_tick		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	576	39	False	read	match_rules	anti_vs_sim::core::time::MatchRules::cap_ticks	ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	583	19	False	write	match_rules		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	588	23	False	borrow	bosses.level_up_options[]	std::option::Option::<T>::is_none	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	591	26	False	borrow	bosses.boss_health[]	anti_vs_sim::ecs::components::combat::Health::is_alive	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	597	31	False	read	bosses.boss_inventory[].bonus_move_speed_multiplier		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	607	46	False	borrow	*	anti_vs_sim::ecs::systems::tick::match_finished	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	626	28	False	write	bosses.human_controlled[]		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	634	34	False	read	bosses.human_controlled[]		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	635	19	False	write	bosses.human_controlled[]		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	636	19	False	write	bosses.level_up_options[]		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	655	26	False	read	bosses.human_controlled[]	qa::lab::insist	ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	656	26	False	read	bosses.boss_dash_cooldown[]		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	686	36	False	read	simulation_tick		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	696	19	False	borrow-mut	mobs	anti_vs_sim::ecs::mobs::MobTable::clear	ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	697	17	False	borrow-mut	*	anti_vs_sim::ecs::world::World::rebuild_spatial_grid	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	707	29	False	borrow	bosses	anti_vs_sim::ecs::world::BossRoster::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	708	26	False	borrow	bosses	anti_vs_sim::ecs::world::BossRoster::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	710	21	False	borrow-mut	*	anti_vs_sim::ecs::world::World::add_coop_boss	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	716	46	False	borrow	bosses	anti_vs_sim::ecs::world::BossRoster::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	720	32	False	borrow-mut	bosses.boss_health[]		ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	721	17	False	write	~bosses.boss_health[].current		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561>ref:720:32
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	721	45	False	read	~bosses.boss_health[].max		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561>ref:720:32
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	722	45	False	borrow	~bosses.boss_health[].current		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	725	32	False	borrow-mut	bosses.boss_resistances[].flat_armor		ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	726	18	False	write	~bosses.boss_resistances[].flat_armor		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561>ref:725:32
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	726	24	False	read	~bosses.boss_resistances[].flat_armor		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561>ref:725:32
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	727	43	False	borrow	~bosses.boss_resistances[].flat_armor		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	730	32	False	borrow-mut	bosses.boss_inventory[].astral_cloak_charges		ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	731	18	False	write	~bosses.boss_inventory[].astral_cloak_charges		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561>ref:730:32
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	731	26	False	read	~bosses.boss_inventory[].astral_cloak_charges		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561>ref:730:32
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	732	49	False	borrow	~bosses.boss_inventory[].astral_cloak_charges		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	735	19	False	write	bosses.boss_invulnerable_timer[]		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	739	19	False	write	bosses.boss_poison_timer[]		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	740	19	False	write	bosses.boss_poison_dps[]		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	744	19	False	write	bosses.boss_poison_dps[]		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	745	19	False	write	bosses.boss_poison_timer[]		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	746	19	False	write	bosses.boss_invulnerable_timer[]		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	750	36	False	borrow-mut	bosses.boss_inventory[].weapons	std::iter::IntoIterator::into_iter	ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	753	19	False	write	bosses.boss_dash_cooldown[]		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	754	19	False	write	directors.hero_cooldown[]		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	755	19	False	write	directors.altar_cooldown[]		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	756	19	False	borrow-mut	directors.altar_tier_cooldowns[]	core::slice::<impl [T]>::fill	ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	757	19	False	write	directors.wall_cooldown[]		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	758	19	False	borrow-mut	directors.squad_cooldowns[]	core::slice::<impl [T]>::fill	ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	762	19	False	write	bosses.boss_pos[]		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	767	19	False	write	bosses.boss_vel[]		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	768	19	False	borrow-mut	bosses.waypoints[]	std::collections::VecDeque::<T, A>::clear	ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	784	31	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	785	31	False	borrow-mut	mobs	anti_vs_sim::ecs::mobs::MobTable::row_mut	ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	786	24	False	read	~mobs[].tier		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561>ref:785:31
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	790	30	False	borrow-mut	~mobs[].status	anti_vs_sim::ecs::components::combat::StatusEffects::apply_burn_from	ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	790	70	False	read	bosses.id[]	std::prelude::v1::Some	ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	791	30	False	borrow-mut	~mobs[].status	anti_vs_sim::ecs::components::combat::StatusEffects::apply_poison_from	ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	791	72	False	read	bosses.id[]	std::prelude::v1::Some	ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	792	30	False	borrow-mut	~mobs[].status	anti_vs_sim::ecs::components::combat::StatusEffects::apply_slow	ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	793	30	False	borrow-mut	~mobs[].status	anti_vs_sim::ecs::components::combat::StatusEffects::apply_freeze	ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	794	31	False	write	~mobs[].status		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561>ref:785:31
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	806	26	False	borrow	gems	anti_vs_sim::ecs::gems::GemTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	807	26	False	borrow-mut	*	anti_vs_sim::ecs::world::World::alloc_id	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	808	17	False	borrow-mut	*	anti_vs_sim::ecs::world::World::insert_dropped_gem	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	825	32	False	borrow-mut	directors.points[]		ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	826	18	False	write	~directors.points[]		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561>ref:825:32
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	826	24	False	read	~directors.points[]		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561>ref:825:32
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	827	36	False	borrow	~directors.points[]		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	830	32	False	borrow-mut	directors.income_rate[]		ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	831	18	False	write	~directors.income_rate[]		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561>ref:830:32
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	831	24	False	read	~directors.income_rate[]		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561>ref:830:32
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	832	37	False	borrow	~directors.income_rate[]		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	835	32	False	borrow-mut	directors.total_points_spent[]		ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	836	18	False	write	~directors.total_points_spent[]		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561>ref:835:32
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	836	24	False	read	~directors.total_points_spent[]	core::f32::<impl f32>::max	ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561>ref:835:32
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	841	49	False	borrow	~directors.total_points_spent[]		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	844	35	False	read	~directors[].id		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561>ref:844:37
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	844	37	False	borrow	directors	anti_vs_sim::ecs::directors::DirectorTable::row	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	845	32	False	read	directors.total_points_spent[]		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	857	39	False	read	directors.total_points_spent[]		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	864	26	False	borrow	structures	anti_vs_sim::ecs::structures::StructureTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	865	32	False	borrow	structures	anti_vs_sim::ecs::structures::StructureTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	866	17	False	borrow-mut	*	anti_vs_sim::ecs::world::World::run_authoritative	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	875	27	False	borrow	structures	anti_vs_sim::ecs::structures::StructureTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	880	32	False	borrow-mut	structures		ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	881	30	False	borrow	~structures	anti_vs_sim::ecs::structures::StructureTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	883	17	False	borrow-mut	~structures	anti_vs_sim::ecs::structures::StructureTable::retain	ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	887	19	False	borrow-mut	structure_contributors	std::collections::HashMap::<K, V, S, A>::retain	ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	888	33	False	borrow	~structures	anti_vs_sim::ecs::structures::StructureTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	889	60	False	borrow	~structures	anti_vs_sim::ecs::structures::StructureTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	893	24	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::visible	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	897	24	False	borrow	structures	anti_vs_sim::ecs::structures::StructureTable::iter	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	902	19	False	write	obelisk_cycle_timer		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	907	22	False	borrow-mut	structures	anti_vs_sim::ecs::structures::StructureTable::iter_mut	ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	923	28	False	borrow-mut	structures	anti_vs_sim::ecs::structures::StructureTable::iter_mut	ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	924	77	False	read	~structures[].structure_type	anti_vs_sim::content::structures::altar_tier_from_structure_type	ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561>ref:923:28
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	925	26	False	write	~structures[].spawn_timer		ff000000ff000000	qa	qa-fixture-only	W	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561>ref:923:28
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	933	26	False	borrow	bosses.boss_health[]	anti_vs_sim::ecs::components::combat::Health::is_alive	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	935	34	False	borrow	bosses.boss_inventory[]		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	936	33	False	read	~bosses.boss_inventory[].xp_to_next_level		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561>ref:935:34
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	936	56	False	read	~bosses.boss_inventory[].current_xp		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561>ref:935:34
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	937	21	False	borrow-mut	*	anti_vs_sim::ecs::world::World::grant_boss_player_xp	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	937	46	False	read	bosses.id[]	anti_vs_sim::ecs::world::World::grant_boss_player_xp	ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	939	23	False	rmw	bosses.pending_relic_choices[]		ff000000ff000000	qa	qa-fixture-only	RW	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	941	17	False	borrow-mut	*	anti_vs_sim::ecs::world::World::run_authoritative	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	948	25	False	borrow	bosses.level_up_options[]	std::option::Option::<T>::is_some	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	955	33	False	borrow	bosses.level_up_options[]	std::option::Option::<T>::as_ref	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	959	28	False	read	bosses.id[]		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	965	32	False	borrow	bosses.level_up_options[]	std::option::Option::<T>::is_none	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	982	26	False	borrow	bosses.boss_health[]	anti_vs_sim::ecs::components::combat::Health::is_alive	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	983	30	False	borrow	bosses.boss_inventory[]		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	985	23	False	borrow	bosses.level_up_options[]	std::option::Option::<T>::is_none	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	992	33	False	borrow	~bosses.boss_inventory[]	anti_vs_sim::ecs::components::inventory::BossInventory::has_weapon	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	994	29	False	borrow	~bosses.boss_inventory[]	anti_vs_sim::ecs::components::inventory::BossInventory::get_weapon	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	995	41	False	borrow	~bosses.boss_inventory[].weapons	std::vec::Vec::<T, A>::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	1003	34	False	borrow	~bosses.boss_inventory[]	anti_vs_sim::ecs::components::inventory::BossInventory::get_passive_level	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	1006	47	False	borrow	~bosses.boss_inventory[].passives	std::vec::Vec::<T, A>::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	1012	36	False	borrow	~bosses.boss_inventory[].weapons	core::slice::<impl [T]>::iter	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	1018	29	False	borrow	~bosses.boss_inventory[]	anti_vs_sim::ecs::components::inventory::BossInventory::can_evolve	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	1027	42	False	borrow	~bosses.boss_inventory[].weapons	core::slice::<impl [T]>::iter	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	1032	37	False	borrow	~bosses.boss_inventory[].weapons[]		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	1033	32	False	read	~bosses.boss_inventory[].weapons[].limit_break_level		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561>ref:1032:37
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run	1034	76	False	read	~bosses.boss_inventory[].weapons[].kind	anti_vs_sim::content::weapons::get_weapon_def	ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:561>ref:1032:37
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run::{closure#1}	870	29	False	borrow-mut	*	anti_vs_sim::content::structures::try_spawn_wall_with_presentation	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run::{closure#3}	887	57	False	borrow	~structures.id	core::slice::<impl [T]>::contains	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::run::{closure#6}	944	25	False	borrow-mut	*	anti_vs_sim::ecs::systems::coop::apply_pending_level_ups_with_presentation	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::shot	424	22	False	borrow-mut	*		ff000000ff000000	qa	review-whole	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::shot	426	15	False	read	bosses.boss_pos[]		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:424
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::shot	428	15	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::iter	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::shot	439	18	False	borrow	projectiles	anti_vs_sim::ecs::projectiles::ProjectileTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::shot	440	18	False	borrow-mut	*	anti_vs_sim::ecs::world::World::alloc_id	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::shot	441	11	False	borrow-mut	projectiles	anti_vs_sim::ecs::projectiles::ProjectileTable::push	ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::shot	457	48	False	read	bosses.id[]	core::bool::<impl bool>::then_some	ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:424
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::spawn	381	28	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::spawn	386	42	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::iter	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::spawn	389	9	False	borrow-mut	*	anti_vs_sim::ecs::world::World::run_authoritative	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::spawn	407	9	False	borrow-mut	*	anti_vs_sim::ecs::world::World::rebuild_spatial_grid	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::spawn	411	24	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::spawn::{closure#1}	390	15	False	borrow-mut	mobs	anti_vs_sim::ecs::mobs::MobTable::reserve	ff000000ff000000	qa	review-borrow-mut	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::spawn::{closure#1}	404	52	False	borrow-mut	*	anti_vs_sim::content::mobs::spawn_single_mob_at_pos_with_elite	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::squad	475	18	False	borrow	*		ff000000ff000000	qa	review-whole	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::squad	479	19	False	borrow	directors	anti_vs_sim::ecs::directors::DirectorTable::row	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::squad	481	13	False	read	~directors[].total_points_spent		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:475>ref:479:19
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::squad	484	16	False	read	~directors[].points		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:475>ref:479:19
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::squad	486	15	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::squad	486	71	False	borrow	bosses	anti_vs_sim::ecs::world::BossRoster::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::squad	490	20	False	read	~directors[].hero_cooldown		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:475>ref:479:19
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::squad	491	23	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::visible	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::squad	493	20	False	borrow	structures	anti_vs_sim::ecs::structures::StructureTable::iter	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::squad	499	24	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::squad	502	30	False	read	~directors[].id		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:475>ref:479:19
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::squad	507	30	False	read	~directors[].id		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:475>ref:479:19
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::squad	511	28	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::squad	513	9	False	borrow-mut	*	anti_vs_sim::ecs::world::World::rebuild_spatial_grid	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::squad	516	24	False	borrow	directors.points[]		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::step	333	34	False	borrow	*	anti_vs_sim::ecs::systems::tick::match_finished	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::step	337	41	False	read	simulation_tick		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::step	343	45	False	read	simulation_tick		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::step	352	44	False	borrow	bosses	render::sprites::paladin::gait::WalkCycles::before_tick	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::step	354	67	False	borrow-mut	*	anti_vs_sim::ecs::systems::tick::step_match_with_presentation	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::step	366	34	False	borrow	*	anti_vs_sim::ecs::systems::tick::match_finished	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::step::{closure#0}	358	25	False	borrow-mut	*	anti_vs_sim::ai::simulation::update_director_policy_with_presentation	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::step::{closure#0}	359	27	False	read	game_time	anti_vs_sim::ai::simulation::update_director_policy_with_presentation	ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world:354>step_match>advance_tick:122>director-callback
+Anti_VS	src/qa/lab.rs	qa::lab::Lab::tracked	240	20	False	read	bosses.boss_pos[]		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab.world
+Anti_VS	src/qa/mod.rs	qa::Room::frame	271	29	False	read	simulation_tick		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Room.lab:257>Lab.world
+Anti_VS	src/qa/mod.rs	qa::Room::frame	272	56	False	borrow	bosses	anti_vs_sim::ecs::world::BossRoster::row	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/mod.rs	qa::Room::frame	275	56	False	read	bosses.boss_pos[]		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Room.lab:257>Lab.world
+Anti_VS	src/qa/mod.rs	qa::Room::frame	280	47	False	borrow	bosses	anti_vs_sim::ecs::world::BossRoster::row	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/mod.rs	qa::Room::frame	284	34	False	read	simulation_tick		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Room.lab:257>Lab.world
+Anti_VS	src/qa/mod.rs	qa::Room::frame	291	45	False	borrow	*	window_presentation::PresentationState::authority_frame	ff000000ff000000	qa	review-whole	-	-	-	-	-
+Anti_VS	src/qa/mod.rs	qa::Room::frame	331	41	False	borrow	*	anti_vs_sim::core::time::GameClock::from_world	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	165	18	False	borrow	*		ff000000ff000000	qa	review-whole	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	166	22	False	borrow	bosses	anti_vs_sim::ecs::world::BossRoster::row	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	167	19	False	read	~bosses[].boss_inventory		ff000000ff000000	qa	review-capability	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	168	19	False	borrow	directors	anti_vs_sim::ecs::directors::DirectorTable::row	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	250	35	False	read	match_rules	anti_vs_sim::core::time::MatchRules::cap_seconds	ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab:157>Lab.world:165
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	315	46	False	borrow	~directors[].total_points_spent		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	330	67	False	borrow	~directors[].points		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	335	66	False	borrow	~directors[].income_rate		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	341	25	False	borrow	~directors[].total_points_spent		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	341	47	False	borrow	~directors[].total_mobs_spawned		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	349	36	False	read	~directors[].grade_fury		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab:157>Lab.world:165>ref:168:19
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	350	37	False	read	~directors[].grade_carapace		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab:157>Lab.world:165>ref:168:19
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	351	35	False	read	~directors[].grade_pestilence		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab:157>Lab.world:165>ref:168:19
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	367	35	False	borrow	~directors[].hero_cooldown		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	385	29	False	borrow	~directors[]	anti_vs_sim::ecs::directors::DirectorRef::<'_>::altar_cooldown_for_tier	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	415	32	False	borrow	structures	anti_vs_sim::ecs::structures::StructureTable::iter	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	448	25	False	borrow	~bosses[].id		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	449	25	False	borrow	~bosses[].boss_health.current		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	450	25	False	borrow	~bosses[].boss_health.max		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	451	25	False	borrow	~bosses[].boss_resistances.flat_armor		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	476	25	False	borrow	~bosses[].boss_invulnerable_timer		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	477	25	False	borrow	~bosses[].boss_poison_timer		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	478	25	False	borrow	~bosses[].boss_dash_cooldown		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	507	37	False	borrow	~bosses[].boss_inventory.astral_cloak_charges		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	508	40	False	read	~bosses[].boss_inventory.astral_cloak_charges		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab:157>Lab.world:165>ref:166:22
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	519	27	False	borrow	total_damage_dealt_to_boss		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	537	32	False	borrow	~bosses[].boss_inventory	anti_vs_sim::ecs::components::inventory::BossInventory::get_weapon	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	542	25	False	borrow	~bosses[].id		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	543	25	False	borrow	~bosses[].boss_inventory.level		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	544	25	False	borrow	~bosses[].boss_inventory.current_xp		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	545	25	False	borrow	~bosses[].boss_inventory.xp_to_next_level		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	546	25	False	borrow	~bosses[].boss_inventory.weapons	std::vec::Vec::<T, A>::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	547	25	False	borrow	~bosses[].boss_inventory.passives	std::vec::Vec::<T, A>::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	577	29	False	borrow	~bosses[].boss_inventory	anti_vs_sim::ecs::components::inventory::BossInventory::get_passive_level	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	593	41	False	read	~bosses[].level_up_options		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Lab:157>Lab.world:165>ref:166:22
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	686	22	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::iter	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	809	44	False	borrow	*	anti_vs_sim::ecs::systems::tick::match_finished	ff000000ff000000	qa	review-sim-edge	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	825	17	False	borrow	~bosses[].boss_health.current		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	826	17	False	borrow	~bosses[].boss_health.max		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	827	17	False	borrow	~bosses[].id		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	828	19	False	borrow	simulation_tick		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	829	19	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	834	19	False	borrow	simulation_tick		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw	835	19	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw::{closure#4}	423	35	False	borrow	obelisk_cycle_timer		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/panel.rs	qa::panel::Tray::draw::{closure#6}	539	37	False	borrow	~bosses[].boss_inventory	anti_vs_sim::ecs::components::inventory::BossInventory::get_weapon	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	327	33	False	read	directors.points[]		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Room:294>Room.lab.world
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	328	33	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	332	36	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	333	36	False	borrow	directors.points[]		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	335	36	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	336	36	False	borrow	directors.points[]		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	340	24	False	borrow	~directors[].mob_page		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	340	36	False	borrow	directors	anti_vs_sim::ecs::directors::DirectorTable::row	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	342	36	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	345	24	False	borrow	~directors[].mob_page		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	345	36	False	borrow	directors	anti_vs_sim::ecs::directors::DirectorTable::row	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	352	36	False	borrow	simulation_tick		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	369	32	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	370	32	False	borrow	directors.points[]		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	385	34	False	borrow	structures	anti_vs_sim::ecs::structures::StructureTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	389	28	False	borrow	structures	anti_vs_sim::ecs::structures::StructureTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	401	28	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	404	28	False	borrow	structures	anti_vs_sim::ecs::structures::StructureTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	405	28	False	borrow	directors.points[]		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	415	28	False	borrow	simulation_tick		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	416	28	False	borrow	bosses.boss_health[].current		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	425	28	False	borrow	simulation_tick		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	429	21	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::is_empty	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	441	28	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	442	28	False	borrow	directors.points[]		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	451	32	False	borrow	directors.points[]		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	471	29	False	borrow	directors	anti_vs_sim::ecs::directors::DirectorTable::row	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	472	32	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	473	20	False	borrow	~directors[].total_points_spent		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::director_path::{closure#0}	474	20	False	borrow	~directors[].points		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::run::{closure#0}	97	36	False	read	simulation_tick		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Room:13>Room.lab.world
+Anti_VS	src/qa/smoke.rs	qa::smoke::run::{closure#0}	104	33	False	read	simulation_tick		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Room:13>Room.lab.world
+Anti_VS	src/qa/smoke.rs	qa::smoke::run::{closure#0}	106	33	False	borrow	simulation_tick		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::run::{closure#0}	107	33	False	borrow	bosses.boss_health[].current		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::run::{closure#0}	123	33	False	borrow	simulation_tick		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::run::{closure#0}	124	33	False	borrow	bosses.boss_health[].current		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::run::{closure#0}	125	33	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::run::{closure#0}	126	33	False	borrow	structures	anti_vs_sim::ecs::structures::StructureTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::run::{closure#0}	131	55	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::run::{closure#0}	132	57	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::run::{closure#0}	133	51	False	read	total_damage_dealt_to_boss		ff000000ff000000	qa	qa-fixture-only	R	P6.Tool1.qa_owner	qa.local.lab	tool.qa_owned_world	Room:13>Room.lab.world
+Anti_VS	src/qa/smoke.rs	qa::smoke::run::{closure#0}	134	54	False	borrow	structures	anti_vs_sim::ecs::structures::StructureTable::iter	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::run::{closure#0}	137	52	False	borrow	bosses.level_up_options[]	std::option::Option::<T>::is_some	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::run::{closure#0}	184	36	False	borrow	bosses.boss_health[].current		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::run::{closure#0}	185	36	False	borrow	bosses.boss_inventory[].astral_cloak_charges		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::run::{closure#0}	191	34	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::is_empty	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::run::{closure#0}	194	36	False	borrow	simulation_tick		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::snap::{closure#0}	285	21	False	borrow	bosses.boss_health[].current		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::snap::{closure#0}	286	21	False	borrow	mobs	anti_vs_sim::ecs::mobs::MobTable::len	ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::snap::{closure#0}	287	21	False	borrow	directors.points[]		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+Anti_VS	src/qa/smoke.rs	qa::smoke::snap::{closure#0}	288	21	False	borrow	simulation_tick		ff000000ff000000	qa	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ai/fitness_audit_pairs.rs	ai::fitness_audit_pairs::damage_probe	57	21	False	value	*		ffffffffffffffff	fitness	review-whole	-	-	-	-	-
+anti_vs_sim	src/ai/fitness_audit_pairs.rs	ai::fitness_audit_pairs::damage_probe	58	11	False	write	bosses.boss_health[]		ffffffffffffffff	fitness	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/fitness_audit_pairs.rs	ai::fitness_audit_pairs::damage_probe	59	11	False	rmw	total_damage_dealt_to_boss		ffffffffffffffff	fitness	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/fitness_audit_pairs.rs	ai::fitness_audit_pairs::damage_probe	59	47	False	borrow-mut	bosses	ecs::bosses::BossTable::row_mut	ffffffffffffffff	fitness	review-borrow-mut	-	-	-	-	-
+anti_vs_sim	src/ai/fitness_audit_pairs.rs	ai::fitness_audit_pairs::damage_probe	62	32	False	read	bosses.boss_health[].current		ffffffffffffffff	fitness	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/fitness_audit_pairs.rs	ai::fitness_audit_pairs::damage_probe	63	5	False	borrow-mut	*	ecs::world::World::heal_boss_by_id	ffffffffffffffff	fitness	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/fitness_audit_pairs.rs	ai::fitness_audit_pairs::damage_probe	64	24	False	read	bosses.boss_health[].current		ffffffffffffffff	fitness	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/fitness_audit_pairs.rs	ai::fitness_audit_pairs::damage_probe	65	11	False	rmw	total_damage_dealt_to_boss		ffffffffffffffff	fitness	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/fitness_audit_pairs.rs	ai::fitness_audit_pairs::damage_probe	65	47	False	borrow-mut	bosses	ecs::bosses::BossTable::row_mut	ffffffffffffffff	fitness	review-borrow-mut	-	-	-	-	-
+anti_vs_sim	src/ai/fitness_audit_pairs.rs	ai::fitness_audit_pairs::damage_probe	68	25	False	read	total_damage_dealt_to_boss		ffffffffffffffff	fitness	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/fitness_audit_pairs.rs	ai::fitness_audit_pairs::damage_probe	69	37	False	borrow	bosses.boss_inventory[].damage_stats.ranged_total		ffffffffffffffff	fitness	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ai/fitness_audit_pairs.rs	ai::fitness_audit_pairs::damage_probe	70	35	False	read	bosses.boss_health[].current		ffffffffffffffff	fitness	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/fitness_audit_pairs.rs	ai::fitness_audit_pairs::with_altar_income_probe	74	21	False	value	*		ffffffffffffffff	fitness	review-whole	-	-	-	-	-
+anti_vs_sim	src/ai/fitness_audit_pairs.rs	ai::fitness_audit_pairs::with_altar_income_probe	75	32	False	borrow-mut	*	content::structures::spawn_corner_obelisks	ffffffffffffffff	fitness	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/fitness_audit_pairs.rs	ai::fitness_audit_pairs::with_altar_income_probe	76	21	False	borrow-mut	*	content::structures::spawn_wall	ffffffffffffffff	fitness	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/fitness_audit_pairs.rs	ai::fitness_audit_pairs::with_altar_income_probe	77	28	False	borrow-mut	*	content::structures::spawn_blood_altar	ffffffffffffffff	fitness	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/fitness_audit_pairs.rs	ai::fitness_audit_pairs::with_altar_income_probe	79	15	False	borrow-mut	structures	ecs::structures::StructureTable::last_mut	ffffffffffffffff	fitness	review-borrow-mut	-	-	-	-	-
+anti_vs_sim	src/ai/fitness_audit_pairs.rs	ai::fitness_audit_pairs::with_altar_income_probe	82	11	False	write	directors.points[]		ffffffffffffffff	fitness	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/fitness_audit_pairs.rs	ai::fitness_audit_pairs::with_altar_income_probe	83	19	False	borrow-mut	directors	ecs::directors::DirectorTable::row_mut	ffffffffffffffff	fitness	review-borrow-mut	-	-	-	-	-
+anti_vs_sim	src/ai/fitness_audit_pairs.rs	ai::fitness_audit_pairs::with_altar_income_probe	85	30	False	borrow-mut	*	ecs::systems::director::update_director	ffffffffffffffff	fitness	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/fitness_audit_pairs.rs	ai::fitness_audit_pairs::with_altar_income_probe	87	11	False	read	directors.points[]		ffffffffffffffff	fitness	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/fitness_audit_panel.rs	ai::fitness_audit_panel::evaluate::{closure#0}	150	31	False	borrow	*	ecs::systems::tick::match_finished	ffffffffffffffff	fitness	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/fitness_audit_panel.rs	ai::fitness_audit_panel::evaluate::{closure#0}	151	43	False	borrow	bosses	ecs::bosses::BossTable::iter	ffffffffffffffff	fitness	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::append_playthrough::{closure#0}	145	37	False	read	simulation_tick		ffffffffffffffff	sensor	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::append_playthrough::{closure#0}	146	22	False	read	simulation_tick	core::num::<impl u32>::is_multiple_of	ffffffffffffffff	sensor	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::append_playthrough::{closure#0}	147	31	False	borrow	*	ecs::systems::tick::match_finished	ffffffffffffffff	sensor	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::append_playthrough::{closure#0}	149	52	False	borrow	*	ai::sensor_audit::append_world	ffffffffffffffff	sensor	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::append_row	190	48	False	borrow	simulation_tick		ffffffffffffffff	sensor	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::append_row	196	21	False	read	simulation_tick		ffffffffffffffff	sensor	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::append_row	197	32	False	read	match_rules	core::time::MatchRules::cap_ticks	ffffffffffffffff	sensor	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::append_row	198	33	False	read	match_rules	core::time::MatchRules::boss_decision	ffffffffffffffff	sensor	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::append_row	199	21	False	borrow	*	ecs::world::World::boss_player_count	ffffffffffffffff	sensor	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::append_world	161	50	False	borrow	*	ai::sensors::extract_director_observations	ffffffffffffffff	sensor	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::append_world	161	63	False	read	game_time	ai::sensors::extract_director_observations	ffffffffffffffff	sensor	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::append_world	163	56	False	borrow	*	ai::sensor_audit::check_director_fixture	ffffffffffffffff	sensor	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::append_world	165	33	False	borrow	*	ai::sensor_audit::append_row	ffffffffffffffff	sensor	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::append_world	166	33	False	borrow	bosses	ecs::bosses::BossTable::iter	ffffffffffffffff	sensor	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::append_world	169	50	False	borrow	*	ai::sensors::extract_boss_observations	ffffffffffffffff	sensor	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::append_world	173	41	False	borrow	*	ai::sensor_audit::append_row	ffffffffffffffff	sensor	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::check_director_fixture	328	26	False	borrow	bosses	ecs::bosses::BossTable::others	ffffffffffffffff	sensor	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::check_director_fixture::{closure#2}	330	57	False	read	bosses.boss_pos[]		ffffffffffffffff	sensor	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::fixture_world	210	21	False	value	*		ffffffffffffffff	sensor	review-whole	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::fixture_world	211	11	False	write	match_rules		ffffffffffffffff	sensor	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::fixture_world	212	11	False	write	simulation_tick		ffffffffffffffff	sensor	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::fixture_world	213	11	False	write	game_time		ffffffffffffffff	sensor	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::fixture_world	213	46	False	read	simulation_tick	core::time::ticks_to_seconds	ffffffffffffffff	sensor	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::fixture_world	214	11	False	write	bosses.boss_pos[]		ffffffffffffffff	sensor	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::fixture_world	215	5	False	borrow-mut	*	ecs::world::World::run_authoritative	ffffffffffffffff	sensor	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::fixture_world	258	5	False	borrow-mut	*	ecs::world::World::rebuild_spatial_grid	ffffffffffffffff	sensor	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::fixture_world	259	5	False	value	*		ffffffffffffffff	sensor	review-whole	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::fixture_world::{closure#0}	219	41	False	borrow-mut	*	content::mobs::spawn_single_mob_at_pos	ffffffffffffffff	sensor	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::fixture_world::{closure#0}	223	19	False	write	bosses.boss_pos[]		ffffffffffffffff	sensor	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::fixture_world::{closure#0}	226	37	False	borrow-mut	*	content::mobs::spawn_single_mob_at_pos	ffffffffffffffff	sensor	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::fixture_world::{closure#0}	227	37	False	borrow-mut	*	content::mobs::spawn_single_mob_at_pos	ffffffffffffffff	sensor	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::fixture_world::{closure#0}	230	37	False	borrow-mut	*	content::mobs::spawn_single_mob_at_pos	ffffffffffffffff	sensor	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::fixture_world::{closure#0}	233	19	False	write	bosses.boss_pos[]		ffffffffffffffff	sensor	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::fixture_world::{closure#0}	234	19	False	write	bosses.boss_health[].current		ffffffffffffffff	sensor	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::fixture_world::{closure#0}	235	19	False	write	bosses.revive_progress[]		ffffffffffffffff	sensor	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::fixture_world::{closure#0}	236	21	False	borrow-mut	*	ecs::world::World::add_coop_boss	ffffffffffffffff	sensor	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::fixture_world::{closure#0}	237	21	False	borrow-mut	*	ecs::world::World::add_coop_boss	ffffffffffffffff	sensor	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::fixture_world::{closure#0}	238	37	False	borrow-mut	*	content::mobs::spawn_single_mob_at_pos	ffffffffffffffff	sensor	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::fixture_world::{closure#0}	241	19	False	write	bosses.boss_pos[]		ffffffffffffffff	sensor	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::fixture_world::{closure#0}	253	25	False	borrow-mut	*	ecs::world::World::add_coop_boss	ffffffffffffffff	sensor	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::fixture_world::{closure#0}	256	55	False	borrow-mut	*	ai::sensor_audit::populate_tactical_fixture	ffffffffffffffff	sensor	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::populate_tactical_fixture	267	26	False	borrow-mut	*	content::structures::spawn_tier_altar	ffffffffffffffff	sensor	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::populate_tactical_fixture	269	11	False	rmw	structures.health[].current		ffffffffffffffff	sensor	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::populate_tactical_fixture	270	27	False	borrow-mut	*	content::structures::spawn_corner_obelisks	ffffffffffffffff	sensor	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::populate_tactical_fixture	271	22	False	borrow-mut	structures	ecs::structures::StructureTable::row_mut	ffffffffffffffff	sensor	review-borrow-mut	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::populate_tactical_fixture	272	6	False	write	~structures[].is_active		ffffffffffffffff	sensor	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::populate_tactical_fixture	273	6	False	write	~structures[].state_timer		ffffffffffffffff	sensor	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::populate_tactical_fixture	274	16	False	borrow-mut	*	content::structures::spawn_wall	ffffffffffffffff	sensor	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::populate_tactical_fixture	275	25	False	borrow-mut	*	ecs::world::World::alloc_id	ffffffffffffffff	sensor	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::populate_tactical_fixture	277	11	False	borrow-mut	projectiles	ecs::projectiles::ProjectileTable::push	ffffffffffffffff	sensor	review-borrow-mut	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::populate_tactical_fixture	283	11	False	borrow-mut	acid_pools	ecs::acid_pools::AcidPoolTable::push	ffffffffffffffff	sensor	review-borrow-mut	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::populate_tactical_fixture	287	18	False	borrow-mut	*	ecs::world::World::alloc_id	ffffffffffffffff	sensor	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::populate_tactical_fixture	288	11	False	borrow-mut	gems	ecs::gems::GemTable::push	ffffffffffffffff	sensor	review-borrow-mut	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::populate_tactical_fixture	291	11	False	rmw	bosses.boss_health[].current		ffffffffffffffff	sensor	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::populate_tactical_fixture	292	11	False	write	bosses.boss_poison_timer[]		ffffffffffffffff	sensor	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::populate_tactical_fixture	293	11	False	write	bosses.boss_poison_dps[]		ffffffffffffffff	sensor	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::write_sensor_corpus	100	25	False	value	*		ffffffffffffffff	sensor	review-whole	-	-	-	-	-
+anti_vs_sim	src/ai/sensor_audit.rs	ai::sensor_audit::write_sensor_corpus	102	49	False	borrow	*	ai::sensor_audit::append_world	ffffffffffffffff	sensor	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/combat_fields.rs	ecs::observer::combat_fields::record	128	35	False	borrow	mobs	ecs::mobs::MobTable::len	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/combat_fields.rs	ecs::observer::combat_fields::record	129	30	False	borrow	mobs	ecs::mobs::MobTable::iter	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/combat_fields.rs	ecs::observer::combat_fields::record	130	42	False	borrow	projectiles	ecs::projectiles::ProjectileTable::len	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/combat_fields.rs	ecs::observer::combat_fields::record	131	30	False	borrow	projectiles	ecs::projectiles::ProjectileTable::iter	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/effect_probe.rs	ecs::observer::effect_probe::fixture	17	21	False	value	*		f00000f0f00000f0	observer	review-whole	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/effect_probe.rs	ecs::observer::effect_probe::fixture	21	11	False	borrow-mut	mobs	ecs::mobs::MobTable::push	f00000f0f00000f0	observer	review-borrow-mut	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/effect_probe.rs	ecs::observer::effect_probe::fixture	22	5	False	borrow-mut	*	ecs::world::World::rebuild_spatial_grid	f00000f0f00000f0	observer	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/effect_probe.rs	ecs::observer::effect_probe::fixture	23	11	False	borrow-mut	damage_queue	std::vec::Vec::<T, A>::push	f00000f0f00000f0	observer	review-borrow-mut	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/effect_probe.rs	ecs::observer::effect_probe::fixture	24	5	False	value	*		f00000f0f00000f0	observer	review-whole	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/effect_probe.rs	ecs::observer::effect_probe::write_effect_probe	37	24	False	value	*		f00000f0f00000f0	observer	review-whole	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/effect_probe.rs	ecs::observer::effect_probe::write_effect_probe	38	23	False	value	*		f00000f0f00000f0	observer	review-whole	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/effect_probe.rs	ecs::observer::effect_probe::write_effect_probe	39	24	False	value	*		f00000f0f00000f0	observer	review-whole	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/effect_probe.rs	ecs::observer::effect_probe::write_effect_probe	44	57	False	borrow-mut	*	ecs::systems::tick::step_match_with_presentation	f00000f0f00000f0	observer	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/effect_probe.rs	ecs::observer::effect_probe::write_effect_probe	45	64	False	borrow-mut	*	ecs::systems::tick::step_match_with_presentation	f00000f0f00000f0	observer	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/effect_probe.rs	ecs::observer::effect_probe::write_effect_probe	46	71	False	borrow-mut	*	ecs::systems::tick::step_match_with_presentation	f00000f0f00000f0	observer	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/effect_probe.rs	ecs::observer::effect_probe::write_effect_probe	49	24	False	read	simulation_tick		f00000f0f00000f0	observer	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/effect_probe.rs	ecs::observer::effect_probe::write_effect_probe	51	33	False	borrow	*	ecs::observer::Frame::capture	f00000f0f00000f0	observer	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/effect_probe.rs	ecs::observer::effect_probe::write_effect_probe	51	49	False	borrow	*	ecs::world::World::observer_stored_rng	f00000f0f00000f0	observer	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/effect_probe.rs	ecs::observer::effect_probe::write_effect_probe	52	33	False	borrow	*	ecs::observer::Frame::capture	f00000f0f00000f0	observer	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/effect_probe.rs	ecs::observer::effect_probe::write_effect_probe	52	50	False	borrow	*	ecs::world::World::observer_stored_rng	f00000f0f00000f0	observer	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/effect_probe.rs	ecs::observer::effect_probe::write_effect_probe	53	30	False	borrow	*	ecs::observer::Frame::capture	f00000f0f00000f0	observer	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/effect_probe.rs	ecs::observer::effect_probe::write_effect_probe	53	47	False	borrow	*	ecs::world::World::observer_stored_rng	f00000f0f00000f0	observer	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/effect_probe.rs	ecs::observer::effect_probe::write_effect_probe	54	73	False	borrow	mobs	ecs::mobs::MobTable::visible	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture	6	48	False	read	match_rules	core::time::MatchRules::boss_decision	f00000f0f00000f0	observer	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture	7	43	False	borrow	acid_pools	ecs::acid_pools::AcidPoolTable::observer_next_id	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture	8	40	False	borrow	directors	ecs::directors::DirectorTable::len	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture	9	30	False	borrow	directors	ecs::directors::DirectorTable::iter	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture	38	41	False	borrow	structures	ecs::structures::StructureTable::len	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture	39	30	False	borrow	structures	ecs::structures::StructureTable::iter	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture	64	35	False	borrow	gems	ecs::gems::GemTable::len	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture	65	30	False	borrow	gems	ecs::gems::GemTable::iter	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture	73	41	False	borrow	acid_pools	ecs::acid_pools::AcidPoolTable::len	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture	74	30	False	borrow	acid_pools	ecs::acid_pools::AcidPoolTable::iter	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture	86	42	False	borrow	black_holes	ecs::black_holes::BlackHoleTable::len	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture	87	30	False	borrow	black_holes	ecs::black_holes::BlackHoleTable::iter	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture_derived	114	23	False	borrow	spatial_grid		f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture_derived	115	25	False	borrow	~spatial_grid	core::spatial_grid::SpatialGrid::backend	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture_derived	121	36	False	borrow	~spatial_grid	core::spatial_grid::SpatialGrid::cols	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture_derived	122	36	False	borrow	~spatial_grid	core::spatial_grid::SpatialGrid::rows	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture_derived	123	40	False	borrow	~spatial_grid	core::spatial_grid::SpatialGrid::cell_size	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture_derived	124	45	False	borrow	~spatial_grid	core::spatial_grid::SpatialGrid::len	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture_derived	125	27	False	borrow	mobs	ecs::mobs::MobTable::visible	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture_derived	128	59	False	borrow	~spatial_grid	core::spatial_grid::SpatialGrid::covers_slice	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture_derived	130	17	False	borrow	~spatial_grid	core::spatial_grid::SpatialGrid::active_coords	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture_derived	137	9	False	borrow	~spatial_grid	core::spatial_grid::SpatialGrid::for_each_in_cell	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture_derived	149	24	False	borrow	crowd_grid		f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture_derived	150	37	False	read	~crowd_grid.cols	ecs::observer::Fields::index	f00000f0f00000f0	observer	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture_derived	151	37	False	read	~crowd_grid.rows	ecs::observer::Fields::index	f00000f0f00000f0	observer	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture_derived	152	41	False	read	~crowd_grid.cell_size	ecs::observer::Fields::bits	f00000f0f00000f0	observer	review-terminal	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture_derived	153	38	False	borrow	~crowd_grid	core::crowd::CrowdDensityGrid::is_active	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture_derived	154	56	False	borrow	~crowd_grid	core::crowd::CrowdDensityGrid::observer_logical_parts	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture_derived::{closure#1}	140	28	False	borrow	mobs	ecs::mobs::MobTable::visible	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture_derived::{closure#1}::{closure#0}	142	65	False	borrow	~spatial_grid	core::spatial_grid::SpatialGrid::get_cell_coords	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture_presentation	104	55	False	borrow	black_holes	ecs::black_holes::BlackHoleTable::len	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/ecs/observer/environment.rs	ecs::observer::environment::capture_presentation	105	30	False	borrow	black_holes	ecs::black_holes::BlackHoleTable::iter	f00000f0f00000f0	observer	review-borrow	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::Journal::record	86	55	False	borrow	*	ecs::world::World::replication_frame	ffffffffffffffff	replay	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::Journal::record	89	14	False	borrow	mobs	ecs::mobs::MobTable::iter	ffffffffffffffff	replay	review-borrow	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::Journal::record	94	14	False	borrow	projectiles	ecs::projectiles::ProjectileTable::iter	ffffffffffffffff	replay	review-borrow	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::Journal::record	99	14	False	borrow	bosses	ecs::bosses::BossTable::iter	ffffffffffffffff	replay	review-borrow	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::Journal::record	108	19	False	read	next_entity_id		ffffffffffffffff	replay	review-terminal	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::Journal::record	109	13	False	borrow	*	ecs::world::World::simulation_rng_preview	ffffffffffffffff	replay	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::Journal::record	110	19	False	borrow	bosses.input_move_dir[]	glam::Vec2::to_array	ffffffffffffffff	replay	review-borrow	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::Journal::record	111	19	False	borrow	bosses.input_aim_dir[]	glam::Vec2::to_array	ffffffffffffffff	replay	review-borrow	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::Journal::record	112	19	False	read	bosses.input_dash_pressed[]		ffffffffffffffff	replay	review-terminal	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::Journal::record	113	19	False	read	bosses.boss_damage_taken_timer[]		ffffffffffffffff	replay	review-terminal	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::Journal::record	114	13	False	borrow	*	ecs::world::World::pending_damage_count	ffffffffffffffff	replay	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::Journal::record	118	26	False	read	simulation_tick		ffffffffffffffff	replay	review-terminal	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::Journal::record	122	37	False	read	bosses.boss_health[].current	core::f32::<impl f32>::to_bits	ffffffffffffffff	replay	review-terminal	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::Journal::record	123	33	False	read	bosses.boss_inventory[].current_xp	core::f32::<impl f32>::to_bits	ffffffffffffffff	replay	review-terminal	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::Journal::record	125	18	False	borrow	mobs	ecs::mobs::MobTable::first	ffffffffffffffff	replay	review-borrow	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::headless_journal_inner	178	21	False	value	*		ffffffffffffffff	replay	review-whole	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::headless_journal_inner	181	62	False	borrow	*	ecs::observer::Observer::<W>::stored	f00000f0f00000f0	replay	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::headless_journal_inner	182	34	False	borrow	*	ecs::systems::tick::match_finished	ffffffffffffffff	replay	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::headless_journal_inner	183	30	False	read	simulation_tick		ffffffffffffffff	replay	review-terminal	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::headless_journal_inner	184	32	False	read	is_network_paused		ffffffffffffffff	replay	review-terminal	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::headless_journal_inner	196	48	False	borrow-mut	*	authority::apply_match_pause	ffffffffffffffff	replay	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::headless_journal_inner	198	53	False	borrow-mut	*	authority::execute_command	ffffffffffffffff	replay	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::headless_journal_inner	202	34	False	borrow	*	ecs::observer::Observer::<W>::command	f00000f0f00000f0	replay	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::headless_journal_inner	212	61	False	borrow-mut	*	ecs::systems::tick::step_match_observed	f00000f0f00000f0	replay	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::headless_journal_inner	213	47	False	borrow-mut	*	ecs::systems::tick::step_match	f00000f0f00000f0	replay	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::headless_journal_inner	216	35	False	borrow-mut	*	ecs::systems::tick::step_match	0fffff0f0fffff0f	replay	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::headless_journal_inner	220	29	False	read	simulation_tick		ffffffffffffffff	replay	review-terminal	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::headless_journal_inner	223	29	False	borrow	*	replay_fixture::Journal::record	ffffffffffffffff	replay	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::headless_journal_inner::{closure#0}	191	34	False	borrow	*	ecs::observer::Observer::<W>::command	f00000f0f00000f0	replay	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::scenario_world	141	21	False	value	*		ffffffffffffffff	replay	review-whole	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::scenario_world	142	11	False	write	match_rules		ffffffffffffffff	replay	review-terminal	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::scenario_world	143	11	False	write	bosses.human_controlled[]		ffffffffffffffff	replay	review-terminal	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::scenario_world	144	11	False	write	bosses.boss_pos[]		ffffffffffffffff	replay	review-terminal	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::scenario_world	145	11	False	rmw	bosses.boss_health[].current		ffffffffffffffff	replay	review-terminal	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::scenario_world	146	11	False	borrow-mut	bosses.boss_inventory[].weapons	std::vec::Vec::<T, A>::clear	ffffffffffffffff	replay	review-borrow-mut	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::scenario_world	147	5	False	borrow-mut	*	ecs::world::World::run_authoritative	ffffffffffffffff	replay	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::scenario_world	157	26	False	borrow	mobs	ecs::mobs::MobTable::len	ffffffffffffffff	replay	review-borrow	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::scenario_world	158	25	False	borrow-mut	mobs	ecs::mobs::MobTable::row_mut	ffffffffffffffff	replay	review-borrow-mut	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::scenario_world	159	10	False	write	~mobs[].speed		ffffffffffffffff	replay	review-terminal	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::scenario_world	160	10	False	write	~mobs[].health		ffffffffffffffff	replay	review-terminal	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::scenario_world	161	15	False	borrow-mut	mobs	ecs::mobs::MobTable::damage_mut	ffffffffffffffff	replay	review-borrow-mut	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::scenario_world	163	5	False	borrow-mut	*	ecs::world::World::rebuild_spatial_grid	ffffffffffffffff	replay	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::scenario_world	164	5	False	value	*		ffffffffffffffff	replay	review-whole	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::scenario_world::{closure#0}	148	55	False	borrow-mut	*	content::mobs::spawn_single_mob_at_pos	ffffffffffffffff	replay	review-sim-edge	-	-	-	-	-
+anti_vs_sim	src/replay_fixture.rs	replay_fixture::scenario_world::{closure#0}	151	17	False	borrow-mut	*	content::mobs::spawn_single_mob_at_pos	ffffffffffffffff	replay	review-sim-edge	-	-	-	-	-

@@ -1,0 +1,8 @@
+# Keep exact reviewed metadata and audit source bytes under either autocrlf setting.
+/.gitattributes text eol=lf
+/Cargo.toml -text
+/Cargo.lock text eol=lf
+/README.md text eol=lf
+/pack_combat.py text eol=lf
+/src/*.rs text eol=lf
+/reviewed-seed/*.json text eol=lf

@@ -987,6 +987,16 @@ impl ClientState {
     }
 
     fn enqueue_action(&mut self, action: PlayerAction) {
+        // Repeated UI confirmation is one pending intent, not another command.
+        // A pause request is an explicit target state; never fold across another
+        // action. Dash presses and distinct choices keep their original ordering.
+        if matches!(action, PlayerAction::Pause { .. })
+            && self.actions.back().is_some_and(|p| p.action == action)
+            || matches!(action, PlayerAction::SelectPerk { .. })
+            && self.actions.iter().any(|p| p.action == action)
+        {
+            return;
+        }
         if self.actions.len() >= MAX_PENDING_ACTIONS {
             self.monitor.warn(session_now(), "Перегрузка · очередь действий заполнена");
             return;

@@ -68,7 +68,7 @@ pub(super) enum HoverTooltip<'a> {
     SoulsPlaque(f32, f32),
     AltarButton {
         tier: u8,
-        hotkey: &'static str,
+        hotkey: &'a str,
         bx: f32,
         by: f32,
     },
@@ -150,7 +150,7 @@ pub(super) fn draw_altar_button_tooltip(
 
     // Статус
     if can_build {
-        fonts.draw_heading("[ГОТОВ] К ПОСТРОЙКЕ! Нажмите Ctrl+Q..F или кликните ЛКМ", card_x + 12.0, card_y + 144.0, 11.0, GREEN);
+        fonts.draw_heading("[ГОТОВ] К ПОСТРОЙКЕ! Кликните по кнопке алтаря на панели", card_x + 12.0, card_y + 144.0, 11.0, GREEN);
     } else if altar_cooldown > 0.0 {
         fonts.draw_heading(&format!("[ОТКАТ] Перезарядка: осталось {:.1} сек", altar_cooldown), card_x + 12.0, card_y + 144.0, 11.0, ORANGE);
     } else if !is_unlocked {
@@ -171,7 +171,7 @@ pub(super) fn draw_wall_widget_tooltip(ww_x: f32, ww_y: f32, size: Vec2, fonts: 
     draw_rectangle_lines(card_x, card_y, card_w, card_h, 2.0, Color::new(0.4, 0.7, 0.9, 0.95));
 
     fonts.draw_heading("БАРРИКАДА (50x50 px)", card_x + 12.0, card_y + 22.0, 15.0, GOLD);
-    fonts.draw_text("• Постройка: Клик [ЛКМ] или клавиша [B], затем [ЛКМ] на арене", card_x + 12.0, card_y + 44.0, 11.0, WHITE);
+    fonts.draw_text("• Постройка: Нажмите кнопку стены, затем [ЛКМ] на арене", card_x + 12.0, card_y + 44.0, 11.0, WHITE);
     let cost_str = format!("• Стоимость: {:.0} Душ | Кулдаун: {:.1} сек | Время жизни: 60 сек", crate::content::structures::WALL_COST, crate::content::structures::WALL_MAX_COOLDOWN);
     fonts.draw_text(&cost_str, card_x + 12.0, card_y + 64.0, 11.0, YELLOW);
     fonts.draw_text("• Физический барьер: Босс не может пройти сквозь стену!", card_x + 12.0, card_y + 84.0, 11.0, SKYBLUE);

@@ -2,6 +2,7 @@
 //! The server/offline game steps every 50 ms. Blend only the last completed
 //! interval; guests already have a sampled position from ClientProjection.
 use super::*;
+use crate::window_presentation::LocalDrawPose;
 use crate::ecs::{
     bosses::BossRef,
     world::{BossRoster, MAX_BOSSES},
@@ -70,8 +71,19 @@ impl WalkCycles {
         dt: f32,
         running: bool,
     ) {
+        self.present_with_pose(actors, LocalDrawPose::default(), alpha, dt, running);
+    }
+
+    pub(crate) fn present_with_pose(
+        &mut self,
+        actors: &BossRoster,
+        local_draw: LocalDrawPose,
+        alpha: Option<f32>,
+        dt: f32,
+        running: bool,
+    ) {
         let mut active = [false; MAX_BOSSES + 1];
-        for p in actors.iter() {
+        for (slot, p) in actors.iter().enumerate() {
             let i = usize::from(p.id);
             if !p.boss_health.is_alive() {
                 continue;
@@ -85,7 +97,8 @@ impl WalkCycles {
                 continue;
             }
             let from = self.before[i].zip(alpha);
-            let delta = from.map_or(Vec2::ZERO, |(a, _)| p.boss_pos - a);
+            let raw = local_draw.at(slot, p.boss_pos);
+            let delta = from.map_or(Vec2::ZERO, |(a, _)| raw - a);
             // A dash resets velocity, including a short dash against a wall.
             // Blend commanded locomotion only, not warps, deaths or revives.
             let moving = p.boss_vel.length_squared() > 4.;
@@ -93,9 +106,9 @@ impl WalkCycles {
                 || (!moving && delta.length_squared() > 0.01);
             let pos = match from {
                 Some((a, fraction)) if !warp && moving => {
-                    a.lerp(p.boss_pos, fraction.clamp(0., 1.))
+                    a.lerp(raw, fraction.clamp(0., 1.))
                 }
-                _ => p.boss_pos,
+                _ => raw,
             };
             let walking = moving
                 && !warp
@@ -230,19 +243,25 @@ impl std::ops::Index<usize> for Players {
     }
 }
 impl Players {
+    fn actor_at(p: BossRef<'_>, slot: usize, local_draw: LocalDrawPose, walks: Option<&WalkCycles>) -> Vec2 {
+        let raw = local_draw.at(slot, p.boss_pos);
+        walks.map_or(raw, |w| w.anchor(p.id, raw))
+    }
+
     pub(crate) fn new(
         actors: &BossRoster,
+        local_draw: LocalDrawPose,
         walks: Option<&WalkCycles>,
         time: f32,
         camera: Vec2,
         zoom: f32,
     ) -> Self {
-        let sample = |p: BossRef<'_>| {
+        let sample = |slot, p: BossRef<'_>| {
             let step = walks
                 .map(|w| &w.steps[usize::from(p.id)])
                 .filter(|step| step.anchor.is_some());
             Player {
-                at: walks.map_or(p.boss_pos, |w| w.anchor(p.id, p.boss_pos)),
+                at: Self::actor_at(p, slot, local_draw, walks),
                 pose: step.map_or_else(
                     || idle_preview(p.boss_vel, p.boss_facing, time, time * 640. / STRIDE),
                     Step::pose,
@@ -251,7 +270,7 @@ impl Players {
         };
         let mut rows = [Player::default(); MAX_BOSSES];
         for (slot, p) in actors.iter().enumerate() {
-            let mut player = sample(p);
+            let mut player = sample(slot, p);
             // Only the nearest-filtered piece must land on a stable texel
             // footprint. Keep the interpolated feet, sort key and props exact.
             let screen = (player.at - camera) * zoom + vec2(screen_width(), screen_height()) * 0.5;
@@ -269,6 +288,27 @@ mod tests {
 
     fn boss(x: f32) -> BossRoster {
         BossRoster::from_players(vec![BossPlayerState::new(1, Vec2::X * x, "", 0)]).unwrap()
+    }
+
+    #[test]
+    fn frame_pose_preserves_sampled_walk_anchor_priority_and_remote_rows() {
+        let bits = |p: Vec2| [p.x.to_bits(), p.y.to_bits()];
+        let a = BossRoster::from_players(vec![
+            BossPlayerState::new(4, Vec2::X * 80., "local", 0),
+            BossPlayerState::new(1, Vec2::Y * 50., "other", 0),
+        ]).unwrap();
+        let first = LocalDrawPose(Some(Vec2::X * 96.));
+        let second = LocalDrawPose(Some(Vec2::X * 100.));
+        let mut walk = WalkCycles::default();
+        assert_eq!(bits(Players::actor_at(a.row(0), 0, first, None)), bits(Vec2::X * 96.));
+        assert_eq!(bits(Players::actor_at(a.row(1), 1, first, None)), bits(Vec2::Y * 50.));
+        walk.present_with_pose(&a, first, None, 0.016, true);
+        walk.present_with_pose(&a, second, None, 0.016, false);
+        // Paused gait keeps its anchor. Raw labels still see the current draw position.
+        assert_eq!(bits(Players::actor_at(a.row(0), 0, second, Some(&walk))), bits(Vec2::X * 96.));
+        assert_eq!(bits(second.at(0, a.boss_pos[0])), bits(Vec2::X * 100.));
+        assert_eq!(bits(a.boss_pos[0]), bits(Vec2::X * 80.));
+        assert_eq!(bits(Players::actor_at(a.row(1), 1, second, Some(&walk))), bits(Vec2::Y * 50.));
     }
 
     #[test]

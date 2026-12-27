@@ -1,0 +1,157 @@
+# Bounded World phase effects of Movement/Combat. Not all call routes or World sites.
+# A SpatialGrid shared receiver only reads the grid; the output Vec is separate.
+# A rebuild clears/replaces the index from current MobTable positions. Pin leaf
+# implementation and both projections, not the similar count-check condition.
+# Combat repairs on entry/exit are conditional; so are death collection and the
+# presentation-dependent arc append. Whole-World leaf calls below carry only
+# these audited effects; root routing calls remain uncredited.
+#
+# No P1 mob_deaths position-read credit: it writes mv@after_combat and lacks the
+# post-compaction read mask. No P7 credit to mob_contacts/kamikaze/corpse or
+# arcs_acid grid queries from authority.grid alone: dataset membership missing.
+# Block boundaries in Movement separate projectile, lightning-arc and acid loops.
+schema = "anti-vs-world-spatial/1"
+
+[sources]
+"src/ecs/systems/movement.rs" = "81e3dbe7fdfb69b4b812decb615ef38bd57dfd0e5974f934ee2357a636469a38"
+"src/ecs/systems/combat.rs" = "549515559c51a57720fb3bb27af710e4d66c032fc93c310a867a02dd91bbd6cb"
+"src/ecs/world.rs" = "d0678c2b5a3fe78242ca66da0a0f47a855a00d19b3a8da92cf072d9fb59591d8"
+"src/core/spatial_grid.rs" = "14485ab4ba26ea58b73ad632e3c22ee0fd5d46b9f60b1b9ecc4bd4dafbf26092"
+"src/ecs/mobs.rs" = "33a05c6d1e6075386c85b3e311e3a5f81cb279a4c2e664b02b537c27aa3381dd"
+
+[sites]
+# source path, line, column, typed body, place, mode, resolved callee
+update_index = ["src/ecs/systems/movement.rs",214,9,"ecs::systems::movement::update_movement_with_presentation","*","borrow-mut","ecs::world::World::rebuild_spatial_grid"]
+repair_init = ["src/ecs/systems/combat.rs",415,9,"ecs::systems::combat::update_combat_with_presentation","*","borrow-mut","ecs::world::World::rebuild_spatial_grid"]
+collect_dead = ["src/ecs/systems/combat.rs",433,48,"ecs::systems::combat::update_combat_with_presentation","*","borrow-mut","ecs::systems::combat::collect_mob_deaths_and_drops"]
+repair_dead = ["src/ecs/systems/combat.rs",1305,9,"ecs::systems::combat::collect_mob_deaths_and_drops","*","borrow-mut","ecs::world::World::rebuild_spatial_grid"]
+repair_finish = ["src/ecs/systems/combat.rs",443,9,"ecs::systems::combat::update_combat_with_presentation","*","borrow-mut","ecs::world::World::rebuild_spatial_grid"]
+grid_store = ["src/ecs/world.rs",786,14,"ecs::world::World::rebuild_spatial_grid","spatial_grid","borrow-mut","core::spatial_grid::SpatialGrid::rebuild_from_positions"]
+grid_positions = ["src/ecs/world.rs",786,55,"ecs::world::World::rebuild_spatial_grid","mobs","borrow","ecs::mobs::MobTable::visible"]
+snapshot_index = ["src/ecs/systems/movement.rs",185,15,"ecs::systems::movement::update_movement_with_presentation","spatial_grid","borrow-mut","core::spatial_grid::SpatialGrid::rebuild_from_positions"]
+snapshot_positions = ["src/ecs/systems/movement.rs",176,62,"ecs::systems::movement::update_movement_with_presentation","mobs","borrow","ecs::mobs::MobTable::visible"]
+mob = ["src/ecs/systems/combat.rs",422,40,"ecs::systems::combat::update_combat_with_presentation","*","borrow-mut","ecs::systems::combat::resolve_mob_contacts"]
+chain = ["src/ecs/systems/combat.rs",428,41,"ecs::systems::combat::update_combat_with_presentation","*","borrow-mut","ecs::systems::combat::apply_chain_lightning"]
+mortar = ["src/ecs/systems/combat.rs",429,43,"ecs::systems::combat::update_combat_with_presentation","*","borrow-mut","ecs::systems::combat::apply_mortar_explosions"]
+near_mob = ["src/ecs/systems/combat.rs",473,15,"ecs::systems::combat::resolve_mob_contacts","spatial_grid","borrow","core::spatial_grid::SpatialGrid::query_nearby_into"]
+near_chain = ["src/ecs/systems/combat.rs",1102,19,"ecs::systems::combat::apply_chain_lightning","spatial_grid","borrow","core::spatial_grid::SpatialGrid::query_nearby_into"]
+near_mortar = ["src/ecs/systems/combat.rs",1165,15,"ecs::systems::combat::apply_mortar_explosions","spatial_grid","borrow","core::spatial_grid::SpatialGrid::query_nearby_into"]
+near_projectile = ["src/ecs/systems/movement.rs",248,23,"ecs::systems::movement::update_movement_with_presentation","spatial_grid","borrow","core::spatial_grid::SpatialGrid::query_nearby_into"]
+near_divinity = ["src/ecs/systems/movement.rs",346,19,"ecs::systems::movement::update_movement_with_presentation","spatial_grid","borrow","core::spatial_grid::SpatialGrid::query_nearby_into"]
+near_acid = ["src/ecs/systems/movement.rs",383,15,"ecs::systems::movement::update_movement_with_presentation","spatial_grid","borrow","core::spatial_grid::SpatialGrid::query_nearby_into"]
+emit_arc = ["src/ecs/systems/combat.rs",1127,21,"ecs::systems::combat::apply_chain_lightning","*","borrow-mut","ecs::world::World::emit_lightning_arc"]
+append_arc = ["src/ecs/world.rs",621,14,"ecs::world::World::emit_lightning_arc","lightning_arcs","borrow-mut","std::vec::Vec::<T, A>::push"]
+
+[[routes]]
+phase = "P1.move.index"
+anchor = "src/ecs/systems/movement.rs:214"
+via = ["update_index"]
+effects = [["grid_positions","positions","mv@after_move"],["grid_store","rebuild","grid@after_move"]]
+credit_leaf_call = true
+
+[[routes]]
+phase = "P7.movement.spatial_join"
+anchor = "src/ecs/systems/movement.rs:214"
+via = ["update_index"]
+effects = [["grid_positions","positions","authority.mob.pos"],["grid_store","rebuild","authority.grid"]]
+credit_leaf_call = true
+
+[[routes]]
+phase = "P1.combat.init"
+anchor = "src/ecs/systems/combat.rs:415"
+via = ["repair_init"]
+effects = [["grid_positions","positions","mv@after_move"],["grid_store","rebuild","grid@after_move"]]
+credit_leaf_call = true
+
+[[routes]]
+phase = "P7.combat.same_count_gate"
+anchor = "src/ecs/systems/combat.rs:415"
+via = ["repair_init"]
+effects = [["grid_positions","positions","authority.mob.pos"],["grid_store","rebuild","authority.grid"]]
+credit_leaf_call = true
+
+[[routes]]
+phase = "P7.combat.mob_death"
+anchor = "src/ecs/systems/combat.rs:1305"
+via = ["collect_dead","repair_dead"]
+effects = [["grid_positions","positions","authority.mob.pos"],["grid_store","rebuild","authority.grid"]]
+credit_leaf_call = true
+
+[[routes]]
+phase = "P1.combat.finish"
+anchor = "src/ecs/systems/combat.rs:443"
+via = ["repair_finish"]
+effects = [["grid_positions","positions","mv@after_combat"],["grid_store","rebuild","grid@after_combat"]]
+credit_leaf_call = true
+
+[[routes]]
+phase = "P7.combat.return_scratch"
+anchor = "src/ecs/systems/combat.rs:443"
+via = ["repair_finish"]
+effects = [["grid_positions","positions","authority.mob.pos"],["grid_store","rebuild","authority.grid"]]
+credit_leaf_call = true
+
+[[routes]]
+phase = "P1.move.snapshot"
+anchor = "src/ecs/systems/movement.rs:185"
+via = []
+effects = [["snapshot_index","rebuild","grid@before_move"],["snapshot_positions","positions","mv@now"]]
+block = ["src/ecs/systems/movement.rs","ecs::systems::movement::update_movement_with_presentation",174,185]
+
+[[routes]]
+phase = "P1.move.projectile"
+anchor = "src/ecs/systems/movement.rs:359"
+via = []
+effects = [["near_projectile","query","grid@after_move"],["near_divinity","query","grid@after_move"]]
+block = ["src/ecs/systems/movement.rs","ecs::systems::movement::update_movement_with_presentation",217,362]
+
+[[routes]]
+phase = "P1.move.pools"
+anchor = "src/ecs/systems/movement.rs:405"
+via = []
+effects = [["near_acid","query","grid@after_move"]]
+block = ["src/ecs/systems/movement.rs","ecs::systems::movement::update_movement_with_presentation",370,405]
+
+[[routes]]
+phase = "P1.combat.mob"
+anchor = "src/ecs/systems/combat.rs:422"
+via = ["mob"]
+effects = [["near_mob","query","grid@after_move"]]
+
+[[routes]]
+phase = "P1.combat.chain"
+anchor = "src/ecs/systems/combat.rs:428"
+via = ["chain"]
+effects = [["near_chain","query","grid@after_move"]]
+
+[[routes]]
+phase = "P7.combat.chain"
+anchor = "src/ecs/systems/combat.rs:1102"
+via = ["chain"]
+effects = [["near_chain","query","authority.grid"]]
+
+[[routes]]
+phase = "P1.combat.mortar"
+anchor = "src/ecs/systems/combat.rs:429"
+via = ["mortar"]
+effects = [["near_mortar","query","grid@after_move"]]
+
+[[routes]]
+phase = "P7.combat.mortar"
+anchor = "src/ecs/systems/combat.rs:1165"
+via = ["mortar"]
+effects = [["near_mortar","query","authority.grid"]]
+
+[[routes]]
+phase = "P1.combat.chain"
+anchor = "src/ecs/systems/combat.rs:428"
+via = ["chain","emit_arc"]
+effects = [["append_arc","arc-append","arc@after_combat"]]
+credit_leaf_call = true
+
+[[routes]]
+phase = "P7.combat.chain"
+anchor = "src/ecs/systems/combat.rs:1127"
+via = ["chain","emit_arc"]
+effects = [["append_arc","arc-append","authority.effects_arcs"]]
+credit_leaf_call = true

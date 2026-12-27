@@ -9,13 +9,14 @@ use draft::DraftCache;
 
 #[derive(Default)]
 pub(crate) struct BossHudCache {
+    pub(super) keys: HudKeys,
     pub(super) vitals: super::vitals::Vitals,
     clock: super::data::HudClock,
     panels: PanelCache,
     hp: DisplayText<(u64, u64)>,
     xp: DisplayText<(u64, u64)>,
     armor: DisplayText<(u64, u64)>,
-    dash: DisplayText<(bool, u64, u32)>,
+    dash: DisplayText<(bool, u64, u32, Option<u64>)>,
     level: DisplayText<u32>,
     pending: DisplayText<usize>,
     weapon_levels: [DisplayText<(u32, bool, u8)>; 6],
@@ -153,11 +154,12 @@ pub fn render_boss_ui(
     let dash_ready = boss.boss_dash_cooldown <= 0.0;
     let elapsed = cache.clock.elapsed(clock);
     let cooldown = boss.boss_dash_cooldown.max(0.0);
-    let dash_key = (dash_ready, rounded_key(cooldown, 10.0), clock.elapsed_display_seconds());
+    let dash_key = (dash_ready, rounded_key(cooldown, 10.0), clock.elapsed_display_seconds(), cache.keys.revision);
+    let dash_binding = &cache.keys.dash;
     let dash_str = if dash_ready {
         cache
             .dash
-            .get(dash_key, format_args!("Рывок: ГОТОВ [Пробел]   T: {elapsed}"))
+            .get(dash_key, format_args!("Рывок: ГОТОВ [{dash_binding}]   T: {elapsed}"))
     } else {
         cache
             .dash
@@ -388,11 +390,7 @@ pub fn render_boss_ui(
         1.0,
         if sound_hover { SKYBLUE } else { DARKGRAY },
     );
-    let sound_label = if is_muted {
-        "Звук: ВЫКЛ [M]"
-    } else {
-        "Звук: ВКЛ [M]"
-    };
+    let sound_label = &cache.keys.sound[usize::from(is_muted)];
     fonts.draw_heading(
         sound_label,
         sound.x + 12.0,
@@ -429,8 +427,8 @@ pub fn render_boss_ui(
         if mode_hover { GOLD } else { DARKGRAY },
     );
     let mode_label = match control_scheme {
-        crate::render::main_menu::BossControlScheme::DirectKeyboard => "WASD [F2]",
-        crate::render::main_menu::BossControlScheme::MouseRts => "ПКМ RTS [F2]",
+        crate::render::main_menu::BossControlScheme::DirectKeyboard => &cache.keys.mode_keyboard,
+        crate::render::main_menu::BossControlScheme::MouseRts => &cache.keys.mode_rts,
     };
     fonts.draw_heading(
         mode_label,

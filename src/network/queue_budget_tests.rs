@@ -1,6 +1,23 @@
 use super::*;
 
 #[test]
+fn duplicate_ui_confirmations_do_not_consume_the_action_budget() {
+    let (_, mut guest, _, _) = tests::pair(|_| {});
+    let SessionMode::Client(g) = &mut guest.mode else { unreachable!() };
+    let on = PlayerAction::Pause { paused: true };
+    let off = PlayerAction::Pause { paused: false };
+    let pick = PlayerAction::SelectPerk { offer: 7, choice_index: 0 };
+    for _ in 0..40 { g.enqueue_action(on); }
+    g.enqueue_action(off);
+    g.enqueue_action(on);
+    for _ in 0..40 { g.enqueue_action(pick); }
+    let different = PlayerAction::SelectPerk { offer: 7, choice_index: 1 };
+    g.enqueue_action(different);
+    assert_eq!(g.actions.iter().map(|p| (p.id, p.action)).collect::<Vec<_>>(),
+        [(1,on), (2,off), (3,on), (4,pick), (5,different)]);
+}
+
+#[test]
 fn lan_snapshot_assembly_evicts_the_oldest_and_expires() {
     let (host, mut guest, _, _) = tests::pair(|_| {});
     let SessionMode::Host(host) = &host.mode else {
@@ -158,7 +175,8 @@ fn iroh_queue_overflow_recovers_a_fresh_base_and_replays_the_original_result() {
     let dash = PlayerAction::Dash { move_dir: ZERO, aim_dir: NetVec2 { x: 1.0, y: 0.0 } };
     g.enqueue_action(dash);
     for _ in 0..MAX_PENDING_ACTIONS {
-        g.enqueue_action(PlayerAction::Pause { paused: true });
+        // Edge-triggered dash presses stay distinct even with identical vectors.
+        g.enqueue_action(dash);
     }
     assert_eq!(g.actions.len(), MAX_PENDING_ACTIONS);
     assert_eq!(g.next_action, MAX_PENDING_ACTIONS as u64 + 1);

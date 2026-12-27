@@ -1,0 +1,17 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "anti_vs_architecture"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+syn = { version = "=2.0.119", features = ["full", "visit", "extra-traits"] }
+quote = "=1.0.47"
+proc-macro2 = { version = "=1.0.107", features = ["span-locations"] }
+serde_json = "=1.0.154"
+toml_edit = { version = "=0.25.21", default-features = false, features = ["parse"] }
+sha2 = "=0.11.1"

@@ -65,11 +65,37 @@ pub struct BossModelInfo {
     pub fitness: f32,
 }
 
+/// Optional display position of slot zero in this frame's rotated guest roster.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct LocalDrawPose(pub(crate) Option<Vec2>);
+
+impl LocalDrawPose {
+    pub(crate) fn at(self, slot: usize, sampled: Vec2) -> Vec2 {
+        if slot == 0 { self.0.unwrap_or(sampled) } else { sampled }
+    }
+
+    pub(crate) fn camera_target(self, follow: bool, target: Vec2) -> Vec2 {
+        if follow { self.at(0, target) } else { target }
+    }
+}
+
 pub struct RenderFrame<'a> {
+    pub(crate) local_draw: LocalDrawPose,
     pub state: MatchView<'a>,
     pub effects: VisualEffects<'a>,
     pub boss_model: Option<BossModelInfo>,
     pub(crate) mob_hits: Option<&'a HitStore>,
+}
+
+impl RenderFrame<'_> {
+    pub(crate) fn with_local_draw(mut self, draw: LocalDrawPose) -> Self {
+        self.local_draw = draw;
+        self
+    }
+
+    pub(crate) fn boss_draw_pos(&self, slot: usize) -> Vec2 {
+        self.local_draw.at(slot, self.state.bosses.boss_pos[slot])
+    }
 }
 
 #[derive(Default)]
@@ -124,6 +150,7 @@ impl PresentationState {
     pub(crate) fn authority_frame<'a>(&'a self, world: &'a World) -> RenderFrame<'a> {
         RenderFrame {
             state: world.match_view(),
+            local_draw: LocalDrawPose::default(),
             mob_hits: self.mob_hits(),
             effects: VisualEffects {
                 lightning_arcs: world.lightning_arcs(),

@@ -1,0 +1,4 @@
+target	file	body	line	column	mode	place	callee	phase	dataset	type	reads	writes	refinement	condition
+anti_vs_sim	src/ecs/systems/movement.rs	ecs::systems::movement::update_movement_with_presentation	480	55	read	~gems.pos[]	glam::Vec2::distance_squared	P1.move.gems	kernel.gems	Vec2	g@now	-	P7.movement.gem_pull:authority.gem.pos	per gem, per living candidate passing !global || holder; before radius/nearest tests
+anti_vs_sim	src/ecs/systems/movement.rs	ecs::systems::movement::update_movement_with_presentation	490	42	read	~gems.pos[]	-	P1.move.gems	kernel.gems	Vec2	g@now	-	P7.movement.gem_pull:authority.gem.pos	Some(best_target); same slot before update, no intervening write
+anti_vs_sim	src/ecs/systems/movement.rs	ecs::systems::movement::update_movement_with_presentation	492	18	rmw	~gems.pos[]	-	P1.move.gems	kernel.gems	Vec2	g@now	g@after_move	P7.movement.gem_pull:authority.gem.pos	Some(best_target); one += per selected slot; preserves dt grouping

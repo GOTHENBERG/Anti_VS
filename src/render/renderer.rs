@@ -96,7 +96,7 @@ fn render_world_inner<R>(
     let world = &frame.state;
     let now = get_time();
     let time = now as f32;
-    let players = Players::new(world.bosses, walks, time, cam_pos, cam_zoom.max(0.15));
+    let players = Players::new(world.bosses, frame.local_draw, walks, time, cam_pos, cam_zoom.max(0.15));
     // One serial covers the full world pass (structures, mobs and players).
     if let Some(store) = frame.mob_hits {
         store.borrow_mut().begin(now);

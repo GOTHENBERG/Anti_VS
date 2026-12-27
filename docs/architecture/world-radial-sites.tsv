@@ -1,0 +1,13 @@
+line	column	body	borrow	place	callee	status	phases	explanation
+346	15	ecs::systems::combat::apply_radial_mob_burst	borrow	spatial_grid	core::spatial_grid::SpatialGrid::is_empty	witnessed	P1.combat.fifo,P1.combat.mob,P1.combat.projectiles,P7.combat.director_projectiles,P7.combat.fifo	SpatialGrid.entities.is_empty; every entered burst
+346	48	ecs::systems::combat::apply_radial_mob_burst	borrow	spatial_grid	core::spatial_grid::SpatialGrid::len	witnessed	P1.combat.fifo,P1.combat.mob,P1.combat.projectiles,P7.combat.director_projectiles,P7.combat.fifo	SpatialGrid.entities.len; nonempty grid; before comparing packed count
+346	76	ecs::systems::combat::apply_radial_mob_burst	borrow	mobs	ecs::mobs::MobTable::len	review	-	nonempty guard reads visible.id.len, not id values; missing membership read
+348	35	ecs::systems::combat::apply_radial_mob_burst	borrow	spatial_grid	-	review	-	shared alias producer, not a terminal; query receiver at 350:9
+349	31	ecs::systems::combat::apply_radial_mob_burst	borrow-mut	mobs	-	review	-	mutable alias producer, not a terminal; closure argument at 351:37
+350	9	ecs::systems::combat::apply_radial_mob_burst	borrow	~spatial_grid	core::spatial_grid::SpatialGrid::query_aabb_unique	witnessed	P1.combat.fifo,P1.combat.mob,P1.combat.projectiles,P7.combat.director_projectiles,P7.combat.fifo	SpatialGrid.query_aabb_unique; nonempty && equal counts; query checks bounds; callback not guaranteed
+351	37	ecs::systems::combat::apply_radial_mob_burst::{closure#0}	borrow-mut	~mobs	ecs::systems::combat::apply_radial_hit_to_mob	review	-	captured mutable table via closure; see leaf effects, row copy set not fully certified
+354	30	ecs::systems::combat::apply_radial_mob_burst	borrow	mobs	ecs::mobs::MobTable::len	review	-	dense fallback uses visible.id.len, not id values; missing membership read
+355	48	ecs::systems::combat::apply_radial_mob_burst	borrow-mut	mobs	ecs::systems::combat::apply_radial_hit_to_mob	review	-	inline table reborrow; see leaf effects, row copy set not fully certified
+389	36	ecs::systems::combat::apply_damage_to_boss_slot	borrow-mut	*	ecs::systems::combat::apply_radial_mob_burst	review	-	whole World transfer: +0 impulse, row copies and membership not fully registered
+397	32	ecs::systems::combat::apply_damage_to_boss_slot	borrow-mut	*	ecs::systems::combat::apply_radial_mob_burst	review	-	whole World transfer: +0 impulse, row copies and membership not fully registered
+1566	32	ecs::systems::combat::apply_phylactery_revives	borrow-mut	*	ecs::systems::combat::apply_radial_mob_burst	review	-	whole World transfer: 480 impulse, missing current grid, position, HP/credit and velocity contract

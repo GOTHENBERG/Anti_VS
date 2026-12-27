@@ -15,7 +15,9 @@ use crate::ecs::mobs::VisibleMobs;
 use crate::ecs::world::{AcidPoolEntity, BlackHoleEntity, BossPlayerState, BossRoster, MatchView, PlayerId, ProjectileEntity, SoulGemEntity, StructureEntity};
 #[cfg(test)]
 use crate::ecs::world::MobEntity;
-use crate::window_presentation::{PresentationState, RenderFrame};
+use crate::window_presentation::{LocalDrawPose, PresentationState, RenderFrame};
+#[path = "client_projection/local_motion.rs"]
+mod local_motion;
 
 pub(crate) struct ClientProjection {
     pub bosses: BossRoster,
@@ -38,6 +40,7 @@ pub(crate) struct ClientProjection {
     received: Option<Instant>,
     interval: f32,
     boss_tracks: Tracks<PlayerId>,
+    local_motion: local_motion::LocalMotion,
     mob_tracks: Tracks<usize>,
     projectile_tracks: Tracks<usize>,
 }
@@ -67,6 +70,7 @@ impl Default for ClientProjection {
             received: None,
             interval: 0.0,
             boss_tracks: Default::default(),
+            local_motion: Default::default(),
             mob_tracks: Default::default(),
             projectile_tracks: Default::default(),
         }
@@ -152,6 +156,7 @@ impl ClientProjection {
     pub fn render_frame(&self) -> RenderFrame<'_> {
         RenderFrame {
             state: self.match_view(),
+            local_draw: LocalDrawPose::default(),
             mob_hits: self.effects.mob_hits(),
             effects: self.effects.visual_effects(),
             boss_model: None,
@@ -206,6 +211,20 @@ impl ClientProjection {
 
         // A same-tick or unobserved death/revive can still renew the host's invulnerability.
         // A dash can be shorter than its usual distance when it ends at the arena boundary.
+        let old = self.bosses.row(0);
+        let fresh = roster.row(0);
+        let old_pos = self.boss_tracks.current.first().map(|(_, s)| s.end);
+        let stable = same_focus && old.boss_health.is_alive() == fresh.boss_health.is_alive()
+            && snapshot.is_paused == self.is_network_paused
+            && fresh.boss_dash_cooldown <= old.boss_dash_cooldown
+            && fresh.boss_invulnerable_timer <= old.boss_invulnerable_timer;
+        // Same-tick keepalives do not renew the prediction budget.
+        if !same_tick || !stable || old_pos != Some(fresh.boss_pos) {
+            self.local_motion.observe(fresh.boss_pos, fresh.boss_inventory.get_movement_speed(160.0),
+                received, now, stable && !same_tick && continuous
+                    && old_pos.is_some_and(|p| p.distance_squared(fresh.boss_pos) <= 140.0*140.0),
+                fresh.boss_health.is_alive() && !snapshot.is_paused);
+        }
         self.boss_tracks.replace(
             roster.iter().map(|boss| {
                 let keep = continuous
@@ -278,6 +297,13 @@ impl ClientProjection {
 
     pub fn advance(&mut self, now: Instant) {
         self.sample(now, false);
+    }
+
+    /// Advance the presentation predictor without changing the sampled roster.
+    pub(crate) fn local_draw_pose(&mut self, now: Instant, direction: Vec2, active: bool) -> LocalDrawPose {
+        LocalDrawPose(self.local_motion.present(now, direction, active).map(|pos| {
+            pos.clamp(Vec2::splat(35.0), Vec2::new(MAP_WIDTH - 35.0, MAP_HEIGHT - 35.0))
+        }))
     }
 
     fn sample(&mut self, now: Instant, roster_changed: bool) {
@@ -498,6 +524,39 @@ mod tests {
         view.accept(sample, 1, t2 + Duration::from_millis(100));
         assert_eq!(view.mobs.row(1).pos, point(620.0));
         assert!(view.spatial_grid.covers_slice(view.mobs.positions(), |&pos| pos));
+    }
+
+    #[test]
+    fn draw_pose_clamps_only_the_rotated_local_slot_without_changing_the_roster() {
+        let bits = |p: Vec2| [p.x.to_bits(), p.y.to_bits()];
+        let now = Instant::now();
+        let sampled = Vec2::new(MAP_WIDTH - 36., 36.);
+        let mut host = World::new();
+        assert!(host.add_coop_boss(4, sampled, "guest", 0));
+        let remote = host.bosses.boss_pos[0];
+        let mut guest = ClientProjection::default();
+        let empty = guest.local_draw_pose(now, Vec2::X, true);
+        assert_eq!(bits(empty.at(0, sampled)), bits(sampled));
+        assert!(guest.accept(WorldSnapshot::from_frame(&host.replication_frame(), 1), 4, now));
+        let t = now + Duration::from_millis(100);
+        let pose = guest.local_draw_pose(t, Vec2::new(1., -1.), true);
+        let clamped = Vec2::new(MAP_WIDTH - 35., 35.);
+        {
+            let frame = guest.render_frame().with_local_draw(pose);
+            assert_eq!((frame.state.bosses.id[0], frame.state.bosses.id[1]), (4, 1));
+            assert_eq!(bits(frame.boss_draw_pos(0)), bits(clamped));
+            assert_eq!(bits(frame.boss_draw_pos(1)), bits(remote));
+            assert_eq!(bits(frame.state.bosses.boss_pos[0]), bits(sampled));
+            assert_eq!(bits(pose.camera_target(true, sampled)), bits(clamped));
+            assert_eq!(bits(pose.camera_target(false, remote)), bits(remote));
+        }
+        // Leaving keyboard play must clear the accumulated lead, even at the same time.
+        let inactive = guest.local_draw_pose(t, Vec2::X, false);
+        assert_eq!(bits(inactive.camera_target(true, sampled)), bits(sampled));
+        let resumed = guest.local_draw_pose(t, Vec2::ZERO, true);
+        assert_eq!(bits(resumed.at(0, sampled)), bits(sampled));
+        assert_eq!(bits(guest.bosses.boss_pos[0]), bits(sampled));
+        assert_eq!(bits(guest.bosses.boss_pos[1]), bits(remote));
     }
 
     #[test]
